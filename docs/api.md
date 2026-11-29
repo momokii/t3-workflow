@@ -136,7 +136,7 @@ curl -s http://127.0.0.1:8787/api/catalog | python3 -m json.tool | head -30
   ],
   "presets": [ { "name": "fast", "provider": "pi", "model": "opencode-go/deepseek-v4.1-flash" } ],
   "defaultProfile": "fast",
-  "source": "/home/kelanach/.t3/caches",
+  "source": "/home/you/.t3/caches",
   "loadedAt": "2026-11-26T…"
 }
 ```
@@ -202,7 +202,7 @@ curl -s http://127.0.0.1:8787/api/catalog | python3 -m json.tool | head -30
   ],
   "presets": [ { "name": "fast", "provider": "pi", "model": "opencode-go/deepseek-v4.1-flash" } ],
   "defaultProfile": "fast",
-  "source": "/home/kelanach/.t3/caches",
+  "source": "/home/you/.t3/caches",
   "loadedAt": "2026-11-26T…"
 }
 ```
@@ -280,7 +280,7 @@ Registration goes through T3 itself.
 ```bash
 curl -s -X POST http://127.0.0.1:8787/api/projects \
   -H "X-Board-Token: $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"title":"my-project","path":"/home/kelanach/projects/my-project"}'
+  -d '{"title":"my-project","path":"/home/you/projects/my-project"}'
 ```
 
 Validation: `title` non-empty, `path` absolute and an existing directory (`400` otherwise), and the folder
@@ -306,7 +306,7 @@ project are kept, their reports stay on disk, and their cards show **project mis
 ## GET /api/projects
 
 ```json
-{ "projects": [ { "project_id": "cf3876ca-…", "title": "kelanach", "workspace_root": "/home/kelanach" } ] }
+{ "projects": [ { "project_id": "cf3876ca-…", "title": "demo", "workspace_root": "/home/you" } ] }
 ```
 
 Read from T3's `statev2.sqlite`, `deleted_at is null`, ordered by title. Each entry also carries the
@@ -368,10 +368,10 @@ curl -s "http://127.0.0.1:8787/api/fs?path=$HOME" -H "X-Board-Token: $TOKEN"
 ```
 
 ```json
-{ "path": "/home/kelanach", "parent": "/home",
-  "home": "/home/kelanach",
-  "directories": [ { "name": "projects", "path": "/home/kelanach/projects" } ],
-  "files": [ { "name": "notes.md", "path": "/home/kelanach/notes.md", "size": 1234 } ] }
+{ "path": "/home/you", "parent": "/home",
+  "home": "/home/you",
+  "directories": [ { "name": "projects", "path": "/home/you/projects" } ],
+  "files": [ { "name": "notes.md", "path": "/home/you/notes.md", "size": 1234 } ] }
 ```
 
 `path` defaults to the home directory and accepts `~`. Names starting with `.` are hidden from the
