@@ -920,6 +920,9 @@ def discover_test_command(store: TicketStore, ticket: dict, config: dict,
         return f"{ticket['id']}: no dev thread for automatic test discovery → blocked"
 
     state = int(ticket.get("test_discovery") or 0)
+    if state >= 2:
+        state = 0
+        store.set_test_discovery(ticket["id"], 0)
     if state == 0:
         prompt = "\n".join([
             f"The host needs a repeatable test command for ticket {ticket['id']}.",

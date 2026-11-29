@@ -29,6 +29,9 @@ class MarkdownTests(unittest.TestCase):
         self.assertNotIn("<script>", html)
         self.assertIn("&lt;script&gt;", html)
         self.assertNotIn('href="javascript:', html)
+        table = markdown_to_html("| A | B |\n|---|---|\n| <img src=x onerror=alert(1)> | ok |")
+        self.assertNotIn("<img", table)
+        self.assertIn("&lt;img", table)
 
     def test_external_links_and_wikilinks_are_safe_text(self) -> None:
         html = markdown_to_html("[site](https://example.com) and [[A Note]]")

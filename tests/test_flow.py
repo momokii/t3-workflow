@@ -224,6 +224,13 @@ class ContinuationTests(Base):
         self.assertIn("continue thread", message)
         self.assertEqual(self.store.get(ticket["id"])["status"], "ready")
 
+    def test_ready_ticket_has_no_attachment_junk_in_the_prompt(self) -> None:
+        ticket = self.store.add("x", "/tmp/p", model_profile="fast", status="ready")
+        ready = self.store.next_ready()
+        self.assertEqual(ready["attachments"], [])
+        prompt = watcher.build_prompt(ticket)
+        self.assertNotIn("Attachment (read it", prompt)
+
     def test_prompt_carries_body_attachment_and_test(self) -> None:
         ticket = self.store.add(
             "title", "/tmp/p", model_profile="fast", status="ready",

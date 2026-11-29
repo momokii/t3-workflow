@@ -143,6 +143,16 @@ def normalise_attachments(value) -> list[str]:
     return result
 
 
+def ticket_row(row) -> dict:
+    """One row shape for every ticket reader, including legacy attachment_path."""
+    ticket = dict(row)
+    paths = normalise_attachments(ticket.get("attachments"))
+    if not paths and ticket.get("attachment_path"):
+        paths = [ticket["attachment_path"]]
+    ticket["attachments"] = paths
+    return ticket
+
+
 def markdown_to_html(text: str) -> str:
     """A small, safe renderer for the prose the app stores and the vault preview.
 
@@ -208,7 +218,7 @@ def markdown_to_html(text: str) -> str:
             close_table()
             continue
         if line.lstrip().startswith("|") and "|" in line:
-            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            cells = [inline(cell.strip()) for cell in line.strip().strip("|").split("|")]
             if all(_re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
                 continue
             if not in_table:
@@ -395,9 +405,10 @@ class TicketStore:
                 "use --force to override)"
             )
         self.con.execute(
-            "update tickets set status=?, updated_at=?, note=?, retry_after=? where id=?",
+            "update tickets set status=?, updated_at=?, note=?, retry_after=?,"
+            " test_discovery=case when ?='ready' then 0 else test_discovery end where id=?",
             (status, now(), note or ticket["note"], "" if status == "ready" else ticket.get("retry_after", ""),
-             ticket_id),
+             status, ticket_id),
         )
         kind = "moved" if allowed else "forced"
         self._event(ticket_id, kind, f"{ticket['status']} → {status} {note}".strip())
@@ -446,6 +457,8 @@ class TicketStore:
         elif "attachment_path" in changes:
             path = str(changes["attachment_path"]).strip()
             changes["attachments"] = json.dumps([path] if path else [])
+        if "test_cmd" in changes and not str(changes["test_cmd"]).strip():
+            changes["test_discovery"] = 0
         columns = ", ".join(f"{key}=?" for key in changes)
         self.con.execute(
             f"update tickets set {columns}, updated_at=? where id=?",
@@ -724,15 +737,7 @@ class TicketStore:
         rows = self.con.execute(
             "select * from approvals where status='pending' order by approval_id"
         ).fetchall()
-        tickets = []
-        for row in rows:
-            ticket = dict(row)
-            paths = normalise_attachments(ticket.get("attachments"))
-            if not paths and ticket.get("attachment_path"):
-                paths = [ticket["attachment_path"]]
-            ticket["attachments"] = paths
-            tickets.append(ticket)
-        return tickets
+        return [dict(row) for row in rows]
 
     def decide_approval(self, approval_id: int, approved: bool, by: str, note: str = "") -> dict:
         approval = self.get_approval(approval_id)
@@ -773,12 +778,7 @@ class TicketStore:
         row = self.con.execute("select * from tickets where id=?", (ticket_id,)).fetchone()
         if row is None:
             raise TicketError(f"ticket {ticket_id} not found")
-        ticket = dict(row)
-        paths = normalise_attachments(ticket.get("attachments"))
-        if not paths and ticket.get("attachment_path"):
-            paths = [ticket["attachment_path"]]
-        ticket["attachments"] = paths
-        return ticket
+        return ticket_row(row)
 
     def list(self, status: str | None = None) -> list[dict]:
         if status:
@@ -791,21 +791,13 @@ class TicketStore:
                 " when 'testing' then 2 when 'review' then 3 when 'backlog' then 4 when 'blocked' then 5 else 6 end,"
                 " priority asc, created_at asc"
             ).fetchall()
-        tickets = []
-        for row in rows:
-            ticket = dict(row)
-            paths = normalise_attachments(ticket.get("attachments"))
-            if not paths and ticket.get("attachment_path"):
-                paths = [ticket["attachment_path"]]
-            ticket["attachments"] = paths
-            tickets.append(ticket)
-        return tickets
+        return [ticket_row(row) for row in rows]
 
     def next_ready(self) -> dict | None:
         row = self.con.execute(
             "select * from tickets where status='ready' order by priority asc, created_at asc limit 1"
         ).fetchone()
-        return dict(row) if row else None
+        return ticket_row(row) if row else None
 
     def backup(self, out_dir: Path) -> Path:
         """Consistent database copy using the sqlite3 backup API."""
@@ -1038,12 +1030,4 @@ class TicketStore:
         rows = self.con.execute(
             "select * from events where ticket_id=? order by event_id", (ticket_id,)
         ).fetchall()
-        tickets = []
-        for row in rows:
-            ticket = dict(row)
-            paths = normalise_attachments(ticket.get("attachments"))
-            if not paths and ticket.get("attachment_path"):
-                paths = [ticket["attachment_path"]]
-            ticket["attachments"] = paths
-            tickets.append(ticket)
-        return tickets
+        return [dict(row) for row in rows]

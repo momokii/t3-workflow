@@ -422,6 +422,9 @@
     hoverCard.style.left = `${left}px`;
     hoverCard.style.top = `${top}px`;
     hoverCard.hidden = false;
+    const cardRect = hoverCard.getBoundingClientRect();
+    const maxTop = Math.max(8, paneRect.height - cardRect.height - 8);
+    if (top > maxTop) hoverCard.style.top = `${maxTop}px`;
   }
 
   function ensureGraph() {
@@ -1074,7 +1077,6 @@
   $('brain-relayout').addEventListener('click', () => {
     applyGraphToggles();
     graphLayout(true);
-    setStatus('Laying out the graph…');
   });
   $('note-preview-tab').addEventListener('click', () => setNoteFormat('preview'));
   $('note-raw-tab').addEventListener('click', () => setNoteFormat('raw'));

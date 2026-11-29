@@ -222,7 +222,7 @@ still sees it before the ticket is created. `[code]`
 
 Gaps not closed by the rules above: the CLI path (`tickets/cli.py:74,131`) does not call the
 detector at all, only the board does. `[code]` A ticket created with
-`cli.py add … --project brain` still stores `test_cmd=""` and blocks at `testing`.
+`cli.py add … --project brain` stores `test_cmd=""`; the watcher's automatic discovery then asks the dev thread for a `TEST COMMAND:` line before running it.
 
 ## What must stay explicit
 

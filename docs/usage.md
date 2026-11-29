@@ -204,7 +204,9 @@ TEST COMMAND: <one command for this project folder>
 ```
 
 The host then runs that command itself and uses the exit code as the proof; the agent's prose is never
-the proof. The wait is bounded by `limits.maxTestDiscoveryMinutes` (default 30) so a stuck thread cannot
+the proof. The agent chooses a shell command, so automatic discovery is for
+trusted repositories and agents; use the custom field or an approval gate when the agent or repository
+is untrusted. The wait is bounded by `limits.maxTestDiscoveryMinutes` (default 30) so a stuck thread cannot
 hold the test stage forever. This keeps the ticket simple while still allowing the model to create tests iteratively.
 
 Choose **Use a custom test command** only when you already know the command. Then the field is shown
@@ -407,9 +409,10 @@ screen reader without touching the graph.
   at depth 1 or 2; **Global graph** is the same checkbox off. Hover highlights neighbours; click a node
   to select it and open its detail.
 - **Note detail** shows the title, path, frontmatter as a definition list, outlinks and backlinks
-  (computed from the loaded graph, no extra request), and the raw Markdown in a read-only `<pre>` with
-  **Copy Markdown**. **Open in Obsidian** is a convenience deep link; it is not the only way to read
-  the note. The body is rendered as text, never as HTML.
+  (computed from the loaded graph, no extra request), with counts. **Preview** uses the server's
+  escaped Markdown renderer; **Raw Markdown** is a read-only `<pre>` for copy/paste, and **Copy path**
+  is available when a deep link cannot open. Note HTML never becomes executable. **Open in Obsidian**
+  is a convenience; it is not the only way to read the note.
 - **Refresh** asks the board to bypass its 10-second cache (`?refresh=1`). Loading and failure are
   visible; the list stays usable when the graph library or the CLI fails, and a retry control is
   offered.

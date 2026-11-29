@@ -459,7 +459,8 @@ npm test -- --run</code></pre>
     size. The same filters drive the graph.</p>
     <h3>Reading and limits</h3>
     <p>Opening a note shows its frontmatter, raw Markdown, outlinks and backlinks, a copy button and an
-    <strong>Open in Obsidian</strong> deep link. The body is always text, never injected HTML. The view is
+    <strong>Open in Obsidian</strong> deep link. Raw Markdown is shown as text; Preview uses the server's
+    escaped renderer, so note HTML is never executable. The view is
     read-only: no note is edited, no <code>brain put</code> is called, and the vault stays clean.
     Attachments and tags are not nodes, full-text search is not implemented, and the board host must be
     able to run the brain CLI. Every <code>/api/brain/*</code> route needs the board token.</p>

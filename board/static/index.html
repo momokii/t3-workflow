@@ -629,7 +629,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
           <button class="btn brain-mobile-switch" id="brain-graph-list" type="button">List</button>
         </div>
         <div id="brain-graph" role="region" aria-label="Note graph. Use the note list for the keyboard-accessible view."></div>
-        <div class="brain-hover" id="brain-hover" role="status" hidden></div>
+        <div class="brain-hover" id="brain-hover" role="tooltip" hidden></div>
         <div class="brain-graph-empty" id="brain-graph-empty" hidden>
           <p id="brain-graph-empty-text">Loading graph…</p>
           <button class="btn" id="brain-graph-retry" type="button">Retry</button>
@@ -663,7 +663,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
         <button class="btn" type="button" data-browse="ticket:attachment_path" data-mode="file">Browse files…</button>
         — each file is copied to the state folder and its path is passed to the agent.</p>
       <p class="hint" id="attachment-status" role="status"></p>
-      <div class="attach-list" id="attachment-preview" hidden></div>
+      <div id="attachment-preview" hidden></div>
     </div>
 
     <label class="check"><input type="checkbox" id="custom-test"> Use a custom test command</label>
@@ -876,6 +876,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       <dt>Depth</dt><dd><strong>1</strong> means direct neighbours only; <strong>2</strong> adds their neighbours. Select a note first, then enable Local graph.</dd>
       <dt>Orphans</dt><dd>A note with no links. Hide/only apply to the graph and the list; this control is disabled when the graph is unavailable.</dd>
       <dt>Fit / Reset / Re-layout</dt><dd>Fit frames the visible nodes. Reset returns to 100% zoom and centres. Re-layout runs the force layout again; it does not change data or filters.</dd>
+      <dt>Zoom</dt><dd>The wheel, trackpad or <strong>− / +</strong> buttons change zoom; the chip shows the current percentage. On a phone, the List/Graph switch above the canvas changes panes.</dd>
     </dl>
     <p class="hint">The status line tells you when a layout is running; it clears when the graph is ready.</p>
     <div class="row"><button class="btn primary" value="close">Close</button></div>
@@ -2454,6 +2455,11 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   document.getElementById('form-ticket').addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.target;
+    const typedAttachment = form.attachment_path.value.trim();
+    if (typedAttachment) {
+      addAttachmentPath(typedAttachment);
+      form.attachment_path.value = '';
+    }
     const body = {
       title: form.title.value,
       project: form.project.value,
