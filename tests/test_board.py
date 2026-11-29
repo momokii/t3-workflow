@@ -188,6 +188,7 @@ class BoardApiTests(unittest.TestCase):
         board.Handler.brain_vault = vault
         board.Handler.brain_bin = str(self.brain_cli)
         board._BRAIN_CACHE.clear()
+        board._BRAIN_LAST_REFRESH.clear()
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -273,6 +274,17 @@ class BoardApiTests(unittest.TestCase):
             board.Handler.brain_timeout = 10.0
         self.assertEqual(response.status, 503)
         self.assertIn("timed out", json.loads(raw)["error"])
+
+    def test_brain_refresh_is_coalesced(self) -> None:
+        self.request("GET", "/api/brain/notes", token="secret")
+        (self.brain_dir / "list.json").write_text(json.dumps(self.brain_notes[:1]))
+        response, raw = self.request("GET", "/api/brain/notes?refresh=1", token="secret")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(len(json.loads(raw)), 1)
+        (self.brain_dir / "list.json").write_text(json.dumps(self.brain_notes[:2]))
+        response, raw = self.request("GET", "/api/brain/notes?refresh=1", token="secret")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(len(json.loads(raw)), 1, "a second immediate refresh must be coalesced")
 
     def test_brain_timeout_is_503(self) -> None:
         slow = self.tmp / "slow-brain"

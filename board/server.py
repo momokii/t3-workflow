@@ -63,7 +63,9 @@ def brain_vault_path(value: str | Path | None = None) -> Path:
 BRAIN_VAULT = brain_vault_path()
 BRAIN_BIN = os.environ.get("BRAIN_BIN") or str(Path.home() / "brain/bin/brain")
 BRAIN_CACHE_TTL = 10.0
+BRAIN_REFRESH_MIN_SECONDS = 1.0
 _BRAIN_CACHE: dict[str, tuple[float, dict | list]] = {}
+_BRAIN_LAST_REFRESH: dict[str, float] = {}
 _BRAIN_CACHE_LOCK = threading.Lock()
 
 
@@ -235,6 +237,12 @@ def brain_cached(key: str, binary: str, vault: Path, args: list[str], refresh: b
     key = f"{vault.resolve()}::{key}"
     now = time.monotonic()
     with _BRAIN_CACHE_LOCK:
+        if refresh:
+            last = _BRAIN_LAST_REFRESH.get(key, 0.0)
+            if now - last < BRAIN_REFRESH_MIN_SECONDS:
+                refresh = False
+            else:
+                _BRAIN_LAST_REFRESH[key] = now
         cached = _BRAIN_CACHE.get(key)
         if not refresh and cached and now - cached[0] < BRAIN_CACHE_TTL:
             return 200, cached[1]

@@ -423,7 +423,7 @@ never parses Markdown or wikilinks itself. Token required. The payload is the CL
 ```
 
 The list and the graph are cached in-process for 10 seconds. Add `?refresh=1` (the UI's Refresh button)
-to bypass the cache entry for that route. `503` when the CLI is missing, fails, times out (10 s), or returns invalid
+to bypass the cache entry for that route; repeated refreshes are coalesced to at most one per second. `503` when the CLI is missing, fails, times out (10 s), or returns invalid
 JSON; the body is a one-line `{"error": "…"}`, never a traceback.
 
 The vault and binary default to `~/brain` and `~/brain/bin/brain`, override with `BRAIN_VAULT` and

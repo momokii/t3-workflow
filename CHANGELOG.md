@@ -13,7 +13,8 @@ All notable changes to this project are documented here. The format follows [Kee
   canvas and opens a detail dialog with frontmatter, raw Markdown, outlinks, backlinks, Copy Markdown and
   an Obsidian deep link.
 - **Read-only, token-guarded brain API.** `GET /api/brain/notes`, `/api/brain/graph` and
-  `/api/brain/note?path=…` proxy the brain CLI with a 10-second cache and a `?refresh=1` escape hatch.
+  `/api/brain/note?path=…` proxy the brain CLI with a 10-second cache and a coalesced `?refresh=1`
+  escape hatch.
   Note paths are validated against traversal, non-`.md` suffixes and symlink components; failures return
   a one-line `503`; a missing note returns `404`. No vault file is written and no wikilink is parsed in
   board code.

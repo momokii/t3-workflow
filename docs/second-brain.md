@@ -143,6 +143,9 @@ browser ── X-Board-Token ──▶ board/server.py ── argv, shell=False 
                                   └─ 10 s cache for list + graph, ?refresh=1 bypasses it
 ```
 
+List and graph are cached for 10 seconds. `?refresh=1` bypasses the cache for that route; refreshes
+are coalesced to at most one per second.
+
 | Route | Source | Shape |
 |---|---|---|
 | `GET /api/brain/notes` | `brain list --json` | array of `{path, basename, type, title, project, zone, generated, updated, modified, size}` |
