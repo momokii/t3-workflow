@@ -185,7 +185,9 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   dialog::backdrop { background: rgba(12, 14, 20, .45); }
   dialog form { padding: 18px 18px 16px; display: grid; gap: 12px; }
   dialog h3 { margin: 0; font-size: 16px; }
-  dialog label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-soft); }
+  dialog label { display: block; font-size: 12px; color: var(--ink-soft); }
+  dialog label > input, dialog label > select, dialog label > textarea { margin-top: 4px; }
+  dialog label > .req { margin-left: 3px; }
   dialog input, dialog select, dialog textarea { font: inherit; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 9px; width: 100%; }
   dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
   dialog .row.actions { position: sticky; bottom: 0; z-index: 1; background: var(--surface);
@@ -193,7 +195,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   dialog .check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); }
   dialog .hint { font-size: 11px; color: var(--ink-soft); margin: -2px 0 0; }
   dialog textarea { min-height: 76px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-  dialog .check input { width: auto; }
+  dialog .check input { width: auto; margin-top: 0; }
   dialog.wide { width: min(900px, 94vw); }
   dialog.mid { width: min(640px, 94vw); }
   .md { padding: 2px 2px 10px; font-size: 14px; line-height: 1.6; max-height: 66vh; overflow: auto; }
