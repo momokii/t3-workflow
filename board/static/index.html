@@ -245,13 +245,16 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .live .step.running { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
   .live .step .kind { font-weight: 600; }
   .live .step .when { color: var(--ink-soft); margin-left: auto; font-size: 11px; }
-  .attach-list { display: grid; gap: 8px; max-height: 180px; overflow: auto; margin-top: 8px; }
-  .attach { display: flex; gap: 10px; align-items: center;
-    border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; }
-  .attach img { width: 56px; height: 56px; object-fit: cover; border-radius: 7px; display: block; }
-  .attach .meta { flex: 1 1 auto; min-width: 0; }
-  .attach .name { font-weight: 600; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .attach .size { font-size: 11px; color: var(--ink-soft); }
+  .attach-list { display: grid; gap: 8px; width: 100%; max-width: 100%; max-height: 180px;
+    overflow-y: auto; overflow-x: hidden; margin-top: 8px; }
+  #attachment-preview { width: 100%; max-width: 100%; }
+  .attach { display: flex; gap: 8px; align-items: center; width: 100%; min-width: 0;
+    overflow: hidden; border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; }
+  .attach img { width: 48px; height: 48px; flex: none; object-fit: cover; border-radius: 7px; display: block; }
+  .attach .meta { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+  .attach .name { font-weight: 600; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .attach .size { font-size: 11px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .attach > .btn { flex: 0 0 auto; padding: 4px 7px; font-size: 11px; }
   .live .step { display: flex; gap: 8px; align-items: baseline; font-size: 12px; padding: 3px 2px; border-bottom: 1px dashed var(--line); }
   .live .step .kind { font-weight: 600; }
   .live .step .when { color: var(--ink-soft); margin-left: auto; font-size: 11px; }
