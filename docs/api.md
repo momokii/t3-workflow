@@ -31,7 +31,8 @@ POST /api/attachments                  upload a file for a ticket (token, 20 MB)
 GET  /api/attachments?path=<abs path>  open a stored attachment (token, state folder only)
 ```
 
-Authentication: `X-Board-Token: <token>` on every `POST`, on `GET /api/fs` — that route lists filenames
+Every response carries `X-Content-Type-Options`, `X-Frame-Options: DENY`, a same-origin
+`Content-Security-Policy` and a restrictive permissions policy. Authentication: `X-Board-Token: <token>` on every `POST`, on `GET /api/fs` — that route lists filenames
 from this machine — on both attachment routes, and on every `/api/brain/*` route, because note bodies
 and uploaded files are private. The token comes from `--token`, or
 `T3_BOARD_TOKEN` in the environment (the systemd unit reads it from

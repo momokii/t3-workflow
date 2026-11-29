@@ -302,7 +302,10 @@ Full runbook — pause, rotate the board token, restore a backup, read a failure
 - **The release stage never pushes the base branch** and refuses a ticket without passing proof.
 - **`test_cmd` runs through a shell** in the project directory. Ticket creation is gated by the allowlist, so the blast radius is "the owner's own account", but a hijacked Telegram session becomes code execution as this user. Keep the bot token private and review tickets before moving them to `ready`.
 - **No Python dependencies**: the attack surface is the standard library plus the T3 CLI. T3 Code is a
-  required external service; the board only reads its SQLite state.
+  required external service; the board only reads its SQLite state. The browser vendors one MIT graph
+  library and loads no CDN script.
+- **Security headers and a same-origin CSP** are sent on every response; the details and the threat
+  model are in [docs/security.md](docs/security.md).
 - **T3 is the source of truth.** Do not point the workflow at a T3 database from a different user or a
   different T3 data directory; the CLI and the board must agree on the running server. The browser side vendors one MIT graph library, `board/static/vendor/cytoscape.min.js`, served from this repository rather than a CDN; it is not a runtime service.
 
@@ -351,6 +354,7 @@ docs/           architecture, API, operations
 | [docs/architecture.md](docs/architecture.md) | components, data model, state machine, sequences |
 | [docs/usage.md](docs/usage.md) | how to use it, which workflow to pick, model and priority guidance, FAQ |
 | [docs/report-structure.md](docs/report-structure.md) | what the final report is, every section, and why Independent review is only one tab |
+| [docs/security.md](docs/security.md) | threat model, trust boundaries, controls and residual security risks |
 | [docs/handoff-template.md](docs/handoff-template.md) | how to hand work to another thread without losing state |
 | [docs/api.md](docs/api.md) | board HTTP API with payloads and curl examples |
 | [docs/second-brain.md](docs/second-brain.md) | the read-only vault view: setup, data seam, path validation, graph behaviour, limits |

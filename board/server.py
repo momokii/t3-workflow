@@ -14,6 +14,7 @@ token when one is configured.
 from __future__ import annotations
 
 import argparse
+import hmac
 import html
 import json
 import mimetypes
@@ -377,11 +378,27 @@ class Handler(BaseHTTPRequestHandler):
     def _store(self) -> TicketStore:
         return TicketStore(Path(self.store_path), Path(self.config_path))
 
+    def _security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; base-uri 'none'; object-src 'none'; "
+            "frame-ancestors 'none'; form-action 'self'; "
+            "img-src 'self' data: blob:; font-src 'self'; "
+            "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+            "connect-src 'self'; frame-src 'none'",
+        )
+
     def _send(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self._security_headers()
         self.end_headers()
         self.wfile.write(body)
 
@@ -490,7 +507,7 @@ class Handler(BaseHTTPRequestHandler):
                          f"{disposition}; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
+        self._security_headers()
         self.end_headers()
         self.wfile.write(data)
 
@@ -508,11 +525,13 @@ class Handler(BaseHTTPRequestHandler):
     def _authorised(self) -> bool:
         if not self.token:
             return True
-        return self.headers.get("X-Board-Token", "") == self.token
+        return hmac.compare_digest(self.headers.get("X-Board-Token", ""), self.token)
 
     def _brain_authorised(self) -> bool:
         """Note bodies are private: unlike the rest of GET, this never opens without a token."""
-        return bool(self.token) and self.headers.get("X-Board-Token", "") == self.token
+        return bool(self.token) and hmac.compare_digest(
+            self.headers.get("X-Board-Token", ""), self.token
+        )
 
     def _page(self) -> bytes:
         """Serve the page, embedding the token when one is configured.

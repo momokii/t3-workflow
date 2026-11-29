@@ -1389,13 +1389,13 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   function fillPresets(select, withEmpty = true) {
     const presets = (state.catalog && state.catalog.presets) || [];
     select.innerHTML = (withEmpty ? '<option value="">— manual —</option>' : '') +
-      presets.map(p => `<option value="${p.name}">${p.name} — ${p.provider} · ${p.model}</option>`).join('');
+      presets.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)} — ${escapeHtml(p.provider)} · ${escapeHtml(p.model)}</option>`).join('');
   }
 
   function fillHarness(select) {
     const providers = enabledProviders();
     select.innerHTML = providers
-      .map(p => `<option value="${p.instanceId}">${p.displayName} (${p.instanceId})</option>`).join('');
+      .map(p => `<option value="${escapeHtml(p.instanceId)}">${escapeHtml(p.displayName)} (${escapeHtml(p.instanceId)})</option>`).join('');
     if (!providers.length) select.innerHTML = '<option value="">(no enabled harness — check T3)</option>';
   }
 
@@ -1403,7 +1403,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     const provider = enabledProviders().find(p => p.instanceId === form.provider.value);
     const models = (provider && provider.models) || [];
     form.model.innerHTML = models
-      .map(m => `<option value="${m.slug}">${m.name} — ${m.slug}</option>`).join('');
+      .map(m => `<option value="${escapeHtml(m.slug)}">${escapeHtml(m.name)} — ${escapeHtml(m.slug)}</option>`).join('');
     if (!models.length) {
       form.model.innerHTML = '<option value="">(no models)</option>';
       return;
@@ -1475,8 +1475,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   function fillProfiles(select) {
     const details = state.profileDetails || [];
     select.innerHTML = details.length
-      ? details.map(p => `<option value="${p.name}">${p.name} — ${p.provider} · ${p.model}</option>`).join('')
-      : (state.profiles || []).map(p => `<option value="${p}">${p}</option>`).join('') ||
+      ? details.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)} — ${escapeHtml(p.provider)} · ${escapeHtml(p.model)}</option>`).join('')
+      : (state.profiles || []).map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('') ||
         '<option value="">(default config)</option>';
     if (state.defaultProfile) select.value = state.defaultProfile;
   }
@@ -1510,7 +1510,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       projectCache = projects.projects || [];
       const titles = projectCache.map(p => p.title);
       form.project.innerHTML = titles.length
-        ? titles.map(title => `<option value="${title}">${title}</option>`).join('')
+        ? titles.map(title => `<option value="${escapeHtml(title)}">${escapeHtml(title)}</option>`).join('')
         : '<option value="">(no T3 project — register one first)</option>';
       fillPresets(form.profile);
       fillHarness(form.provider);
@@ -1548,7 +1548,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       const [data] = await Promise.all([api('/api/threads'), ensureCatalog()]);
       const threads = data.threads || [];
       form.thread_id.innerHTML = threads.slice(0, 40).map(t =>
-        `<option value="${t.thread_id}">${(t.project || '?')} · ${(t.title || '(untitled)').slice(0, 48)} [${t.status || '?'}]</option>`
+        `<option value="${escapeHtml(t.thread_id)}">${escapeHtml(t.project || '?')} · ${escapeHtml((t.title || '(untitled)').slice(0, 48))} [${escapeHtml(t.status || '?')}]</option>`
       ).join('');
       fillPresets(form.profile);
       ready = threads.length > 0;
@@ -2159,7 +2159,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     try {
       const projects = await api('/api/projects');
       const titles = (projects.projects || []).map(p => p.title);
-      form.project.innerHTML = titles.map(title => `<option value="${title}">${title}</option>`).join('');
+      form.project.innerHTML = titles.map(title => `<option value="${escapeHtml(title)}">${escapeHtml(title)}</option>`).join('');
       if (titles.includes(ticket.project)) form.project.value = ticket.project;
       await ensureCatalog();
       fillPresets(form.profile);
@@ -2459,7 +2459,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     const projects = [...new Set(data.tickets.map(t => t.project))].sort();
     const keep = projectSel.value;
     projectSel.innerHTML = '<option value="">All projects</option>' +
-      projects.map(p => `<option value="${p}">${p}</option>`).join('');
+      projects.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
     projectSel.value = projects.includes(keep) ? keep : '';
     state = Object.assign({}, data, { catalog: state.catalog });
     updateWatcher(data.watcher);

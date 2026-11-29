@@ -42,7 +42,9 @@ schema or state machine → `docs/architecture.md`, procedures → `docs/operati
     `shell=False`, caches list/graph for 10 seconds, and never writes to `~/brain` or parses wikilinks
     itself. Every `/api/brain/*` route needs the token, and a note path is rejected for traversal,
     non-`.md` suffixes and symlink components before the CLI runs.
-12. **Retries are bounded and only for transient failures.** A crashed `t3` call, a dead thread or a
+12. **Every response carries the security headers, and tokens are compared in constant time.** Do not
+    remove the CSP, frame denial or `nosniff` to make a convenience feature fit; tighten them instead.
+13. **Retries are bounded and only for transient failures.** A crashed `t3` call, a dead thread or a
     failing test goes back into the loop (findings into the dev thread) until `retry.maxThreadAttempts`
     / `retry.maxTestAttempts` is spent, then blocks. A usage limit schedules one bounded backoff
     (`retry.maxQuotaAttempts`, `retry.quotaBackoffMinutes`). A missing test command uses one bounded automatic-discovery request

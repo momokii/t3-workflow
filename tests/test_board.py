@@ -399,6 +399,16 @@ class BoardApiTests(unittest.TestCase):
         self.assertIn("Ticket lifecycle", raw)
         self.assertIn("Test command", raw)
 
+    def test_every_response_carries_security_headers(self) -> None:
+        response, _ = self.request("GET", "/")
+        self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
+        self.assertIn("frame-ancestors 'none'", response.headers.get("Content-Security-Policy", ""))
+        self.assertIn("object-src 'none'", response.headers.get("Content-Security-Policy", ""))
+        self.assertIn("camera=()", response.headers.get("Permissions-Policy", ""))
+        response, _ = self.request("GET", "/api/tickets")
+        self.assertEqual(response.headers.get("Referrer-Policy"), "no-referrer")
+
     def test_home_page_links_to_the_guide(self) -> None:
         response, raw = self.request("GET", "/")
         self.assertEqual(response.status, 200)

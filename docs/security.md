@@ -1,0 +1,77 @@
+# Security and threat model
+
+The board is a single-user control plane on a private tailnet. It has no accounts, cookies or
+multi-tenant data. Security still matters: the board can read and write tickets, read the vault, open
+attachments, and run a test command on this machine.
+
+## Assets
+
+| Asset | Why it matters |
+|---|---|
+| Board token (`board.env`) | Writes, filesystem listing, attachments, brain note bodies |
+| T3 database and CLI | Project/thread history, ability to start agent runs |
+| Ticket database and reports | Context, proof, review findings, local paths |
+| Attachments folder | PRDs, screenshots, private files |
+| `~/brain` vault and brain CLI | Private notes and links |
+| Test execution | Arbitrary shell command chosen by the ticket/agent |
+| Telegram bot token and allowlist | Remote command channel |
+
+## Trust boundaries
+
+- **Tailnet HTTP**: the board binds the Tailscale interface, never `0.0.0.0`. Anyone on the tailnet can
+  reach the read routes; the token protects mutations, filesystem, attachments and brain routes.
+- **Browser → board**: the token is embedded in the page `<meta>` and sent as `X-Board-Token`; every
+  changing request is token-checked. The page has no third-party scripts.
+- **Board → T3**: T3's `statev2.sqlite` is opened read-only; T3 owns projects, threads and runs.
+- **Board → brain**: the brain CLI is invoked with an argument vector, `shell=False`, a minimal
+  environment, a timeout and a vault-containment check.
+- **Browser → uploaded files**: attachment paths are untrusted; only files inside
+  `T3_ATTACHMENTS_DIR` are served, with `nosniff` and a safe inline/download policy.
+- **Ticket/agent output**: Markdown is escaped by the server before the preview; review findings use the
+  same renderer. Raw Markdown is displayed as text.
+- **Telegram**: only allowlisted chat ids are answered; Telegram content is untrusted input to the T3
+  bridge.
+
+## Controls in place
+
+- Constant-time token comparison (`hmac.compare_digest`).
+- Security headers on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, a restrictive `Content-Security-Policy` (self-hosted scripts/styles,
+  no framing, no object/embed), and a permissions policy.
+- No CORS headers; the page is same-origin only.
+- Attachments: 20 MB upload cap, 50 MB read cap, filename sanitisation, containment and symlink-escape
+  checks, HTML/XML/SVG never inline, `Content-Disposition`, `nosniff`, Unicode filename encoding.
+- Brain: token required even when the board is otherwise tokenless, path traversal/symlink rejection,
+  argument-vector invocation, timeout, minimal environment.
+- Markdown: server-side escaping before any HTML preview; no client `innerHTML` for note bodies.
+- The board is read-only against T3 and the vault; deletion keeps reports and audit events.
+- Secrets stay in mode-600 files outside the repository; tests use temp paths and fake CLIs.
+
+## Residual risks and rules
+
+1. **Tokenless mode is for local development only.** When no token is configured, the board treats
+   requests as authorized, including attachments. Never expose a tokenless board on a tailnet/LAN.
+2. **Read routes are tailnet-readable.** Do not put the board on a public interface. Tailscale is the
+   access boundary; the token is not an authentication system for reads.
+3. **Test commands are shell execution by design.** `test_cmd` and automatic discovery can run arbitrary
+   shell in the project directory as this user. Only use trusted projects/agents, keep the board token
+   private, and use approval gates for sensitive work.
+4. **No rate limiter.** The token is 128-bit random, but a token holder can still trigger expensive T3
+   calls, test runs or file reads. Do not share the token; stop automation if the host is compromised.
+5. **Attachments are plaintext on disk.** The state folder is protected by the OS account, not
+   encryption at rest. Do not store secrets in attachments.
+6. **HTTP on the tailnet.** Tailscale encrypts transport; do not port-forward the board to the public
+   internet. HSTS is not set because the board is HTTP.
+7. **PDF/image previews** use browser viewers in a new tab; arbitrary files download. Obsidian URIs depend
+   on the local handler.
+8. **No multi-user authorization model.** The board is intentionally single-user; there is no per-user
+   ownership check.
+
+## Verification
+
+- `tests/test_board.py` covers token `401`, attachment containment/symlink/Unicode/HTML download, header
+  presence, brain path rejection and proxy failures.
+- `tests/test_docs.py` checks the public setup links.
+- Manual checks: `curl` a write route without the token, attempt traversal, upload an HTML file, and
+  inspect response headers. Browser E2E checks that CSP does not break the board, graph, reports or
+  attachments.

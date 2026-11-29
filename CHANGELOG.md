@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Security hardening.** Constant-time token comparison, same-origin CSP and standard security
+  headers on every response, escaped project/catalog option labels, token-guarded attachment reads and
+  a written threat model in `docs/security.md`.
 - **Report structure explained.** The board and the standalone page now state that the final report is the
   whole record written at `done`; Independent review is one tab, Evidence holds the host proof, and
   `docs/report-structure.md` documents every section and access route.
