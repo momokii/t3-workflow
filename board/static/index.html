@@ -836,10 +836,12 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
 <dialog id="dlg-report" class="wide" aria-labelledby="dlg-report-title">
   <form method="dialog">
     <h3 id="dlg-report-title">Report</h3>
+    <p class="hint" id="report-intro">The final report, written when the ticket reached <code>done</code>. Each tab is one section; <strong>Independent review</strong> is the reviewer's verdict and findings, not the whole report.</p>
     <p class="hint" id="report-status" role="status"></p>
     <div class="tabs" id="report-tabs" role="tablist" aria-label="Report sections"></div>
     <article class="md" id="report-body"></article>
     <div class="row">
+      <a class="btn" id="report-page" href="#" target="_blank" rel="noopener">Open full page</a>
       <a class="btn" id="report-raw" href="#" target="_blank" rel="noopener">Open raw markdown</a>
       <span class="spacer"></span>
       <button class="btn primary" type="submit" value="close">Close</button>
@@ -1672,6 +1674,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     document.getElementById('report-body').textContent = '';
     document.getElementById('report-tabs').textContent = '';
     setStatus(document.getElementById('report-status'), 'Loading the report…', true);
+    document.getElementById('report-page').href = `/api/report/${ticket.id}?format=html`;
     document.getElementById('report-raw').href = `/api/report/${ticket.id}`;
     dlg.showModal();
     try {

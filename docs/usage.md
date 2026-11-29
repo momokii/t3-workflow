@@ -59,7 +59,8 @@ Use when nothing exists yet.
 5. When the thread finishes, the watcher moves the ticket to `testing` by itself, runs the test
    command, and either sends it to `review` (exit 0) or back to `in-progress` with the failure text.
 6. A ticket in `review` is released automatically: `ticket/T-xxxx-<slug>` is pushed and the ticket
-   becomes `done` with a report.
+   becomes `done` with a report. The report is the **whole final record**; **Independent review** is
+   one tab inside it, not the report by itself. See [report-structure.md](report-structure.md).
 
 ### B. Existing work → adopt the thread
 
@@ -297,9 +298,7 @@ The header's **?** button opens a legend: what each column means, what `p1…p5`
 badges say and what the move controls do — written for a phone, where hover does not exist. `/#projects`
 and `/#legend` open those dialogs directly (used for support links and screenshots).
 
-- **report** on a card opens a reader with a tab per section — Summary, Test command, What was asked,
-  Evidence, Independent review, History — each with a sentence saying what it proves; "Open raw markdown"
-  is one click away. A ticket deleted before sections existed still opens: the saved page's content is
+- **report** on a card opens the **final report** reader: the whole record written at `done`, with a tab per section. The default tab is Summary; **Independent review** is the reviewer's verdict/findings, while **Evidence** holds the host's test proof — neither one is the whole report. The tabs are Summary, Test command, What was asked, Evidence, Independent review and History; **Open full page** and **Open raw markdown** are one click away. A ticket deleted before sections existed still opens: the saved page's content is
   shown, or the markdown if that page is missing. On `done` a standalone
   HTML page is written next to the markdown and sent to Telegram as the report document — that page is
   the lightweight, proper report; a PDF would only add a renderer. A report written before the page

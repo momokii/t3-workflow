@@ -802,7 +802,7 @@ class BoardApiTests(unittest.TestCase):
     def test_the_board_has_confirm_dialogs_and_a_drop_zone(self) -> None:
         _, raw = self.request("GET", "/")
         for needle in ('id="dlg-confirm"', 'id="attachment-drop"', 'id="watcher"',
-                       'id="dlg-live"', 'id="live-thread"', 'id="live-answer"',
+                       'id="dlg-live"', 'id="live-thread"', 'id="live-answer"', 'id="report-intro"', 'id="report-page"',
                        'id="attachment-preview"', 'id="timezone"', 'class="req"'):
             self.assertIn(needle, raw)
 

@@ -271,6 +271,10 @@ The first decision wins; a second one returns `409 {"error": "approval 1 is alre
 
 ## GET /api/report/<id>
 
+The **final report** written when the ticket reached `done`, not just the Independent review. Query
+`?format=json` for the sections, `?format=html` for the standalone page, or no format for the markdown.
+The Independent review section is one part of that report. See [report-structure.md](report-structure.md).
+
 Returns `text/markdown`: status, project, profile, thread, test command, description, proof, approval state and the full event table. `404` for an unknown ticket.
 
 `?format=json` returns the named sections the board's tabs render: `{"sections": [{"id", "title",

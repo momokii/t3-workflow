@@ -1003,8 +1003,9 @@ class TicketStore:
         links = "".join(f'<a href="#{s["id"]}">{esc(s["title"])}</a>' for s in sections)
         body: list[str] = [
             f"<h1>{esc(ticket['id'])} · {esc(ticket['title'])}</h1>",
-            '<p class="lead">Generated from the ticket and its event history. Nothing here is '
-            "written by hand; the same data is behind the markdown file.</p>",
+            '<p class="lead">The final report, generated when the ticket reached <code>done</code> '
+            "from the ticket, its evidence and its event history. The Independent review section is "
+            "one part of this record, not the whole report; nothing here is written by hand.</p>",
             f'<nav class="toc-lite" aria-label="Report sections"><span>Jump to:</span>{links}</nav>',
         ]
         for section in sections:

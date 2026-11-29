@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Report structure explained.** The board and the standalone page now state that the final report is the
+  whole record written at `done`; Independent review is one tab, Evidence holds the host proof, and
+  `docs/report-structure.md` documents every section and access route.
 - **Hover context and graph help.** Graph nodes show an optional information card with type, project,
   zone, modified date, degree and link counts; a **?** dialog explains labels, arrows, colour, local
   graph depth and orphan filtering with examples. Layout status now clears when the force layout ends.

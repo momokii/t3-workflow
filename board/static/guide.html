@@ -210,6 +210,10 @@ npm test -- --run</code></pre>
     that follows the thread's turn items and messages. The <strong>List</strong> switch shows the same
     tickets as a table; blocked cards have <strong>retry</strong>, open cards have <strong>delete</strong>. The report is split into Summary, Test command, What was asked, Evidence,
     Independent review and History, each with a sentence saying what it proves.</p>
+    <p class="note">The <strong>report</strong> is the final record written when the ticket reaches
+    <code>done</code>: Summary, Test command, What was asked, Evidence, Independent review and History.
+    <strong>Independent review</strong> is one tab (the reviewer's verdict/findings); the host proof lives in
+    <strong>Evidence</strong>. The whole page is the report.</p>
     <p class="note">Reading is part of the dialog: <strong>report</strong> opens the report as a server-rendered page,
     <strong>thread</strong> shows the thread's title, project and status beside its id, and every path field has a
     <strong>Browse…</strong> picker that reads this machine (names only, token-guarded, system and hidden paths refused).</p>
