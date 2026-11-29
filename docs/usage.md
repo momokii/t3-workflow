@@ -307,9 +307,10 @@ and `/#legend` open those dialogs directly (used for support links and screensho
   and falls back to the markdown only when that page is missing.
 - **thread** opens the thread's details — title, project, status, created time and the raw id — from
   T3's own list, with a copy button. The board mirrors a thread; it does not own it.
-- **Drop a file** onto the attachment zone to copy it here (up to 20 MB, token-guarded); the zone shows
-  a thumbnail for images or the file name and size, with a Remove button, and passes the stored path to
-  the agent. The picker offers the same.
+- **Drop one or more files** onto the attachment zone to copy them here (up to 20 MB each,
+  token-guarded). Newly uploaded images show a thumbnail; saved paths show the file name and size. Every
+  row has a Remove button, and the list is restored when the ticket is edited. The picker offers the
+  same path insertion.
 - **Second Brain graph**: hover a node for a context card (toggle **Hover info**), open **?** for an
   explanation of every option, choose **Preview** or **Raw Markdown**, and scroll the Backlinks column
   independently. The header theme button cycles system → light → dark and remembers the choice.
