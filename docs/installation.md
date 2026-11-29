@@ -308,6 +308,48 @@ host networking because T3 identifies projects by their real path and the CLI ta
 loopback. Read [docker.md](docker.md) before using it; do not run the compose watcher and the systemd
 watcher at the same time.
 
+## Another VM
+
+The workflow is per-machine because T3, its database, the ticket state and the target repositories live
+on that machine. Do not copy a `tickets.sqlite` from another host and assume the T3 thread ids still
+resolve. A clean second install is:
+
+1. Follow [Install and start T3 Code](#1-install-and-start-t3-code) and register the target project on
+   that VM.
+2. Clone this repository, run `make check`, and copy only the **configuration** — never a live database
+   or report folder — with `scp`/`rsync` over SSH:
+   `~/.config/t3-workflow/config.json`, `board.env` and, if used, `~/.config/t3-bridge/config.json`.
+   Keep mode `600` and update `t3.cli`/`t3.dbPath` to that VM.
+3. Initialize a fresh store (`python3 tickets/cli.py init`), install the units with that VM's board
+   address, and run the verification checklist.
+4. Optional Telegram: a second bridge polling the same bot token conflicts with the first one. Use one
+   bridge per bot token, or give the second VM its own bot.
+5. Optional Second Brain: clone/sync the vault on that VM; `BRAIN_VAULT`/`BRAIN_BIN` must be local paths.
+
+For a Docker host, follow [docker.md](docker.md) and mount that VM's own T3, state, project and optional
+brain paths. Never mount a state directory from two running watchers.
+
+## Update an installed VM
+
+Back up first, then update the code and run the gates:
+
+```bash
+python3 tickets/cli.py backup
+cd "$REPO"
+git pull --ff-only
+make check
+systemctl --user restart t3-board t3-watcher
+systemctl --user is-active t3-board t3-watcher
+curl -fsS "http://$BOARD_HOST:8787/healthz"
+```
+
+The store adds new columns through the migration list when it opens; no manual SQL is needed. If a
+release changes a runtime contract, read `CHANGELOG.md` and the linked doc before restarting. Restore a
+backup with [operations.md](operations.md#restore) if a migration or upgrade fails.
+
+Docker: `git pull --ff-only`, `docker compose build`, `docker compose up -d`; run
+`deploy/docker/smoke.sh` afterwards.
+
 ## Verification checklist
 
 Run these on the installed machine. A setup is not complete until every applicable line passes:

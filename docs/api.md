@@ -28,6 +28,7 @@ GET  /api/brain/graph                  note graph: nodes, edges, unresolved link
 GET  /api/brain/note?path=<note.md>    one note's frontmatter and body (token)
 POST /api/watcher/run                  run one watcher step now (token)
 POST /api/attachments                  upload a file for a ticket (token, 20 MB)
+GET  /api/attachments?path=<abs path>  open a stored attachment (token, state folder only)
 ```
 
 Authentication: `X-Board-Token: <token>` on every `POST`, and on `GET /api/fs` — that route lists
@@ -361,6 +362,15 @@ board token. The file is copied to `~/.local/state/t3-workflow/attachments/<id>-
 `T3_ATTACHMENTS_DIR`); the response is `{"path", "name", "size"}` and the path is what the ticket passes
 to the agent. Limits: `20 MB` (`413`), empty body (`400`), missing or dot-leading name (`400`), token
 required (`401`).
+
+## GET /api/attachments?path=<absolute path>
+
+Opens a file that was uploaded through `POST /api/attachments`. Token required. The path must be an
+absolute file inside `T3_ATTACHMENTS_DIR` (default `~/.local/state/t3-workflow/attachments`); traversal,
+files outside that folder and missing files are rejected (`400`/`404`). Images, PDF and plain text are
+served `inline`; other types are served as an attachment. Responses set
+`X-Content-Type-Options: nosniff` and a filename. The board fetches this endpoint with the token and
+opens a blob URL, so the token is never placed in the URL.
 
 ## GET /api/fs
 

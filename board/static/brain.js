@@ -711,6 +711,58 @@
     });
   }
 
+  const BACKLINK_PAGE = 25;
+  let noteBacklinks = [];
+  let backlinksShown = BACKLINK_PAGE;
+
+  function filteredBacklinks() {
+    const needle = ($('note-backlinks-search').value || '').trim().toLowerCase();
+    if (!needle) return noteBacklinks;
+    return noteBacklinks.filter((path) =>
+      `${noteLabel(path)} ${path}`.toLowerCase().includes(needle));
+  }
+
+  function renderBacklinks(focusAfter = 0) {
+    const list = $('note-backlinks');
+    const all = filteredBacklinks();
+    const visible = all.slice(0, backlinksShown);
+    list.replaceChildren();
+    if (!visible.length) {
+      const li = document.createElement('li');
+      li.className = 'none';
+      li.textContent = noteBacklinks.length
+        ? `No backlinks match “${($('note-backlinks-search').value || '').trim()}”.`
+        : 'No backlinks';
+      list.appendChild(li);
+    } else {
+      visible.forEach((path) => {
+        const li = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = noteLabel(path);
+        button.title = path;
+        button.addEventListener('click', () => openNote(path, button));
+        li.appendChild(button);
+        list.appendChild(li);
+      });
+    }
+    const total = noteBacklinks.length;
+    const filtered = all.length;
+    const query = ($('note-backlinks-search').value || '').trim();
+    $('note-backlinks-status').textContent = total
+      ? `Showing ${visible.length} of ${filtered}${filtered !== total ? ` matching (${total} total)` : ''} backlinks.`
+      : '';
+    $('note-backlinks-clear').hidden = !query;
+    const more = $('note-backlinks-more');
+    more.hidden = visible.length >= filtered;
+    more.textContent = `Show ${Math.min(BACKLINK_PAGE, filtered - visible.length)} more`;
+    if (focusAfter) {
+      const buttons = list.querySelectorAll('button');
+      const target = buttons[Math.min(focusAfter, buttons.length - 1)];
+      if (target) target.focus();
+    }
+  }
+
   let noteFormat = 'preview';
   let noteHtml = '';
 
@@ -761,7 +813,10 @@
     setNoteFormat('preview');
     $('note-frontmatter').replaceChildren();
     renderLinkList($('note-outlinks'), [], 'None');
-    renderLinkList($('note-backlinks'), [], 'None');
+    noteBacklinks = [];
+    backlinksShown = BACKLINK_PAGE;
+    $('note-backlinks-search').value = '';
+    renderBacklinks();
     $('note-outlinks-count').textContent = '';
     $('note-backlinks-count').textContent = '';
     $('note-obsidian').href = `obsidian://open?vault=${encodeURIComponent(VAULT_NAME)}&file=${encodeURIComponent(path.replace(/\.md$/i, ''))}`;
@@ -789,9 +844,11 @@
       const outlinks = state.graph.edges.filter((edge) => edge.source === path).map((edge) => edge.target);
       const backlinks = state.graph.edges.filter((edge) => edge.target === path).map((edge) => edge.source);
       renderLinkList($('note-outlinks'), outlinks, 'No outlinks');
-      renderLinkList($('note-backlinks'), backlinks, 'No backlinks');
+      noteBacklinks = [...new Set(backlinks)];
+      backlinksShown = BACKLINK_PAGE;
+      renderBacklinks();
       $('note-outlinks-count').textContent = `(${new Set(outlinks).size})`;
-      $('note-backlinks-count').textContent = `(${new Set(backlinks).size})`;
+      $('note-backlinks-count').textContent = `(${noteBacklinks.length})`;
       $('note-copy').disabled = false;
       $('note-copy').onclick = async () => {
         try {
@@ -1057,6 +1114,7 @@
   });
   depthSel.addEventListener('change', applyGraphFilter);
   $('brain-help').addEventListener('click', () => $('dlg-brain-help').showModal());
+  $('brain-help-inline').addEventListener('click', () => $('dlg-brain-help').showModal());
   $('brain-fit').addEventListener('click', fitGraph);
   const zoomBy = (factor) => {
     const cy = state.cy;
@@ -1077,6 +1135,21 @@
   $('brain-relayout').addEventListener('click', () => {
     applyGraphToggles();
     graphLayout(true);
+  });
+  $('note-backlinks-search').addEventListener('input', () => {
+    backlinksShown = BACKLINK_PAGE;
+    renderBacklinks();
+  });
+  $('note-backlinks-more').addEventListener('click', () => {
+    const prior = Math.min(backlinksShown, filteredBacklinks().length);
+    backlinksShown += BACKLINK_PAGE;
+    renderBacklinks(prior);
+  });
+  $('note-backlinks-clear').addEventListener('click', () => {
+    $('note-backlinks-search').value = '';
+    backlinksShown = BACKLINK_PAGE;
+    renderBacklinks();
+    $('note-backlinks-search').focus();
   });
   $('note-preview-tab').addEventListener('click', () => setNoteFormat('preview'));
   $('note-raw-tab').addEventListener('click', () => setNoteFormat('raw'));

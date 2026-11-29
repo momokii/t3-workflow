@@ -309,11 +309,15 @@ and `/#legend` open those dialogs directly (used for support links and screensho
   T3's own list, with a copy button. The board mirrors a thread; it does not own it.
 - **Drop one or more files** onto the attachment zone to copy them here (up to 20 MB each,
   token-guarded). Newly uploaded images show a thumbnail; saved paths show the file name and size. Every
-  row has a Remove button, and the list is restored when the ticket is edited. The picker offers the
-  same path insertion.
+  row has **Open** and **Remove**: Open fetches a file in the board's attachments folder with the board
+  token and shows it in a new tab (PDF/image/text); arbitrary paths outside that folder remain metadata
+  for the agent and are not served. Remove drops it from the ticket. The list is restored when the ticket is
+  edited. The picker offers the same path insertion.
 - **Second Brain graph**: hover a node for a context card (toggle **Hover info**), open **?** for an
   explanation of every option, choose **Preview** or **Raw Markdown**, and scroll the Backlinks column
-  independently. The header theme button cycles system → light → dark and remembers the choice.
+  independently. Backlinks has its own filter and shows 25 at a time with **Show more**, so a project
+  with hundreds of backlinks stays usable; the count and a Clear control are always visible. The header
+  theme button cycles system → light → dark and remembers the choice.
 - **Theme** applies to the board and the graph. System follows the OS; light/dark override it.
 - **Browse…** next to an attachment or a project path opens a folder picker that reads this machine,
   starting at your home directory. It lists names only, refuses `/proc`, `/sys`, `/dev`, `/root`,

@@ -370,7 +370,9 @@ class BoardApiTests(unittest.TestCase):
         for marker in ("Second Brain", 'href="#brain"', 'id="brain-view"',
                        'id="brain-list-pane"', 'id="brain-graph"', 'data-mobile-pane="list"',
                        'id="brain-color"', 'aria-pressed="true"', 'id="brain-hover-toggle"',
-                       'id="brain-help"', 'id="brain-hover"', 'id="note-preview"',
+                       'id="brain-help"', 'id="brain-help-inline"', 'id="brain-hover"',
+                       'id="note-preview"', 'id="note-backlinks-search"',
+                       'id="note-backlinks-clear"', 'id="note-backlinks-more"',
                        'id="theme-toggle"', 'id="custom-test"', 'id="attachment-add-path"',
                        'aria-label="Sections"', 'id="nav-board"', 'href="#board"',
                        "/static/brain.js", "/static/vendor/cytoscape.min.js"):
@@ -721,6 +723,43 @@ class BoardApiTests(unittest.TestCase):
         self.assertEqual(payload["name"], "spec note.txt")
         self.assertTrue(Path(payload["path"]).is_file())
         self.assertEqual(Path(payload["path"]).read_bytes(), b"hello file")
+
+    def test_an_attachment_can_be_opened_with_the_token(self) -> None:
+        directory = self.tmp / "attachments"
+        os.environ["T3_ATTACHMENTS_DIR"] = str(directory)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("POST", "/api/attachments", body=b"hello attachment",
+                     headers={"X-Board-Token": "secret", "X-Filename": "note.txt"})
+        response = conn.getresponse()
+        payload = json.loads(response.read().decode())
+        conn.close()
+        path = payload["path"]
+        response, raw = self.request("GET", "/api/attachments?path=" + path, token="secret")
+        self.assertEqual(response.status, 200, raw)
+        self.assertEqual(response.headers.get("Content-Type"), "text/plain")
+        self.assertIn("inline", response.headers.get("Content-Disposition", ""))
+        without, _ = self.request("GET", "/api/attachments?path=" + path)
+        self.assertEqual(without.status, 401)
+        outside, _ = self.request("GET", "/api/attachments?path=/etc/passwd", token="secret")
+        self.assertEqual(outside.status, 400)
+        missing, _ = self.request("GET", "/api/attachments?path=" + str(directory / "gone.txt"),
+                                  token="secret")
+        self.assertEqual(missing.status, 404)
+
+    def test_attachment_html_is_downloaded_not_inlined(self) -> None:
+        directory = self.tmp / "attachments"
+        os.environ["T3_ATTACHMENTS_DIR"] = str(directory)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("POST", "/api/attachments", body=b"<script>alert(1)</script>",
+                     headers={"X-Board-Token": "secret", "X-Filename": "page.html"})
+        response = conn.getresponse()
+        payload = json.loads(response.read().decode())
+        conn.close()
+        response, _ = self.request("GET", "/api/attachments?path=" + payload["path"], token="secret")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers.get("Content-Type"), "text/html")
+        self.assertIn("attachment", response.headers.get("Content-Disposition", ""))
+        self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
 
     def test_the_board_has_confirm_dialogs_and_a_drop_zone(self) -> None:
         _, raw = self.request("GET", "/")

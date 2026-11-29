@@ -183,7 +183,8 @@ environment.
   every option with depth/local-graph examples. Click selects and opens the note.
 - **Note detail**: frontmatter; a **Preview** tab rendered by the server's escaped Markdown renderer
   and a **Raw Markdown** tab for copy/paste; outlinks and backlinks with counts, in an independently
-  scrolling column; Copy Markdown and Copy path; and an `obsidian://open` convenience link with a
+  scrolling column; backlinks are filtered in place and revealed 25 at a time with a count and Clear
+  control. Copy Markdown and Copy path are included, plus an `obsidian://open` convenience link with a
   fallback note when Obsidian is not installed. Raw note bodies are escaped by the server renderer before the Preview tab; the
   browser does not use `innerHTML` for them.
 - **Theme**: the header button cycles system → light → dark and remembers the choice; the canvas and

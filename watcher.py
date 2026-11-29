@@ -101,8 +101,9 @@ def build_prompt(ticket: dict) -> str:
     parts += [
         "",
         "Before planning, check which skills are available to you (for example skill files under",
-        "~/.agents/skills/*/SKILL.md, or the skill list of your harness) and use the ones that fit",
-        "this ticket. Name the skills you used in your report.",
+        "~/.agents/skills/*/SKILL.md, or the skill list of your harness). Read the relevant skill",
+        "file before relying on it, use only installed skills, and name the ones you used. If none",
+        "fits, say so instead of inventing one.",
         "",
         f"Ticket: {ticket['id']} · project: {ticket['project']}",
         "Finish this ticket and report the result. The watcher owns the ticket status; "
@@ -623,8 +624,8 @@ def build_verifier_prompt(ticket: dict, status: str, diff: str, max_diff: int) -
         "Diff against HEAD, `git diff HEAD`:",
         _capped(diff, int(max_diff)) or "(empty)",
         "",
-        "Before reviewing, check which skills are available to you and use the ones that fit the",
-        "project and the change; name them in your findings.",
+        "Before reviewing, check which skills are available to you, read the relevant skill file,",
+        "and use only installed skills that fit the project and the change; name them or say none fits.",
         "Decide whether this change satisfies the ticket and its recorded test evidence.",
         "Give concise findings with file:line when something is wrong.",
         "End your reply with exactly one line, nothing after it:",
@@ -940,7 +941,8 @@ def discover_test_command(store: TicketStore, ticket: dict, config: dict,
             "The host will run that command independently and use its exit code. Do not claim a",
             "pass or write the result here.",
             "",
-            "Before planning, check the available skills and use the ones that fit; name them.",
+            "Before planning, check the available skills, read the relevant skill file, and use only",
+            "installed skills that fit; name them, or say that none fits.",
         ])
         sent, note = send_dev_text(store, ticket, config, prompt, runner=runner)
         if not sent:

@@ -329,6 +329,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .brain-check input { width: auto; accent-color: var(--accent); }
   .brain-inline select { width: auto; min-width: 82px; padding: 5px 7px; }
   .brain-options-sep { width: 1px; align-self: stretch; background: var(--line); }
+  .brain-options-hint { flex: 1 0 100%; margin: 2px 0 0; }
   .brain-zoom-group { display: inline-flex; align-items: center; gap: 5px; }
   .brain-status { min-height: 18px; margin: 0 0 8px; font-size: 12px; color: var(--ink-soft); }
   .brain-status.is-error { color: var(--danger); }
@@ -425,10 +426,16 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .note-frontmatter dt { color: var(--ink-soft); }
   .note-frontmatter dd { margin: 0; overflow-wrap: anywhere; }
   .note-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
-  .note-links button { background: none; border: 0; padding: 1px 0; font: inherit; font-size: 12px;
+  .note-links button { background: none; border: 0; padding: 3px 0; min-height: 24px; font: inherit; font-size: 12px;
     color: var(--accent); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
   .note-links button:hover { text-decoration: underline; }
   .note-links .none { color: var(--ink-soft); font-size: 12px; }
+  .note-links-tools { display: grid; gap: 4px; margin: 0 0 6px; }
+  .note-links-tools input { font: inherit; font-size: 12px; padding: 6px 8px; color: var(--ink);
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: 7px; width: 100%; }
+  .note-links-tools .hint { margin: 0; }
+  .note-links-toolrow { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .note-links-more { margin-top: 6px; padding: 4px 8px; font-size: 11px; }
   .note-main { padding: 14px 16px; overflow: auto; min-width: 0; display: flex; flex-direction: column; }
   .note-body-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
   .note-body-head h4 { margin: 0; }
@@ -558,20 +565,20 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     <details class="brain-options">
       <summary>Graph options</summary>
       <div class="brain-options-body">
-        <label class="brain-check"><input type="checkbox" id="brain-labels"> Labels</label>
-        <label class="brain-check"><input type="checkbox" id="brain-arrows"> Arrows</label>
-        <label class="brain-check"><input type="checkbox" id="brain-hover-toggle" checked> Hover info</label>
-        <label class="brain-inline">Colour
+        <label class="brain-check" title="Show note titles on the canvas; zoom in first to read them."><input type="checkbox" id="brain-labels"> Labels</label>
+        <label class="brain-check" title="Draw arrowheads to show which note wrote each link."><input type="checkbox" id="brain-arrows"> Arrows</label>
+        <label class="brain-check" title="Show a context card while hovering a node."><input type="checkbox" id="brain-hover-toggle" checked> Hover info</label>
+        <label class="brain-inline" title="Project/zone: split 10 Projects by project. Type: threads, reports and notes get separate colours.">Colour
           <select id="brain-color">
             <option value="group">Project / zone</option>
             <option value="type">Type</option>
           </select>
         </label>
-        <label class="brain-check"><input type="checkbox" id="brain-local"> Local graph</label>
-        <label class="brain-inline">Depth
+        <label class="brain-check" title="Show only the selected note and its neighbours."><input type="checkbox" id="brain-local"> Local graph</label>
+        <label class="brain-inline" title="Depth 1 = direct neighbours; depth 2 = their neighbours too.">Depth
           <select id="brain-depth"><option value="1">1</option><option value="2">2</option></select>
         </label>
-        <label class="brain-inline">Orphans
+        <label class="brain-inline" title="An orphan has no links. The filter is disabled when the graph is unavailable.">Orphans
           <select id="brain-orphans" disabled>
             <option value="all">Show all</option>
             <option value="hide">Hide orphans</option>
@@ -579,14 +586,16 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
           </select>
         </label>
         <span class="brain-options-sep" aria-hidden="true"></span>
-        <button class="btn" id="brain-fit" type="button">Fit</button>
-        <button class="btn" id="brain-reset" type="button">Reset view</button>
-        <button class="btn" id="brain-relayout" type="button">Re-layout</button>
+        <button class="btn" id="brain-fit" type="button" title="Frame the visible nodes">Fit</button>
+        <button class="btn" id="brain-reset" type="button" title="Return to 100% zoom and centre">Reset view</button>
+        <button class="btn" id="brain-relayout" type="button" title="Run the force layout again without changing filters">Re-layout</button>
         <span class="brain-zoom-group">
-          <button class="btn icon" id="brain-zoom-out" type="button" aria-label="Zoom out">−</button>
+          <button class="btn icon" id="brain-zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
           <span class="chip" id="brain-zoom" aria-label="Graph zoom">100%</span>
-          <button class="btn icon" id="brain-zoom-in" type="button" aria-label="Zoom in">＋</button>
+          <button class="btn icon" id="brain-zoom-in" type="button" aria-label="Zoom in" title="Zoom in">＋</button>
         </span>
+        <button class="btn" id="brain-help-inline" type="button" title="Explain every graph option">Explain options</button>
+        <p class="hint brain-options-hint">Hover a control for a short explanation; <strong>Explain options</strong> shows depth and local-graph examples.</p>
       </div>
     </details>
 
@@ -625,7 +634,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
         <div class="brain-pane-head">
           <h2 id="brain-graph-title">Graph</h2>
           <span class="hint" id="brain-graph-summary">The list is the keyboard-accessible alternative to this canvas.</span>
-          <button class="btn icon" id="brain-help" type="button" aria-label="Explain the graph options">?</button>
+          <button class="btn icon" id="brain-help" type="button" aria-label="Explain the graph options" title="Explain the graph options">?</button>
           <button class="btn brain-mobile-switch" id="brain-graph-list" type="button">List</button>
         </div>
         <div id="brain-graph" role="region" aria-label="Note graph. Use the note list for the keyboard-accessible view."></div>
@@ -906,7 +915,16 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       <h4>Outlinks <span class="count" id="note-outlinks-count"></span></h4>
       <ul class="note-links" id="note-outlinks"></ul>
       <h4>Backlinks <span class="count" id="note-backlinks-count"></span></h4>
+      <div class="note-links-tools">
+        <label class="sr-only" for="note-backlinks-search">Search backlinks</label>
+        <input id="note-backlinks-search" type="search" placeholder="Filter backlinks…" autocomplete="off">
+        <div class="note-links-toolrow">
+          <span class="hint" id="note-backlinks-status" role="status"></span>
+          <button class="btn" id="note-backlinks-clear" type="button" hidden>Clear</button>
+        </div>
+      </div>
       <ul class="note-links" id="note-backlinks"></ul>
+      <button class="btn note-links-more" id="note-backlinks-more" type="button" hidden>Show more</button>
     </div>
     <div class="note-main">
       <div class="note-body-head">
@@ -1950,6 +1968,11 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       hint.className = 'size';
       hint.textContent = file ? `${Math.round(file.size / 1024)} KB · copied to the state folder` : path;
       meta.append(title, hint);
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'btn';
+      open.textContent = 'Open';
+      open.addEventListener('click', () => openAttachment(path));
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'btn';
@@ -1960,7 +1983,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
         saveAttachmentDraft();
         renderAttachments();
       });
-      row.append(meta, remove);
+      row.append(meta, open, remove);
       list.appendChild(row);
     }
     box.appendChild(list);
@@ -1988,6 +2011,47 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     attachmentPaths.push(clean);
     saveAttachmentDraft();
     renderAttachments();
+  }
+
+  async function openAttachment(path) {
+    const popup = window.open('', '_blank');
+    if (popup) popup.opener = null;
+    try {
+      const headers = TOKEN ? { 'X-Board-Token': TOKEN } : {};
+      const response = await track(fetch(`/api/attachments?path=${encodeURIComponent(path)}`, { headers }));
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `HTTP ${response.status}`);
+      }
+      const type = (response.headers.get('Content-Type') || 'application/octet-stream').split(';')[0];
+      const viewable = /^(image\/(png|jpeg|gif|webp)|application\/pdf|text\/plain)$/.test(type);
+      const blob = await response.blob();
+      if (!viewable) {
+        if (popup) popup.close();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = path.split('/').pop() || 'attachment';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        return;
+      }
+      // Force a safe type: never let fetched HTML inherit the board origin through a blob URL.
+      const safe = new Blob([blob], { type });
+      const url = URL.createObjectURL(safe);
+      if (popup) {
+        popup.opener = null;
+        popup.location = url;
+      } else {
+        say('The browser blocked the preview tab; allow pop-ups for this page.', true);
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      if (popup) popup.close();
+      say(`Could not open attachment: ${err.message || err}`, true);
+    }
   }
 
   async function uploadAttachment(file) {

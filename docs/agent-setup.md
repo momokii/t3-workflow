@@ -282,6 +282,47 @@ Expected: `make check` exit `0`; health `ok`; tickets `OK`; write without token 
 services `active`; the target project clean before any ticket is released (or changes that the human
 expects).
 
+## Copy-paste prompt for an installation agent
+
+Give this to an agent that has shell access to the target VM. Replace only the values in angle brackets;
+do not paste secrets into the prompt.
+
+```text
+You are installing t3-workflow on this machine for its owner.
+
+Read these first, in order:
+- docs/installation.md in the repository
+- docs/agent-setup.md (this checklist)
+- README.md and docs/operations.md
+
+Use only primary, official sources for external software. Do not install from a blog, mirror or
+unverified script. The official T3 Code sources are:
+- https://github.com/pingdotgg/t3code#install
+- https://t3.codes/install.sh
+- https://github.com/pingdotgg/t3code/blob/main/docs/user/install.md#providers
+If a URL is unavailable, stop and report it; do not guess or substitute a different package.
+
+Inputs to ask the owner for before changing anything:
+- absolute repository path: <REPO>
+- absolute target project path: <PROJECT>
+- board address: <tailnet-ip or 127.0.0.1>
+- provider instance id and model slug from T3's catalogue: <PROVIDER>/<MODEL>
+- Telegram bot token/chat id (optional), brain vault/CLI (optional)
+- whether ticket branches may be pushed: <yes|no>
+
+Before planning, inspect the available skills. Read a skill's SKILL.md before relying on it. Use
+only skills that are actually installed and relevant; name them in your report. If no skill fits,
+say so instead of inventing one.
+
+Follow docs/agent-setup.md phases 0–7. For every phase, run its gate and stop on failure. Never
+invent a provider/model, never print or commit secrets, never bind the board to 0.0.0.0, never write
+to the brain vault, and never force-push. Do not run the compose watcher and the systemd watcher at
+the same time.
+
+Finish with the completion report template from docs/agent-setup.md, including the exact test and
+curl results. Say "blocked" and name the command if any gate fails.
+```
+
 ## Completion report template
 
 Report these facts, without secrets:

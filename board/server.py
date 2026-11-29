@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import mimetypes
 import os
 import shutil
 import sqlite3
@@ -426,6 +427,39 @@ class Handler(BaseHTTPRequestHandler):
         )
         self._send(200, target.read_bytes(), kind)
 
+    def _send_attachment(self, raw: str) -> None:
+        base = Path(os.environ.get("T3_ATTACHMENTS_DIR", self.attachment_dir)).expanduser().resolve()
+        try:
+            target = Path(raw).expanduser()
+            if not raw or not target.is_absolute():
+                self._json(400, {"error": "attachment path must be absolute"})
+                return
+            resolved = target.resolve()
+            if resolved != base and base not in resolved.parents:
+                self._json(400, {"error": "attachment is outside the state folder"})
+                return
+            if not resolved.is_file():
+                self._json(404, {"error": "attachment not found"})
+                return
+            data = resolved.read_bytes()
+        except (OSError, ValueError):
+            self._json(404, {"error": "attachment not found"})
+            return
+        kind, _ = mimetypes.guess_type(resolved.name)
+        inline = kind in ("application/pdf", "text/plain", "image/png", "image/jpeg", "image/gif", "image/webp")
+        disposition = "inline" if inline else "attachment"
+        filename = "".join(
+            char for char in resolved.name if char.isprintable() and char not in '"\r\n'
+        )[:120] or "attachment"
+        self.send_response(200)
+        self.send_header("Content-Type", kind or "application/octet-stream")
+        self.send_header("Content-Disposition", f'{disposition}; filename="{filename}"')
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
     def _json(self, status: int, data) -> None:
         self._send(status, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
@@ -538,6 +572,13 @@ class Handler(BaseHTTPRequestHandler):
                 "threads": threads,
                 "ticket": {"id": ticket["id"], "status": ticket["status"], "note": ticket["note"]},
             })
+            return
+        if path == "/api/attachments":
+            if not self._authorised():
+                self._json(401, {"error": "invalid token"})
+                return
+            query = parse_qs(urlparse(self.path).query)
+            self._send_attachment((query.get("path") or [""])[0])
             return
         if path == "/api/brain/notes":
             if not self._brain_authorised():

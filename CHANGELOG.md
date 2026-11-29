@@ -18,6 +18,11 @@ All notable changes to this project are documented here. The format follows [Kee
   exit code. The custom field is opt-in.
 - **Theme control.** The header cycles system, light and dark, persists the choice, and applies it to the
   graph and Markdown preview.
+- **Backlink filter and windowing.** Backlinks show 25 at a time with a live filter, count/status,
+  Clear control and Show more, so a project index with 203 backlinks is usable in the side column.
+- **Open stored attachments safely.** Each attachment has Open: images/PDF/text are fetched with the
+  board token into a safe blob preview; HTML and other arbitrary files download with `nosniff` instead
+  of inheriting the board origin.
 
 - **Second Brain destination.** The board gains a `#brain` route with a searchable, sortable list of every
   note in `~/brain` and an interactive Cytoscape.js graph (node size by degree, zone/project colours,

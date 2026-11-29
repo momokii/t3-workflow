@@ -351,6 +351,7 @@ docs/           architecture, API, operations
 | [docs/handoff-template.md](docs/handoff-template.md) | how to hand work to another thread without losing state |
 | [docs/api.md](docs/api.md) | board HTTP API with payloads and curl examples |
 | [docs/second-brain.md](docs/second-brain.md) | the read-only vault view: setup, data seam, path validation, graph behaviour, limits |
+| [docs/backlink-ux-research.md](docs/backlink-ux-research.md) | sourced decisions for backlink filtering and safe attachment opening |
 | [docs/operations.md](docs/operations.md) | runbook: services, backup/restore, incidents, troubleshooting |
 | [docs/docker.md](docs/docker.md) | container deployment: mounts, host networking, verification, troubleshooting |
 | [RESEARCH.md](RESEARCH.md) | why the design looks like this, with the measured facts behind it |
