@@ -207,9 +207,9 @@ installation; the values below are illustrative.
     "agent": { "provider": "your-provider-instance-id", "model": "your-model-slug" }
   },
   "defaults": { "profile": "agent" },
-  "watcher": { "enabled": true, "intervalSeconds": 120, "maxConcurrent": 1, "worker": "watcher" },
+  "watcher": { "enabled": true, "intervalSeconds": 120, "maxConcurrent": 1 },
   "limits":  { "maxInProgressMinutes": 180 },
-  "release": { "enabled": true, "remote": "origin", "mode": "branch", "baseBranch": "main" },
+  "release": { "enabled": false, "remote": "origin", "mode": "branch", "baseBranch": "main" },
   "t3":      { "cli": "/home/you/.local/bin/t3", "dbPath": "/home/you/.t3/userdata/statev2.sqlite" }
 }
 ```
@@ -222,7 +222,6 @@ installation; the values below are illustrative.
 | `watcher.enabled` | `false` pauses the loop without touching systemd |
 | `watcher.intervalSeconds` | delay between loop steps |
 | `watcher.maxConcurrent` | how many tickets may be `in-progress` before new work waits |
-| `watcher.worker` | name recorded in `claimed_by` |
 | `limits.maxInProgressMinutes` | a ticket older than this moves to `blocked`; `0` disables |
 | `release.enabled` | enables the push stage |
 | `release.remote` | git remote to push to, default `origin` |
@@ -352,7 +351,6 @@ docs/           architecture, API, operations
 | [docs/operations.md](docs/operations.md) | runbook: services, backup/restore, incidents, troubleshooting |
 | [docs/docker.md](docs/docker.md) | container deployment: mounts, host networking, verification, troubleshooting |
 | [RESEARCH.md](RESEARCH.md) | why the design looks like this, with the measured facts behind it |
-| [REVIEW.md](REVIEW.md) | two-axis review (standards and spec) over the whole repository |
 | [AGENTS.md](AGENTS.md) | invariants an agent must keep when changing this code |
 | [docs/autonomy.md](docs/autonomy.md) | the autonomous loop: decisions, enforcement, out of scope |
 | [docs/retry-evidence.md](docs/retry-evidence.md) | what a failed run records, and which failures may retry |

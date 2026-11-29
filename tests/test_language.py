@@ -9,8 +9,7 @@ test fails on it instead of relying on review.
 Two exemptions, both deliberate:
 
 * this file, which has to contain the words it forbids;
-* `REVIEW.md`, a historical record of review rounds. It quotes messages as they were
-  at the time and is not rewritten retroactively.
+* `STATE.md`, a generated local snapshot that is not shipped in the public tree.
 
 Only files tracked by git are checked: an untracked draft is not part of what the app
 ships, and a draft being written by another agent must not turn this guard red. A
@@ -34,7 +33,7 @@ SUFFIXES = {".py", ".html", ".md", ".sh", ".service", ".timer", ".yml", ".yaml",
 EXTRA_NAMES = {"Makefile", "Dockerfile", "docker-compose.yml", ".dockerignore"}
 
 SELF = Path(__file__).resolve()
-HISTORY = {ROOT / "REVIEW.md", ROOT / "STATE.md"}
+HISTORY = {ROOT / "STATE.md"}
 
 # Function words and Indonesian-only vocabulary. Short ambiguous words (2-3 letters)
 # are left out on purpose: they would flag machine text without adding real coverage.

@@ -68,7 +68,7 @@ process must run as a user that can execute the CLI and read the vault (the defa
 Check the seam without opening the browser:
 
 ```bash
-TOKEN=$(grep -o '[0-9a-f]\{32\}' ~/.config/t3-workflow/board.env)
+TOKEN=$(sed -n 's/^T3_BOARD_TOKEN=//p' ~/.config/t3-workflow/board.env)
 curl -s -H "X-Board-Token: $TOKEN" http://127.0.0.1:8787/api/brain/notes | head
 curl -s -H "X-Board-Token: $TOKEN" http://127.0.0.1:8787/api/brain/graph | head
 ```
@@ -80,8 +80,9 @@ are cached for 10 seconds; the **Refresh** button sends `?refresh=1`. Vault chan
 without restarting the board. Python changes still need `systemctl --user restart t3-board`.
 
 The integration is read-only by construction: there is no `brain put` call, and note bodies are inserted
-as text. The CLI receives a minimal environment (`PATH`, `HOME`, locale and `BRAIN_VAULT`), not the
-board's `T3_BOARD_TOKEN` or the rest of the service environment. Verify after an upgrade with `git -C ~/brain status`; it must stay clean with respect to board
+as text. The CLI receives a small allowlist (`PATH`, `HOME`, locale/timezone, Python UTF-8/encoding, optional
+XDG config/cache and `BRAIN_VAULT`), not the board's `T3_BOARD_TOKEN` or the rest of the service
+environment. Verify after an upgrade with `git -C ~/brain status`; it must stay clean with respect to board
 activity.
 
 ## Backup

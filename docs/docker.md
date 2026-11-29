@@ -76,11 +76,12 @@ the Tailscale address (`tailscale ip -4`) to reach it from other devices.
 ```bash
 docker compose ps                                  # board should be Up (healthy)
 curl -s http://127.0.0.1:8787/healthz              # {"status":"ok",...}
-T3_BOARD_HOST=127.0.0.1 deploy/docker/smoke.sh     # every read endpoint + token enforcement
+T3_BOARD_HOST=127.0.0.1 deploy/docker/smoke.sh     # core read endpoints + token enforcement
 ```
 
 `deploy/docker/smoke.sh` checks `/healthz`, `/api/tickets`, `/api/projects`, `/api/threads`,
 `/static/logo.svg` and — when `T3_BOARD_TOKEN` is exported — that a `POST` without the token is `401`.
+The optional `/api/brain/*` routes have their own token checks in the Second Brain section below.
 
 The workers are verified with one-shot runs, which never touch a real thread:
 
@@ -121,9 +122,9 @@ watchers competing for tickets — the claim protects the data, but the noise is
 
 ## Second Brain (optional)
 
-The shipped compose file does not mount a brain vault. If you enable the read-only vault view, mount
-the vault and its CLI at the **same absolute paths** the board uses, and add them to
-`~/.config/t3-workflow/board.env`:
+The shipped compose file does not mount a brain vault. If you enable the read-only vault view, replace
+`/home/you` below with your real home, mount the vault and its CLI at the **same absolute paths** the
+board uses, and add them to `~/.config/t3-workflow/board.env`:
 
 ```bash
 # board.env, using absolute host paths

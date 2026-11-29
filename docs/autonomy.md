@@ -79,4 +79,4 @@ typed-confirmation only.
 Pull-request creation (needs `gh` or a token), deploy + rollback (needs a real target), token/cost
 reporting (T3 exposes cumulative counters only), per-ticket model options (no CLI flag), image
 attachments (`thread send` is text), and a browser-driven test for the board JS (the host blocks the
-browser sandbox; see HANDOFF §8).
+browser automation is host-specific; see `docs/operations.md`).

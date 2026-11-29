@@ -5,8 +5,7 @@
   "watcher": {
     "enabled": true,
     "intervalSeconds": 120,
-    "maxConcurrent": 1,
-    "worker": "watcher"
+    "maxConcurrent": 1
   },
   "limits": {
     "maxInProgressMinutes": 180

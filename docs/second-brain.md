@@ -79,10 +79,10 @@ Put the paths in the board's environment file so the systemd unit receives them;
 not `~` or shell expressions:
 
 ```bash
-cat >> "$HOME/.config/t3-workflow/board.env" <<'EOF'
-BRAIN_VAULT=/home/you/brain
-BRAIN_BIN=/home/you/brain/bin/brain
-EOF
+grep -q '^BRAIN_VAULT=' "$HOME/.config/t3-workflow/board.env" || \
+  printf 'BRAIN_VAULT=%s\n' "$HOME/brain" >> "$HOME/.config/t3-workflow/board.env"
+grep -q '^BRAIN_BIN=' "$HOME/.config/t3-workflow/board.env" || \
+  printf 'BRAIN_BIN=%s\n' "$HOME/brain/bin/brain" >> "$HOME/.config/t3-workflow/board.env"
 chmod 600 "$HOME/.config/t3-workflow/board.env"
 systemctl --user restart t3-board
 ```

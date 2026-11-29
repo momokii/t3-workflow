@@ -164,13 +164,17 @@ kill "$BOARD_PID" 2>/dev/null || true
 
 ## Phase 4 — install the services
 
-Choose the address. If the human wants tailnet access:
+Choose the address. For tailnet access:
 
 ```bash
-BOARD_HOST="$(tailscale ip -4 | head -1)"
+if command -v tailscale >/dev/null 2>&1; then
+  BOARD_HOST="$(tailscale ip -4 | head -1)"
+else
+  BOARD_HOST=127.0.0.1
+fi
 ```
 
-Otherwise use `127.0.0.1` and an SSH tunnel. Never use `0.0.0.0`.
+If `BOARD_HOST` is loopback, use an SSH tunnel. Never use `0.0.0.0`.
 
 ```bash
 cd "$REPO"
@@ -230,8 +234,11 @@ if [ -d "$HOME/brain" ]; then test -x "$HOME/brain/bin/brain"; fi
 Add to `board.env` only if the paths are not the defaults:
 
 ```bash
-printf 'BRAIN_VAULT=%s\nBRAIN_BIN=%s\n' \
-  "$HOME/brain" "$HOME/brain/bin/brain" >> "$HOME/.config/t3-workflow/board.env"
+grep -q '^BRAIN_VAULT=' "$HOME/.config/t3-workflow/board.env" || \
+  printf 'BRAIN_VAULT=%s\n' "$HOME/brain" >> "$HOME/.config/t3-workflow/board.env"
+grep -q '^BRAIN_BIN=' "$HOME/.config/t3-workflow/board.env" || \
+  printf 'BRAIN_BIN=%s\n' "$HOME/brain/bin/brain" >> "$HOME/.config/t3-workflow/board.env"
+chmod 600 "$HOME/.config/t3-workflow/board.env"
 ```
 
 Restart the board and verify with the token:
@@ -248,8 +255,8 @@ git -C "$HOME/brain" status --porcelain
 ```
 
 **PASS:** no token → `401`; with token → `200` and the same count as
-`BRAIN_VAULT="$HOME/brain" brain list --json`; the vault's `git status` has no changes caused by the
-board.
+`BRAIN_VAULT="$HOME/brain" "$HOME/brain/bin/brain" list --json`; the vault's `git status` has no
+changes caused by the board.
 
 If the endpoint returns `503`, check that the CLI is executable by the service user and that
 `BRAIN_VAULT` is readable. Do not create a second parser or copy note bodies into the workflow

@@ -555,7 +555,7 @@ what the existing budget does (`watcher.py:354-381`).
 ### G. Failure and escalation — see the decision table in §3
 
 Every move below is one of the transitions in `tickets/store.py:34-42`; no `force` is used, matching
-`AGENTS.md:18-19` and the Round-1 finding in `REVIEW.md` ("`grep -c 'force=True' watcher.py` → 0").
+`AGENTS.md:18-19` and the Round-1 review finding ("`grep -c 'force=True' watcher.py` → 0").
 
 ---
 
@@ -801,7 +801,7 @@ Repository files, cited by line:
 - `docs/usage.md:15-17` (one thread per ticket), `:185-203` (limits, unattended running)
 - `README.md:236-240` (limits and budgets), `:327` (wall-clock budget only)
 - `RESEARCH.md` §4 (gates), §6 (phases), §7 (decisions), "Still open" (token accounting)
-- `REVIEW.md` Round 1 finding 1 (`force=True`), Round 6 (thread continuation)
+- The original review's Round 1 finding 1 (`force=True`) and Round 6 (thread continuation)
 
 T3 documentation present on this machine, quoted:
 

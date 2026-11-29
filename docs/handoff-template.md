@@ -40,7 +40,7 @@ Run `make snapshot` and read `STATE.md`. Anything written here is "at writing" o
 | Endpoints | docs/api.md |
 | Operations | docs/operations.md |
 | Rules for agents | AGENTS.md |
-| Why it is designed this way | RESEARCH.md / REVIEW.md |
+| Why it is designed this way | RESEARCH.md / docs/independent-verification.md |
 
 ## 4. Invariants
 [The five to ten rules that must not be broken, each in one line, each checkable.]

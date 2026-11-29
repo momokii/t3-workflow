@@ -1,28 +1,20 @@
 #!/usr/bin/env python3
-"""Documentation guards: the handoff gate and the links must stay honest."""
+"""Documentation guards: public setup instructions and links must stay honest."""
 
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCS = ["README.md", "HANDOFF.md", "AGENTS.md", "RESEARCH.md", "REVIEW.md", "CHANGELOG.md"] + [
-    f"docs/{p.name}" for p in (ROOT / "docs").glob("*.md")
+DOCS = ["README.md", "AGENTS.md", "RESEARCH.md", "CHANGELOG.md"] + [
+    f"docs/{path.name}" for path in sorted((ROOT / "docs").glob("*.md"))
 ]
 
 
 class DocsTests(unittest.TestCase):
-    def test_handoff_prompt_requires_snapshot_and_gate(self) -> None:
-        text = (ROOT / "HANDOFF.md").read_text()
-        prompt = text.split("## 10. Copy-paste prompt", 1)[1]
-        for needle in ("make snapshot", "STATE.md", "CONFIRMATION", "go"):
-            self.assertIn(needle, prompt, f"prompt must mention {needle}")
-        # the three snapshot numbers must be requested explicitly
-        for needle in ("HEAD", "commit count", "uncommitted"):
-            self.assertIn(needle, prompt)
-
     def test_relative_links_resolve(self) -> None:
         broken = []
         for name in DOCS:
@@ -34,10 +26,28 @@ class DocsTests(unittest.TestCase):
                     broken.append(f"{name} -> {target}")
         self.assertEqual(broken, [])
 
-    def test_handoff_does_not_claim_a_current_head(self) -> None:
-        text = (ROOT / "HANDOFF.md").read_text()
-        self.assertIn("at writing", text)
-        self.assertIn("make snapshot", text)
+    def test_public_install_path_names_the_required_t3_layer(self) -> None:
+        install = (ROOT / "docs" / "installation.md").read_text()
+        for needle in ("**T3 Code is required.**", "t3.codes/install.sh", "t3 project add",
+                       "BOARD_HOST", "systemctl --user"):
+            self.assertIn(needle, install)
+        agent = (ROOT / "docs" / "agent-setup.md").read_text()
+        for needle in ("T3 Code is required", "Phase 0", "Phase 7", "Completion report template",
+                       "Never print secrets"):
+            self.assertIn(needle, agent)
+
+    def test_second_brain_setup_is_documented(self) -> None:
+        brain = (ROOT / "docs" / "second-brain.md").read_text()
+        for needle in ("## Setup", "t3-brain", "00 Inbox", "BRAIN_VAULT", "brain list --json",
+                       "make sync"):
+            self.assertIn(needle, brain)
+
+    def test_config_example_is_valid_and_safe(self) -> None:
+        data = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["models"], {})
+        self.assertFalse(data["release"]["enabled"])
+        self.assertIn("CHANGE_ME", data["t3"]["cli"])
+        self.assertIn("CHANGE_ME", data["t3"]["dbPath"])
 
 
 if __name__ == "__main__":

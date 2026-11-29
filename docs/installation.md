@@ -161,6 +161,7 @@ set -a
 set +a
 
 python3 board/server.py --host 127.0.0.1 --port 8787 --token "$T3_BOARD_TOKEN" &
+BOARD_PID=$!
 sleep 1
 curl -fsS http://127.0.0.1:8787/healthz
 curl -fsS http://127.0.0.1:8787/api/catalog | python3 -m json.tool | head
@@ -181,7 +182,7 @@ T3_BOARD_TOKEN="$T3_BOARD_TOKEN" python3 watcher.py --once --dry-run
 Stop the temporary board when you are satisfied:
 
 ```bash
-kill %1
+kill "$BOARD_PID"
 ```
 
 The full ticket lifecycle, test-command rules and review gate are in [usage.md](usage.md). The board
@@ -203,9 +204,10 @@ BOARD_HOST="$(tailscale ip -4 | head -1)"
 The unit binds that address, so Tailscale must be up before the board starts. If the address changes,
 rerender the units with the new value.
 
-**Without Tailscale:** keep `BOARD_HOST=127.0.0.1` and reach it through an SSH tunnel:
+**Without Tailscale:** assign `BOARD_HOST=127.0.0.1` and reach it through an SSH tunnel:
 
 ```bash
+BOARD_HOST=127.0.0.1
 ssh -L 8787:127.0.0.1:8787 you@the-machine
 ```
 
@@ -286,10 +288,11 @@ make sync
 Add the paths to `board.env`, then restart the board:
 
 ```bash
-cat >> "$HOME/.config/t3-workflow/board.env" <<'EOF'
-BRAIN_VAULT=/home/you/brain
-BRAIN_BIN=/home/you/brain/bin/brain
-EOF
+grep -q '^BRAIN_VAULT=' "$HOME/.config/t3-workflow/board.env" || \
+  printf 'BRAIN_VAULT=%s\n' "$HOME/brain" >> "$HOME/.config/t3-workflow/board.env"
+grep -q '^BRAIN_BIN=' "$HOME/.config/t3-workflow/board.env" || \
+  printf 'BRAIN_BIN=%s\n' "$HOME/brain/bin/brain" >> "$HOME/.config/t3-workflow/board.env"
+chmod 600 "$HOME/.config/t3-workflow/board.env"
 systemctl --user restart t3-board
 ```
 
