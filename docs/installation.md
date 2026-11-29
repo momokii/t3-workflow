@@ -331,24 +331,10 @@ brain paths. Never mount a state directory from two running watchers.
 
 ## Update an installed VM
 
-Back up first, then update the code and run the gates:
-
-```bash
-python3 tickets/cli.py backup
-cd "$REPO"
-git pull --ff-only
-make check
-systemctl --user restart t3-board t3-watcher
-systemctl --user is-active t3-board t3-watcher
-curl -fsS "http://$BOARD_HOST:8787/healthz"
-```
-
-The store adds new columns through the migration list when it opens; no manual SQL is needed. If a
-release changes a runtime contract, read `CHANGELOG.md` and the linked doc before restarting. Restore a
-backup with [operations.md](operations.md#restore) if a migration or upgrade fails.
-
-Docker: `git pull --ff-only`, `docker compose build`, `docker compose up -d`; run
-`deploy/docker/smoke.sh` afterwards.
+Back up first, then follow the upgrade procedure in
+[operations.md](operations.md#upgrade). It covers `git pull --ff-only`, `make check`, restarting the
+board, watcher **and bridge**, the migration-on-open rule, and the health check. Docker hosts rebuild
+the image and run `deploy/docker/smoke.sh`.
 
 ## Verification checklist
 

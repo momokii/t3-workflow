@@ -16,6 +16,7 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tickets"))
@@ -109,6 +110,11 @@ class BoardApiTests(unittest.TestCase):
             "models": [{"slug": "claude-opus-5-5", "name": "Opus"}],
         }))
         board.Handler.catalog_dir = self.catalog_dir
+        previous_attachments = os.environ.get("T3_ATTACHMENTS_DIR")
+        self.addCleanup(
+            lambda: os.environ.__setitem__("T3_ATTACHMENTS_DIR", previous_attachments)
+            if previous_attachments is not None else os.environ.pop("T3_ATTACHMENTS_DIR", None)
+        )
 
         # Second Brain fixtures: a small vault, a fake brain CLI and fixed JSON documents.
         # Tests must not depend on the live ~/brain vault.
@@ -736,7 +742,7 @@ class BoardApiTests(unittest.TestCase):
         path = payload["path"]
         response, raw = self.request("GET", "/api/attachments?path=" + path, token="secret")
         self.assertEqual(response.status, 200, raw)
-        self.assertEqual(response.headers.get("Content-Type"), "text/plain")
+        self.assertEqual(response.headers.get("Content-Type"), "text/plain; charset=utf-8")
         self.assertIn("inline", response.headers.get("Content-Disposition", ""))
         without, _ = self.request("GET", "/api/attachments?path=" + path)
         self.assertEqual(without.status, 401)
@@ -745,6 +751,36 @@ class BoardApiTests(unittest.TestCase):
         missing, _ = self.request("GET", "/api/attachments?path=" + str(directory / "gone.txt"),
                                   token="secret")
         self.assertEqual(missing.status, 404)
+
+    def test_attachment_symlink_escape_is_rejected(self) -> None:
+        directory = self.tmp / "attachments"
+        directory.mkdir()
+        outside = self.tmp / "outside.txt"
+        outside.write_text("secret")
+        (directory / "link.txt").symlink_to(outside)
+        os.environ["T3_ATTACHMENTS_DIR"] = str(directory)
+        response, _ = self.request(
+            "GET", "/api/attachments?path=" + quote(str(directory / "link.txt")), token="secret"
+        )
+        self.assertEqual(response.status, 400)
+
+    def test_attachment_unicode_filename_and_tokenless_post(self) -> None:
+        directory = self.tmp / "attachments"
+        os.environ["T3_ATTACHMENTS_DIR"] = str(directory)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("POST", "/api/attachments", body=b"photo",
+                     headers={"X-Board-Token": "secret", "X-Filename": "%E7%85%A7%E7%89%87.txt"})
+        response = conn.getresponse()
+        payload = json.loads(response.read().decode())
+        conn.close()
+        self.assertEqual(response.status, 200)
+        response, _ = self.request("GET", "/api/attachments?path=" + quote(payload["path"]), token="secret")
+        self.assertEqual(response.status, 200)
+        self.assertIn("filename*=UTF-8''", response.headers.get("Content-Disposition", ""))
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("POST", "/api/attachments", body=b"x", headers={"X-Filename": "x.txt"})
+        response = conn.getresponse(); response.read(); conn.close()
+        self.assertEqual(response.status, 401)
 
     def test_attachment_html_is_downloaded_not_inlined(self) -> None:
         directory = self.tmp / "attachments"
@@ -755,7 +791,7 @@ class BoardApiTests(unittest.TestCase):
         response = conn.getresponse()
         payload = json.loads(response.read().decode())
         conn.close()
-        response, _ = self.request("GET", "/api/attachments?path=" + payload["path"], token="secret")
+        response, _ = self.request("GET", "/api/attachments?path=" + quote(payload["path"]), token="secret")
         self.assertEqual(response.status, 200)
         self.assertEqual(response.headers.get("Content-Type"), "text/html")
         self.assertIn("attachment", response.headers.get("Content-Disposition", ""))
@@ -949,6 +985,23 @@ class BoardApiTests(unittest.TestCase):
         self.assertEqual(ticket["body"], "long context")
         self.assertEqual(ticket["attachment_path"], "/tmp/spec.pdf")
         self.assertEqual(ticket["attachments"], ["/tmp/spec.pdf"])
+
+    def test_attachments_report_whether_they_can_be_opened(self) -> None:
+        directory = self.tmp / "attachments"
+        os.environ["T3_ATTACHMENTS_DIR"] = str(directory)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("POST", "/api/attachments", body=b"stored",
+                     headers={"X-Board-Token": "secret", "X-Filename": "stored.txt"})
+        response = conn.getresponse(); uploaded = json.loads(response.read().decode()); conn.close()
+        body = {
+            "title": "openable", "project": "t3-workflow", "profile": "fast",
+            "attachments": [uploaded["path"], "/tmp/manual.pdf"],
+        }
+        response, raw = self.request("POST", "/api/tickets", body, token="secret")
+        ticket = json.loads(raw)["ticket"]
+        _, raw = self.request("GET", "/api/tickets")
+        row = next(item for item in json.loads(raw)["tickets"] if item["id"] == ticket["id"])
+        self.assertEqual(row["attachments_openable"], [True, False])
 
     def test_multiple_attachments_persist_and_can_be_removed(self) -> None:
         body = {

@@ -103,7 +103,8 @@ def build_prompt(ticket: dict) -> str:
         "Before planning, check which skills are available to you (for example skill files under",
         "~/.agents/skills/*/SKILL.md, or the skill list of your harness). Read the relevant skill",
         "file before relying on it, use only installed skills, and name the ones you used. If none",
-        "fits, say so instead of inventing one.",
+        "fits, say so instead of inventing one. For external facts use project files and official",
+        "documentation only; do not invent APIs, commands or links.",
         "",
         f"Ticket: {ticket['id']} · project: {ticket['project']}",
         "Finish this ticket and report the result. The watcher owns the ticket status; "
@@ -626,6 +627,7 @@ def build_verifier_prompt(ticket: dict, status: str, diff: str, max_diff: int) -
         "",
         "Before reviewing, check which skills are available to you, read the relevant skill file,",
         "and use only installed skills that fit the project and the change; name them or say none fits.",
+        "Use project files and official documentation for external facts; do not invent commands or links.",
         "Decide whether this change satisfies the ticket and its recorded test evidence.",
         "Give concise findings with file:line when something is wrong.",
         "End your reply with exactly one line, nothing after it:",
@@ -942,7 +944,8 @@ def discover_test_command(store: TicketStore, ticket: dict, config: dict,
             "pass or write the result here.",
             "",
             "Before planning, check the available skills, read the relevant skill file, and use only",
-            "installed skills that fit; name them, or say that none fits.",
+            "installed skills that fit; name them, or say that none fits. Use project files and official",
+            "documentation for external facts; do not invent commands or links.",
         ])
         sent, note = send_dev_text(store, ticket, config, prompt, runner=runner)
         if not sent:

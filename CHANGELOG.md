@@ -23,7 +23,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Open stored attachments safely.** Each attachment has Open: images/PDF/text are fetched with the
   board token into a safe blob preview; HTML and other arbitrary files download with `nosniff` instead
   of inheriting the board origin.
-
 - **Second Brain destination.** The board gains a `#brain` route with a searchable, sortable list of every
   note in `~/brain` and an interactive Cytoscape.js graph (node size by degree, zone/project colours,
   pan/zoom, hover neighbours, filters, local graph at depth 1–2, fit/reset/re-layout). Desktop splits list

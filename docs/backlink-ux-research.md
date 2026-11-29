@@ -1,7 +1,7 @@
 # Backlink UX and safe attachment opening
 
-Research for the 268 px note sidebar and `/api/attachments`; the tree already has an in-progress
-filter + "Show more" and a `GET /api/attachments` route.
+Research for the 268 px note sidebar and `/api/attachments`; the shipped view uses a filter + 25-item
+window + `Show more`, a token-guarded attachment route, and a new-tab/download preview.
 
 ## 1. Hundreds of backlinks: filter + "Show more"
 
@@ -59,6 +59,10 @@ relationships that do not exist (SC 1.3.1 *Info and Relationships*).
   tab — the browser viewer needs width and keeps zoom/print. Copy the note dialog's return-focus-on-
   close. Keep the absolute-path + `T3_ATTACHMENTS_DIR` containment check already in
   `_send_attachment`.
+
+**Implemented note:** the board opens allowlisted images, PDF and plain text in a fetched new tab with
+`opener` cleared; arbitrary files are downloaded. A `<dialog>` preview for images/text is the next
+refinement, not a requirement for safe opening.
 
 ## 4. Copy and states
 

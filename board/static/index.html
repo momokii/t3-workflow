@@ -1483,6 +1483,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     form.reset();
     attachmentPaths = readAttachmentDraft();
     attachmentFiles.clear();
+    attachmentOpenable = new Set();
     renderAttachments();
     document.getElementById('dlg-ticket-title').textContent = 'New ticket';
     submit.textContent = 'Create ticket';
@@ -1932,6 +1933,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   });
 
   let attachmentPaths = [];
+  let attachmentOpenable = new Set();
   const attachmentFiles = new Map();
   let attachmentUrls = [];
 
@@ -1968,10 +1970,12 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       hint.className = 'size';
       hint.textContent = file ? `${Math.round(file.size / 1024)} KB · copied to the state folder` : path;
       meta.append(title, hint);
+      const canOpen = attachmentFiles.has(path) || attachmentOpenable.has(path);
       const open = document.createElement('button');
       open.type = 'button';
       open.className = 'btn';
       open.textContent = 'Open';
+      open.hidden = !canOpen;
       open.addEventListener('click', () => openAttachment(path));
       const remove = document.createElement('button');
       remove.type = 'button';
@@ -1980,6 +1984,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       remove.addEventListener('click', () => {
         attachmentPaths = attachmentPaths.filter((item) => item !== path);
         attachmentFiles.delete(path);
+        attachmentOpenable.delete(path);
         saveAttachmentDraft();
         renderAttachments();
       });
@@ -2023,7 +2028,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
         const data = await response.json().catch(() => ({}));
         throw new Error(data.error || `HTTP ${response.status}`);
       }
-      const type = (response.headers.get('Content-Type') || 'application/octet-stream').split(';')[0];
+      const contentType = response.headers.get('Content-Type') || 'application/octet-stream';
+      const type = contentType.split(';')[0].trim();
       const viewable = /^(image\/(png|jpeg|gif|webp)|application\/pdf|text\/plain)$/.test(type);
       const blob = await response.blob();
       if (!viewable) {
@@ -2039,7 +2045,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
         return;
       }
       // Force a safe type: never let fetched HTML inherit the board origin through a blob URL.
-      const safe = new Blob([blob], { type });
+      const safe = new Blob([blob], { type: contentType });
       const url = URL.createObjectURL(safe);
       if (popup) {
         popup.opener = null;
@@ -2061,6 +2067,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
     attachmentFiles.set(data.path, file);
+    attachmentOpenable.add(data.path);
     addAttachmentPath(data.path);
     return data;
   }
@@ -2134,6 +2141,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     form.attachment_path.value = '';
     attachmentPaths = Array.isArray(ticket.attachments) ? [...ticket.attachments] :
       (ticket.attachment_path ? [ticket.attachment_path] : []);
+    attachmentOpenable = new Set(attachmentPaths.filter((path, index) =>
+      (ticket.attachments_openable || [])[index]));
     attachmentFiles.clear();
     renderAttachments();
     updateTestWarning();

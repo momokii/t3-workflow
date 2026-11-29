@@ -152,6 +152,7 @@ Verification that the restore worked: `tickets/cli.py list` shows the tickets fr
 | Path | Contents | Grows |
 |---|---|---|
 | `~/.local/state/t3-workflow/tickets.sqlite` | tickets, events, approvals | with tickets and moves |
+| `~/.local/state/t3-workflow/attachments/` | uploaded ticket files, token-guarded; not inside SQLite | with uploads |
 | `~/.local/state/t3-workflow/reports/` | `T-xxxx.md`, `T-xxxx.html`, `T-xxxx.pr.md` | markdown report, the readable page sent to Telegram, and the PR body — per finished ticket |
 | `~/.local/state/t3-workflow/backups/` | snapshots | daily, pruned to 7 |
 | `~/.local/state/t3-workflow/audit.jsonl` | every bridge command and decision | append-only; rotate by hand if it matters |
@@ -171,13 +172,19 @@ Watcher output is one line per step (`22:49:14 no ticket is ready`). Bridge outp
 
 ## Upgrade
 
+Back up first, then update the code and restart every long-running unit:
+
 ```bash
-git pull                 # origin is https://github.com/momokii/t3-workflow.git
-make check               # compile + both suites
+python3 tickets/cli.py backup
+git pull --ff-only
+make check
 systemctl --user restart t3-bridge t3-watcher t3-board
+systemctl --user is-active t3-bridge t3-watcher t3-board
+curl -fsS "http://$BOARD_HOST:8787/healthz"
 ```
 
-Migrations run on open: stopping the services is not required for a column addition, but it is the safe order. A downgrade is not supported; restore a backup instead.
+Migrations run on open: stopping the services is not required for a column addition, but it is the safe order. A downgrade is not supported; restore a backup instead. For a second machine, start from [installation.md](installation.md#another-vm) instead of copying a live database.
+
 ## Restore drill (verified 2026-11-26)
 
 The restore path was exercised against a copy, so production was never at risk:

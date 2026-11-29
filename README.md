@@ -273,6 +273,7 @@ Failures that a retry can fix are not dumped as `blocked`: a crashed `t3` call o
 | Path | Contents |
 |---|---|
 | `~/.local/state/t3-workflow/tickets.sqlite` | tickets, events, approvals |
+| `~/.local/state/t3-workflow/attachments/` | uploaded ticket files, token-guarded; not stored inside SQLite |
 | `~/.local/state/t3-workflow/reports/T-xxxx.md` | report, written automatically when a ticket reaches `done` |
 | `~/.local/state/t3-workflow/reports/T-xxxx.pr.md` | PR body |
 | `~/.local/state/t3-workflow/backups/` | `tickets-YYYYMMDD-HHMMSS.sqlite` plus a `reports-*` copy, retention 7 |
@@ -293,7 +294,7 @@ Full runbook — pause, rotate the board token, restore a backup, read a failure
 ## Security model
 
 - **Telegram is untrusted input.** Only chat ids in `telegram.allowChatIds` are served; everything else is logged and dropped.
-- **Board writes require a token.** Every `POST` needs `X-Board-Token`; the page receives it in a `<meta>` tag, scripts must send it. `GET` is open to the tailnet, which is the actual access boundary, except `/api/fs` and all `/api/brain/*` routes, which need the token.
+- **Board writes require a token.** Every `POST` needs `X-Board-Token`; the page receives it in a `<meta>` tag, scripts must send it. `GET` is open to the tailnet, which is the actual access boundary, except `/api/fs`, the attachment routes and all `/api/brain/*` routes, which need the token.
 - **The Second Brain view is read-only.** It proxies the brain CLI with a fixed argument vector and
   `shell=False`, never calls `brain put`, and never writes to `~/brain`; note paths are validated against
   traversal and symlinks.
@@ -351,7 +352,7 @@ docs/           architecture, API, operations
 | [docs/handoff-template.md](docs/handoff-template.md) | how to hand work to another thread without losing state |
 | [docs/api.md](docs/api.md) | board HTTP API with payloads and curl examples |
 | [docs/second-brain.md](docs/second-brain.md) | the read-only vault view: setup, data seam, path validation, graph behaviour, limits |
-| [docs/backlink-ux-research.md](docs/backlink-ux-research.md) | sourced decisions for backlink filtering and safe attachment opening |
+| [docs/backlink-ux-research.md](docs/backlink-ux-research.md) | sourced research for backlink filtering and safe attachment opening |
 | [docs/operations.md](docs/operations.md) | runbook: services, backup/restore, incidents, troubleshooting |
 | [docs/docker.md](docs/docker.md) | container deployment: mounts, host networking, verification, troubleshooting |
 | [RESEARCH.md](RESEARCH.md) | why the design looks like this, with the measured facts behind it |

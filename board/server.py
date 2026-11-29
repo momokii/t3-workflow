@@ -28,7 +28,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tickets"))
@@ -284,6 +284,21 @@ def brain_note_path(vault: Path, raw: str) -> tuple[str, str]:
     return candidate.as_posix(), ""
 
 
+def attachment_target(raw: str) -> Path | None:
+    """Resolve a stored attachment and require it inside the attachment folder."""
+    base = Path(os.environ.get("T3_ATTACHMENTS_DIR", Handler.attachment_dir)).expanduser().resolve()
+    candidate = Path(raw).expanduser()
+    if not raw or not candidate.is_absolute():
+        return None
+    try:
+        resolved = candidate.resolve()
+    except (OSError, ValueError):
+        return None
+    if resolved != base and base not in resolved.parents:
+        return None
+    return resolved if resolved.is_file() else None
+
+
 def read_heartbeat(store_path: Path) -> dict | None:
     path = Path(store_path).with_name("watcher.json")
     if not path.is_file():
@@ -428,32 +443,43 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, target.read_bytes(), kind)
 
     def _send_attachment(self, raw: str) -> None:
-        base = Path(os.environ.get("T3_ATTACHMENTS_DIR", self.attachment_dir)).expanduser().resolve()
-        try:
-            target = Path(raw).expanduser()
-            if not raw or not target.is_absolute():
+        resolved = attachment_target(raw)
+        if resolved is None:
+            base = Path(os.environ.get("T3_ATTACHMENTS_DIR", self.attachment_dir)).expanduser().resolve()
+            try:
+                outside = not Path(raw).expanduser().is_absolute() or base not in Path(raw).expanduser().resolve().parents
+            except (OSError, ValueError):
+                outside = True
+            if not raw or not Path(raw).expanduser().is_absolute():
                 self._json(400, {"error": "attachment path must be absolute"})
-                return
-            resolved = target.resolve()
-            if resolved != base and base not in resolved.parents:
+            elif outside:
                 self._json(400, {"error": "attachment is outside the state folder"})
-                return
-            if not resolved.is_file():
+            else:
                 self._json(404, {"error": "attachment not found"})
+            return
+        try:
+            if resolved.stat().st_size > 50 * 1024 * 1024:
+                self._json(413, {"error": "attachment is larger than 50 MB"})
                 return
             data = resolved.read_bytes()
-        except (OSError, ValueError):
+        except OSError:
             self._json(404, {"error": "attachment not found"})
             return
         kind, _ = mimetypes.guess_type(resolved.name)
-        inline = kind in ("application/pdf", "text/plain", "image/png", "image/jpeg", "image/gif", "image/webp")
+        if kind == "text/plain":
+            kind = "text/plain; charset=utf-8"
+        inline = kind in ("application/pdf", "text/plain; charset=utf-8",
+                          "image/png", "image/jpeg", "image/gif", "image/webp")
         disposition = "inline" if inline else "attachment"
         filename = "".join(
             char for char in resolved.name if char.isprintable() and char not in '"\r\n'
         )[:120] or "attachment"
+        fallback = filename.encode("ascii", "ignore").decode() or "attachment"
+        encoded = quote(filename)
         self.send_response(200)
         self.send_header("Content-Type", kind or "application/octet-stream")
-        self.send_header("Content-Disposition", f'{disposition}; filename="{filename}"')
+        self.send_header("Content-Disposition",
+                         f"{disposition}; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -574,7 +600,7 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         if path == "/api/attachments":
-            if not self._authorised():
+            if not self._brain_authorised():
                 self._json(401, {"error": "invalid token"})
                 return
             query = parse_qs(urlparse(self.path).query)
@@ -664,6 +690,10 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         # An empty title set means T3 could not be read; say nothing.
                         ticket["project_missing"] = bool(titles) and project not in titles
+                for ticket in tickets:
+                    ticket["attachments_openable"] = [
+                        attachment_target(path) is not None for path in ticket.get("attachments", [])
+                    ]
                 self._json(200, {
                     "tickets": tickets,
                     "approvals": pending,
@@ -810,7 +840,7 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         if path == "/api/attachments":
-            if not self._authorised():
+            if not self._brain_authorised():
                 self._json(401, {"error": "invalid token"})
                 return
             length = int(self.headers.get("Content-Length", 0) or 0)
@@ -825,10 +855,10 @@ class Handler(BaseHTTPRequestHandler):
             if not name or name.startswith("."):
                 self._json(400, {"error": "a filename is required"})
                 return
-            target_dir = Path(os.environ.get("T3_ATTACHMENTS_DIR", self.attachment_dir))
+            target_dir = Path(os.environ.get("T3_ATTACHMENTS_DIR", self.attachment_dir)).expanduser().resolve()
             try:
                 target_dir.mkdir(parents=True, exist_ok=True)
-                target = target_dir / f"{uuid.uuid4().hex[:8]}-{name}"
+                target = (target_dir / f"{uuid.uuid4().hex[:8]}-{name}").resolve()
                 target.write_bytes(self.rfile.read(length))
             except OSError as exc:
                 self._json(500, {"error": str(exc)})

@@ -344,8 +344,10 @@ field, not a default. A command flagged as needing setup (Docker, database, brow
 shown but never auto-filled. You can also set `projects.<title>.test_cmd` in config; that remains a
 suggestion for board tickets and a default for the CLI.
 
-The agent prompt asks it to check available skills and use the ones that fit the ticket. The verifier
-prompt asks the same, so a review is not performed in isolation from the repository's skills.
+The dev, verifier and test-discovery prompts ask the agent to check installed skills, read the relevant
+`SKILL.md`, use only skills that exist and fit, and name them (or say none fits). They also require
+project files or official documentation for external facts, so a review is not performed in isolation
+or from invented sources.
 
 ## 5. Walkthrough: adopt a running thread
 

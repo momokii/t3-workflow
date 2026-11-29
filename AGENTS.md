@@ -30,8 +30,8 @@ schema or state machine → `docs/architecture.md`, procedures → `docs/operati
 7. **Release pushes only a ticket branch.** The base branch is never pushed, and a ticket
    without a `[PASS]` proof is refused.
 8. **Board writes need the token.** Every `POST` passes through `X-Board-Token`, and so does
-   `GET /api/fs`, which lists filenames from this machine, and every `/api/brain/*` route, because
-   note bodies are private; the rest of `GET` is open to the tailnet, which is the real boundary.
+   `GET /api/fs`, which lists filenames from this machine, both attachment routes, and every
+   `/api/brain/*` route, because note bodies and uploaded files are private; the rest of `GET` is open to the tailnet, which is the real boundary.
 9. **T3 stays the owner of projects and threads.** Read `statev2.sqlite` read-only; create
    projects through `t3 project add` and remove them through `t3 project remove --force` (which
    deletes their threads), never by writing the database.
