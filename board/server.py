@@ -252,9 +252,11 @@ def brain_note_path(vault: Path, raw: str) -> tuple[str, str]:
     candidate = Path(raw)
     if candidate.is_absolute():
         return "", "absolute paths are not allowed"
-    parts = candidate.parts
-    if any(part in ("..", ".") for part in parts):
+    if any(part in ("..", ".") for part in raw.split("/")):
         return "", "path traversal is not allowed"
+    parts = candidate.parts
+    if any(part.startswith("-") for part in parts):
+        return "", "note names may not start with a dash"
     if candidate.suffix.lower() != ".md":
         return "", "only .md notes are served"
     vault_resolved = vault.resolve()
@@ -563,7 +565,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"error": error})
                 return
             status, payload = brain_json(
-                self.brain_bin, Path(self.brain_vault), ["get", "--json", "--", relative],
+                self.brain_bin, Path(self.brain_vault), ["get", relative],
                 timeout=self.brain_timeout,
             )
             self._json(status, payload)

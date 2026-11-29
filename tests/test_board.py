@@ -164,7 +164,7 @@ class BoardApiTests(unittest.TestCase):
             f"base = Path({str(self.brain_dir)!r})\n"
             f"expected_vault = {str(vault)!r}\n"
             "args = sys.argv[1:]\n"
-            "if '--json' not in args:\n"
+            "if args[-1:] != ['--json']:\n"
             "    print('missing --json', file=sys.stderr); raise SystemExit(2)\n"
             "if os.environ.get('BRAIN_VAULT') != expected_vault:\n"
             "    print('wrong BRAIN_VAULT', file=sys.stderr); raise SystemExit(2)\n"
@@ -177,8 +177,7 @@ class BoardApiTests(unittest.TestCase):
             "    print((base / 'graph.json').read_text())\n"
             "elif cmd == 'get':\n"
             "    data = json.loads((base / 'note.json').read_text())\n"
-            "    ref = args[args.index('--') + 1] if '--' in args else (args[1] if len(args) > 1 else '')\n"
-            "    if ref != data['path']:\n"
+            "    if len(args) < 2 or args[1] != data['path']:\n"
             "        print('note not found', file=sys.stderr)\n"
             "        raise SystemExit(1)\n"
             "    print(json.dumps(data))\n"
@@ -318,6 +317,7 @@ class BoardApiTests(unittest.TestCase):
             "%2e%2e%2foutside.md",
             "/etc/passwd",
             "00%20Inbox%2F..%2F..%2Foutside.md",
+            "00%20Inbox%2F.%2FBeta.md",
             "Home.txt",
             "",
         )
@@ -354,6 +354,7 @@ class BoardApiTests(unittest.TestCase):
         for marker in ("Second Brain", 'href="#brain"', 'id="brain-view"',
                        'id="brain-list-pane"', 'id="brain-graph"', 'data-mobile-pane="list"',
                        'id="brain-color"', 'aria-pressed="true"',
+                       'aria-label="Sections"', 'id="nav-board"', 'href="#board"',
                        "/static/brain.js", "/static/vendor/cytoscape.min.js"):
             self.assertIn(marker, raw, marker)
         script, js = self.request("GET", "/static/brain.js")

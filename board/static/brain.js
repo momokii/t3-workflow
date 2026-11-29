@@ -21,6 +21,7 @@
     notes: [],
     graph: { nodes: [], edges: [], unresolved: [], stats: {} },
     loaded: false,
+    graphLoaded: false,
     loading: false,
     selected: '',
     sort: { key: 'title', dir: 1 },
@@ -166,7 +167,7 @@
       if (type && note.type !== type) return false;
       if (projectFilter === '__none__' && note.project) return false;
       if (projectFilter !== '__none__' && project && note.project !== project) return false;
-      if (orphanMode !== 'all') {
+      if (orphanMode !== 'all' && state.graphLoaded) {
         const orphan = degreeOf(note.path) === 0;
         if (orphanMode === 'hide' && orphan) return false;
         if (orphanMode === 'only' && !orphan) return false;
@@ -760,6 +761,7 @@
       state.notes = value;
       state.loaded = true;
       renderFilters();
+      orphansSel.disabled = !state.graphLoaded;
       renderList();
       if (!state.selected || !value.some((note) => note.path === state.selected)) state.selected = '';
       setStatus(`Loaded ${value.length} notes; loading graph…`);
@@ -792,11 +794,19 @@
           unresolved: Array.isArray(graph.unresolved) ? graph.unresolved : [],
           stats: graph.stats || {},
         };
+        state.graphLoaded = true;
         updateSummary();
         renderGraph(true);
+        orphansSel.disabled = false;
+        renderList();
       } else if (notes) {
         showGraphMessage(`Could not load the graph: ${graphError}`, true);
         graphSummaryEl.textContent = 'The list is still available; retry the graph when ready.';
+        if (!state.graphLoaded) {
+          orphansSel.value = 'all';
+          orphansSel.disabled = true;
+          renderList();
+        }
       } else {
         showGraphMessage('The notes list failed to load; the graph is paused too.', true);
       }
@@ -843,6 +853,8 @@
     }
   }
 
+  let routeInitialized = false;
+
   function applyRoute() {
     const brain = location.hash === '#brain';
     view.hidden = !brain;
@@ -859,10 +871,12 @@
           fitGraph();
         });
       }
+      if (routeInitialized) $('brain-title').focus();
     } else {
       brainNav.removeAttribute('aria-current');
       boardNav.setAttribute('aria-current', 'page');
     }
+    routeInitialized = true;
   }
 
   search.addEventListener('input', () => {

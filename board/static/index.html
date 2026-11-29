@@ -489,7 +489,7 @@
   <section id="brain-view" class="brain-view" hidden aria-labelledby="brain-title" data-mobile-pane="list">
     <div class="brain-head">
       <div class="brain-title">
-        <h1 id="brain-title">Second Brain</h1>
+        <h1 id="brain-title" tabindex="-1">Second Brain</h1>
         <p class="brain-summary" id="brain-summary">Notes and links from the vault. Notes only: attachments and tags are not nodes.</p>
       </div>
       <div class="brain-tabs" role="group" aria-label="Second Brain view">
@@ -527,7 +527,7 @@
           <select id="brain-depth"><option value="1">1</option><option value="2">2</option></select>
         </label>
         <label class="brain-inline">Orphans
-          <select id="brain-orphans">
+          <select id="brain-orphans" disabled>
             <option value="all">Show all</option>
             <option value="hide">Hide orphans</option>
             <option value="only">Orphans only</option>
@@ -608,7 +608,7 @@
     <label>Model <span class="req" aria-hidden="true">*</span> <select name="model" required></select></label>
     <p class="hint" id="model-hint">This list comes from the T3 cache — only enabled harnesses can be chosen.</p>
     <label>Context / specification <textarea name="body" placeholder="Context, acceptance criteria, links, or important notes…"></textarea></label>
-    <label>Attachment (optional) <input name="attachment_path" placeholder="/home/kelanach/docs/spec.pdf" autocomplete="off"></label>
+    <label>Attachment (optional) <input name="attachment_path" placeholder="/home/you/docs/spec.pdf" autocomplete="off"></label>
     <p class="hint">The attachment is not uploaded; its path is passed to the agent so it can read it directly.</p>
     <div class="drop" id="attachment-drop">
       <p class="hint">Drop a file here (up to 20 MB), or
@@ -651,7 +651,7 @@
     </label>
     <p class="hint">The label shown in ticket dialogs and the board filter; T3 stores it as the project title. Keep it short and unique.</p>
     <label>Absolute path <span class="req" aria-hidden="true">*</span>
-      <input name="path" required placeholder="/home/kelanach/projects/my-project" autocomplete="off">
+      <input name="path" required placeholder="/home/you/projects/my-project" autocomplete="off">
     </label>
     <div class="picker"><button class="btn" type="button" data-browse="project:path" data-mode="dir">Browse folders…</button></div>
     <p class="hint">Must already exist on this machine. Point at the repository root, not a subfolder: the agent works here and the test command runs here. A folder that is not a git repository can still be registered, but release then fails loudly.</p>
