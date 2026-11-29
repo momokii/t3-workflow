@@ -51,8 +51,9 @@ Two honest clarifications:
 Use when nothing exists yet.
 
 1. **＋ Ticket** on the board (or `/ticket` in Telegram, or `tickets/cli.py add`).
-2. Fill in the title, project, model profile, **context** (acceptance criteria), optional attachment
-   path, and a **test command** that means "done".
+2. Fill in the title, project, model profile, **context** (including acceptance criteria), optional
+   attachments (PRD, spec, screenshots), and either leave the test command automatic or choose a
+   custom command.
 3. Move the ticket to `ready`.
 4. The watcher claims it, starts one thread, and records the thread id on the ticket.
 5. When the thread finishes, the watcher moves the ticket to `testing` by itself, runs the test
@@ -65,7 +66,8 @@ Use when nothing exists yet.
 Use when an agent is already working, or when you want to continue an earlier thread instead of
 starting over.
 
-1. **Adopt thread** on the board, pick the thread from the list, add context and the test command.
+1. **Adopt thread** on the board, pick the thread from the list, and add context. Leave the test field
+   empty for automatic discovery, or choose a custom command.
 2. The ticket is created as `ready` **with the thread id attached**.
 3. The watcher sends the ticket prompt **into that same thread** and records a `continued` event.
 4. The rest is identical: thread finishes → `testing` → `review` → release → `done`.
@@ -131,7 +133,7 @@ The loop is meant to finish without you, so failures are classified rather than 
 | The dev thread reports `failed`/`cancelled`/`interrupted` | the ticket goes back to `ready` for another attempt | `retry.maxThreadAttempts` (3) |
 | `t3 thread start`/`send` fails to run (crash, timeout, non-JSON) | same retry, with the exit code in the note | `retry.maxThreadAttempts` (3) |
 | The review rejects | findings into the dev thread, one review attempt spent | `verification.maxAttempts` (2) |
-| The ticket has no test command | `blocked` immediately: a retry cannot invent one | — |
+| The ticket has no custom test command | automatic discovery asks the dev thread for one `TEST COMMAND:` line | — |
 | Provider usage limit | `blocked` with a retry time; the watcher puts it back in `ready` by itself after `retry.quotaBackoffMinutes` | `retry.maxQuotaAttempts` (3), then it waits for you |
 | Context overflow, model removed, provider version mismatch | `blocked` at once: a retry re-sends the same history or needs an upgrade | — |
 | A model or preset is unknown, a remote is missing, a push fails, the reviewer never decides | `blocked`: retrying would loop forever, and a stuck ticket must not starve the queue | — |
@@ -192,22 +194,38 @@ The bundled presets remain a convenience, not a limit:
 
 The watcher takes the lowest number first, then the oldest ticket at that priority.
 
-### Writing the test command
+### Writing a test command
 
-- It must run from the project directory and end with an exit code: `make check`, `go test ./...`,
-  `npm test -- --run`, `python3 -m unittest discover -s tests`.
-- Prefer the same command CI runs, so a green ticket means a green pipeline.
-- A command that prints a lot is fine; only the last 40 lines are stored as proof.
-- An empty test command cannot advance: the watcher records that and sends the ticket back.
+By default a ticket has **no hand-written test command**. When it reaches `testing`, the watcher asks
+the dev thread to inspect the work, add or update tests when useful, and return exactly one line:
+
+```
+TEST COMMAND: <one command for this project folder>
+```
+
+The host then runs that command itself and uses the exit code as the proof; the agent's prose is never
+the proof. The wait is bounded by `limits.maxTestDiscoveryMinutes` (default 30) so a stuck thread cannot
+hold the test stage forever. This keeps the ticket simple while still allowing the model to create tests iteratively.
+
+Choose **Use a custom test command** only when you already know the command. Then the field is shown
+and accepts a command that runs from the project directory and ends with an exit code, for example
+`make check`, `go test ./...`, `npm test -- --run` or `python3 -m unittest discover -s tests`. Prefer
+the same command CI runs. Only the last 40 lines are stored as proof.
+
+The project detector still offers a suggestion when you enable the custom field; `projects.<title>.test_cmd`
+in config is also a suggestion and CLI default. It is not silently applied to new board tickets. The
+watcher never derives a command from ticket prose.
 
 ### Context and attachments
 
 - **Context** is the ticket body: acceptance criteria, file hints, links, what not to touch. The agent
   receives it verbatim in the prompt.
-- **Attachment** takes an absolute path on this machine. The path is passed to the agent, which can
-  read the file; nothing is uploaded and no binary is stored in the ticket.
-- Images cannot be attached through this flow. `t3 thread send` accepts text only; if an image
-  matters, describe it or put it in the repository and reference the path.
+- **Attachments** accept multiple files. Drop one or more files (up to 20 MB each) or browse; every file
+  is copied to the state folder and its absolute path is sent to the agent. Paths can also be pasted and
+  added manually. Each row has **Remove**; the list is saved with the ticket and restored when you edit it.
+- A PRD, specification or screenshot is better as an attachment than pasted into the description.
+  Uploaded files are not binary fields in SQLite; the ticket stores their paths.
+- The agent can read the attachments from this machine. `t3 thread send` itself remains text-only.
 
 ### When to adopt instead of creating
 
@@ -229,14 +247,14 @@ A project can carry its own defaults, so creating a ticket is title + project:
 }
 ```
 
-The board prefills the test command and preset when the project is selected, and `tickets/cli.py add`
-uses them when `--test` / `--profile` are omitted. Anything you type still wins; a provider/model pair
-in the defaults is validated like an explicit choice. A ticket without a test command still blocks —
-defaults remove the typing, not the proof.
+The board applies the project's **profile** preset when selected. Its test command is only a suggestion
+when the custom field is enabled; automatic discovery is the default. `tickets/cli.py add` still uses
+`--test` / `--profile` when given. A provider/model pair in the defaults is validated like an explicit
+choice.
 
 ### Editing and deleting
 
-- **Edit** changes the human-owned fields: title, context, test command, priority, attachment, preset,
+- **Edit** changes the human-owned fields: title, context, custom test command, priority, attachments, preset,
   provider/model and project. It goes through `store.update()`, is refused on a `done` ticket, needs
   `force` while a stage is working on it, and is recorded as an `edited` event.
 - **Delete** (board button with a confirmation, `tickets/cli.py delete T-0001 --yes`, `POST
@@ -290,6 +308,10 @@ and `/#legend` open those dialogs directly (used for support links and screensho
 - **Drop a file** onto the attachment zone to copy it here (up to 20 MB, token-guarded); the zone shows
   a thumbnail for images or the file name and size, with a Remove button, and passes the stored path to
   the agent. The picker offers the same.
+- **Second Brain graph**: hover a node for a context card (toggle **Hover info**), open **?** for an
+  explanation of every option, choose **Preview** or **Raw Markdown**, and scroll the Backlinks column
+  independently. The header theme button cycles system → light → dark and remembers the choice.
+- **Theme** applies to the board and the graph. System follows the OS; light/dark override it.
 - **Browse…** next to an attachment or a project path opens a folder picker that reads this machine,
   starting at your home directory. It lists names only, refuses `/proc`, `/sys`, `/dev`, `/root`,
   `/boot`, `/run` and hidden directories, and requires the board token; pick a file for an attachment,
@@ -304,24 +326,19 @@ says which project owns it, instead of a raw CLI error).
 
 ### The test command, and when it can wait
 
-The test command is the proof: the watcher runs it on the host and only the exit code decides. The
-dialog marks required fields with a red asterisk and the browser refuses an empty one; the agent prompt
-also asks the agent to check which skills exist and use the ones that fit the ticket. Its
-precedence is: **what you type** → a project default in config (`projects.<title>.test_cmd`) → **what the
-project declares**, detected by reading the repository (a `Makefile` target `check`/`test`, `go.mod`,
-`package.json` scripts, `Cargo.toml`, pytest configuration, or a `tests/` directory). The dialog fills the
-detected command and says where it came from; editing the field wins over all of it.
+The test command is the proof: the watcher runs it on the host and only the exit code decides. With
+automatic discovery, the agent may add or update tests in the dev thread, but it must return one
+`TEST COMMAND:` line; the host runs that command separately. A missing line blocks the ticket with an
+explicit reason, and a failing command follows the normal bounded repair loop.
 
-The detector also marks a command that **needs setup** — a Makefile recipe that starts Docker, a Python
-`conftest.py` that reaches for a database, a browser suite, a watch script. It shows the command as a
-suggestion but does not fill the field, because running it unattended would fail three times and block
-the ticket for the wrong reason; type the command you trust, or put it in `projects.<title>.test_cmd`.
+The project detector still reads a `Makefile` target `check`/`test`, `go.mod`, `package.json` scripts,
+`Cargo.toml`, pytest configuration and `tests/`. It is a **suggestion** shown when you enable the custom
+field, not a default. A command flagged as needing setup (Docker, database, browser, watch process) is
+shown but never auto-filled. You can also set `projects.<title>.test_cmd` in config; that remains a
+suggestion for board tickets and a default for the CLI.
 
-The watcher never invents a command, and never derives one from the ticket text: a model-authored proof
-could be shaped by the model it is meant to judge. A project with nothing declared (a notes vault, for
-instance) still asks, and an empty field blocks the ticket at `testing` with `test_cmd is empty` so it can
-be filled in; that is the only honest outcome when there is nothing to run. `tickets/cli.py add` uses the
-same order, so a ticket created from the terminal is no worse off than one created on the board.
+The agent prompt asks it to check available skills and use the ones that fit the ticket. The verifier
+prompt asks the same, so a review is not performed in isolation from the repository's skills.
 
 ## 5. Walkthrough: adopt a running thread
 

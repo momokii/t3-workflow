@@ -271,5 +271,29 @@ class WatcherTests(unittest.TestCase):
         self.assertIn("model selection", stored["note"])
 
 
+
+class AttachmentTests(unittest.TestCase):
+    def setUp(self) -> None:
+        os.environ["T3_REPORTS_DIR"] = str(Path(tempfile.mkdtemp(prefix="reports-")) / "reports")
+        self.tmp = Path(tempfile.mkdtemp(prefix="attachments-"))
+        config = self.tmp / "config.json"
+        config.write_text(json.dumps(CONFIG))
+        self.store = TicketStore(self.tmp / "t.sqlite", config)
+
+    def tearDown(self) -> None:
+        self.store.close()
+
+    def test_multiple_attachments_are_normalised_and_cleared(self) -> None:
+        ticket = self.store.add("x", "/tmp/p", attachments=["/tmp/a.pdf", "/tmp/a.pdf", "/tmp/b.md"])
+        self.assertEqual(ticket["attachments"], ["/tmp/a.pdf", "/tmp/b.md"])
+        self.assertEqual(ticket["attachment_path"], "/tmp/a.pdf")
+        cleared = self.store.update(ticket["id"], attachments=[])
+        self.assertEqual(cleared["attachments"], [])
+        self.assertEqual(cleared["attachment_path"], "")
+
+    def test_legacy_single_path_still_loads(self) -> None:
+        ticket = self.store.add("x", "/tmp/p", attachment_path="/tmp/legacy.pdf")
+        self.assertEqual(ticket["attachments"], ["/tmp/legacy.pdf"])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -150,23 +150,22 @@
 
   <section id="test-command">
     <h2>Test command</h2>
-    <p>This field is the definition of "done" that a model cannot talk its way out of. It is a shell command
-    the <strong>watcher</strong> runs on this machine, in the project folder, after the agent thread has
-    finished — not inside the thread. Only the exit code is judged.</p>
-    <p>The field fills itself from the project: a Configured default wins, otherwise the board reads what the
-    repository declares (<code>Makefile</code> target <code>check</code>/<code>test</code>, a
-    <code>go.mod</code> build/vet/test chain, a <code>package.json</code> test script, <code>Cargo.toml</code>,
-    pytest configuration through the project's <code>.venv</code>, a <code>tests/</code> directory) and shows
-    the source. What you type wins. A command that needs setup — a database, Docker, a browser, a watch
-    process — is shown as a suggestion but not filled. The watcher never invents a command or derives one from
-    the ticket text; a project with nothing declared asks, and an empty field blocks at <code>testing</code>
-    rather than pretending.</p>
+    <p>This is the definition of "done" that a model cannot talk its way out of. By default a ticket has
+    <strong>no hand-written command</strong>. At <code>testing</code> the watcher asks the dev thread to
+    inspect the work, add or update tests when useful, and return one <code>TEST COMMAND:</code> line. The
+    <strong>watcher</strong> then runs that command itself, on this machine, in the project folder — the
+    exit code is the proof.</p>
+    <p>Choose <strong>Use a custom test command</strong> when you already know it. The repository detector
+    (<code>Makefile</code> check/test, <code>go.mod</code>, <code>package.json</code>, <code>Cargo.toml</code>,
+    pytest, <code>tests/</code>) is a suggestion only when that field is enabled. A command that needs setup
+    — a database, Docker, a browser, a watch process — is shown but never auto-filled. The watcher never
+    derives a command from ticket prose.</p>
     <table>
       <thead><tr><th>Exit code</th><th>What happens</th></tr></thead>
       <tbody>
         <tr><td><code>0</code></td><td>The last 40 lines are stored as proof, and the ticket moves to <code>review</code>.</td></tr>
         <tr><td>anything else</td><td>The ticket goes back to <code>in-progress</code> with the failing output in its note.</td></tr>
-        <tr><td>empty field</td><td>The ticket blocks at <code>testing</code> with <code>test_cmd is empty</code>: the watcher never guesses a command.</td></tr>
+        <tr><td>no command</td><td>Automatic discovery asks the dev thread for one line; a missing line blocks with the reason and does not invent a command.</td></tr>
       </tbody>
     </table>
     <p>So the command has to be runnable from the project directory and end with a status:</p>
@@ -215,7 +214,7 @@ npm test -- --run</code></pre>
     <strong>thread</strong> shows the thread's title, project and status beside its id, and every path field has a
     <strong>Browse…</strong> picker that reads this machine (names only, token-guarded, system and hidden paths refused).</p>
     <figure class="shot">
-      <img src="/static/shots/new-ticket.png" alt="The New ticket dialog: title, project, preset, harness, model, context, attachment, test command, priority and the approval checkbox, each with a short explanation." width="1100" height="900" loading="lazy" decoding="async">
+      <img src="/static/shots/new-ticket.png" alt="The New ticket dialog: title, project, preset, harness, model, context, multiple attachments, automatic test discovery, priority and the approval checkbox, each with a short explanation." width="1100" height="1700" loading="lazy" decoding="async">
       <figcaption>Every field carries its own explanation under it. The dialog opens immediately and fills its pickers from T3; submit stays disabled until they are ready.</figcaption>
     </figure>
     <table>
@@ -225,8 +224,8 @@ npm test -- --run</code></pre>
         <tr><td>Project</td><td>A T3 project title or an absolute path; determines the folder the agent works in and the test runs in.</td></tr>
         <tr><td>Preset, harness, model</td><td>Which agent drives the thread, as described above.</td></tr>
         <tr><td>Context / specification</td><td>The ticket body, handed to the agent verbatim. Acceptance criteria belong here.</td></tr>
-        <tr><td>Attachment</td><td>An absolute path on this machine, passed to the agent to read. Nothing is uploaded.</td></tr>
-        <tr><td>Test command</td><td>The proof gate described above.</td></tr>
+        <tr><td>Attachments</td><td>Multiple files, uploaded or pasted as absolute paths. The files are copied to the state folder; their paths are passed to the agent. Each row can be removed and the list is saved with the ticket.</td></tr>
+        <tr><td>Test command</td><td>Off by default: the agent proposes one command and the host runs it. Enable the custom field to type a known command.</td></tr>
         <tr><td>Priority</td><td>Queue order, 1 (urgent) to 5 (later).</td></tr>
         <tr><td>Needs my approval</td><td>The watcher asks before it starts, and waits for an answer.</td></tr>
       </tbody>
@@ -262,17 +261,17 @@ npm test -- --run</code></pre>
   <section id="edit">
     <h2>Editing and deleting</h2>
     <p>Every card that is not <code>done</code> has an <strong>edit</strong> control. It opens the same
-    dialog, prefilled, and saves through <code>POST /api/tickets/&lt;id&gt;/edit</code>: title, context, test
-    command, priority, attachment, preset and harness/model. A ticket a stage is working on needs the human
+    dialog, prefilled, and saves through <code>POST /api/tickets/&lt;id&gt;/edit</code>: title, context, custom
+    test command, priority, attachments, preset and harness/model. A ticket a stage is working on needs the human
     override (the board sends it); a <code>done</code> ticket is final, because its report is the record.</p>
     <p><strong>Delete</strong> lives inside that dialog and asks for confirmation. The report is written before
     the row is removed, a <code>deleted</code> event stores a snapshot of the ticket, and
     <code>GET /api/report/&lt;id&gt;</code> keeps serving the file — the evidence outlives the ticket.</p>
     <h3>Project defaults</h3>
     <p>A project can carry a test command and a preset in <code>~/.config/t3-workflow/config.json</code>
-    (<code>projects.&lt;title&gt;</code>). The dialog prefills them when you pick the project, and
-    <code>tickets/cli.py add</code> uses them when the flags are omitted, so a ticket can be just a title and
-    a target. Defaults remove the typing, not the proof: a ticket with no test command still blocks.</p>
+    (<code>projects.&lt;title&gt;</code>). The dialog applies the profile when you pick the project; the test
+    command is only a suggestion when the custom field is enabled. <code>tickets/cli.py add</code> uses the
+    defaults when the flags are omitted. Automatic test discovery remains the board default.</p>
   </section>
 
   <section id="priority">
@@ -433,8 +432,18 @@ npm test -- --run</code></pre>
     the project inside <code>10 Projects</code> and the zone elsewhere, or the note type when
     <strong>Colour</strong> is switched to Type. Hover highlights a note's
     neighbours, click opens its detail, and the options row offers labels, arrows, orphan filtering, a
-    local graph at depth 1 or 2, fit, reset, re-layout and zoom buttons.</p>
+    local graph at depth 1 or 2, fit, reset, re-layout and zoom buttons. Hovering a node shows a context
+    card (toggle it with <strong>Hover info</strong>); <strong>?</strong> explains labels, arrows, colour,
+    local graph depth and the rest with examples.</p>
+    <p>Opening a note offers <strong>Preview</strong> (safe Markdown rendering) and <strong>Raw Markdown</strong>
+    (for copy/paste), plus Copy Markdown, Copy path and an optional <strong>Open in Obsidian</strong> deep
+    link. Outlinks and backlinks carry counts and scroll independently, so a project index with hundreds of
+    backlinks is still usable. The header theme button cycles system → light → dark.</p>
     <h3>List and phone layout</h3>
+    <figure class="shot">
+      <img src="/static/shots/brain-dark.png" alt="The Second Brain graph in dark mode with the same note list, filters and colour legend." width="1440" height="900" loading="lazy" decoding="async">
+      <figcaption>The same view in dark mode. Theme is a remembered system/light/dark choice, not a separate page.</figcaption>
+    </figure>
     <figure class="shot">
       <img src="/static/shots/brain-mobile-list.png" alt="The Second Brain list on a phone: search, zone, type and project filters above a sortable note table, with a Graph switch." width="390" height="844" loading="lazy" decoding="async">
       <figcaption>The list comes first on a phone and carries every note without the canvas.</figcaption>
@@ -460,8 +469,8 @@ npm test -- --run</code></pre>
     <h2>What is not built yet</h2>
     <ul>
       <li><strong>Per-ticket model options</strong> (thinking, variant, effort): no CLI flag exists.</li>
-      <li><strong>Images as attachments.</strong> <code>t3 thread send</code> accepts text; a path is passed
-      instead.</li>
+      <li><strong>Inline images in the thread.</strong> The board stores and passes the file path;
+      <code>t3 thread send</code> itself accepts text only.</li>
       <li><strong>Pull-request creation and deploy.</strong> Release stops at a pushed branch, a compare link and
       a PR body file.</li>
       <li><strong>A PDF report.</strong> The report exists as markdown and is delivered as a Telegram document;

@@ -32,6 +32,10 @@ drift. `[measured]`
 
 ---
 
+> **Historical measurement:** the rows below describe the run before automatic test discovery. The
+> current test stage asks the dev thread for a `TEST COMMAND:` line when `test_cmd` is empty, then runs
+> that command and still judges only its exit code.
+
 ## 1. What is recorded
 
 ### 1.1 The six tables

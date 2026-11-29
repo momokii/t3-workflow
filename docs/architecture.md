@@ -60,7 +60,9 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `priority` | integer | 1 (highest) … 5 |
 | `project` | text | T3 project title or absolute path |
 | `model_profile` | text | key into `config.models`; empty means `defaults.profile` |
-| `test_cmd` | text | command the test stage runs in the project directory |
+| `test_cmd` | text | command the test stage runs in the project directory; empty means automatic discovery |
+| `attachments` | text | ordered JSON list of absolute paths; `attachment_path` remains the legacy first path |
+| `test_discovery` | integer | 0 not asked, 1 waiting for the dev thread's `TEST COMMAND:` line, 2 command selected |
 | `requires_approval` | integer | 0/1; 1 makes the dev stage wait for an approval |
 | `thread_id` | text | T3 thread, filled by the dev stage or by adoption |
 | `branch`, `pr_url` | text | filled by the release stage |
@@ -77,7 +79,7 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `note` | text | last human or stage note |
 | `created_at`, `updated_at` | text | ISO-8601 UTC |
 
-`events` — append-only history: `created`, `moved`, `forced`, `claimed`, `thread`, `continued`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`.
+`events` — append-only history: `created`, `moved`, `forced`, `claimed`, `thread`, `continued`, `test-discovery`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`.
 
 `approvals` — `approval_id`, `ticket_id`, `question`, `status` (`pending`/`approved`/`rejected`), `created_at`, `decided_at`, `decided_by`, `note`.
 
@@ -146,7 +148,7 @@ sequenceDiagram
     participant W as watcher
     participant P as project directory
     participant S as store
-    W->>P: sh -c <test_cmd>
+    W->>P: sh -c <test_cmd or discovered command>
     P-->>W: exit code + output
     W->>S: attach_proof(id, ok, tail)
     alt exit code 0
@@ -156,7 +158,7 @@ sequenceDiagram
     end
 ```
 
-A ticket without `test_cmd` cannot advance: the stage records that fact and sends it back to `in-progress`.
+A ticket without `test_cmd` asks its dev thread for one explicit `TEST COMMAND:` line (adding tests is allowed), then runs that command and judges its exit code. A missing line blocks; prose is never accepted as proof.
 
 ### Retry and resume
 

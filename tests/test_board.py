@@ -321,7 +321,11 @@ class BoardApiTests(unittest.TestCase):
             "GET", "/api/brain/note?path=00%20Inbox%2FAlpha.md", token="secret"
         )
         self.assertEqual(response.status, 200)
-        self.assertEqual(json.loads(raw), self.brain_note)
+        note = json.loads(raw)
+        self.assertEqual(note["path"], self.brain_note["path"])
+        self.assertEqual(note["frontmatter"], self.brain_note["frontmatter"])
+        self.assertEqual(note["body"], self.brain_note["body"])
+        self.assertIn("<h1>Alpha</h1>", note["html"])
 
     def test_brain_note_rejects_traversal_and_non_markdown(self) -> None:
         cases = (
@@ -365,7 +369,9 @@ class BoardApiTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         for marker in ("Second Brain", 'href="#brain"', 'id="brain-view"',
                        'id="brain-list-pane"', 'id="brain-graph"', 'data-mobile-pane="list"',
-                       'id="brain-color"', 'aria-pressed="true"',
+                       'id="brain-color"', 'aria-pressed="true"', 'id="brain-hover-toggle"',
+                       'id="brain-help"', 'id="brain-hover"', 'id="note-preview"',
+                       'id="theme-toggle"', 'id="custom-test"', 'id="attachment-add-path"',
                        'aria-label="Sections"', 'id="nav-board"', 'href="#board"',
                        "/static/brain.js", "/static/vendor/cytoscape.min.js"):
             self.assertIn(marker, raw, marker)
@@ -438,7 +444,7 @@ class BoardApiTests(unittest.TestCase):
             self.assertNotIn(hidden, ticket)
         self.assertEqual(payload["verification"]["maxAttempts"], 2)
 
-    def test_project_defaults_fill_a_new_ticket(self) -> None:
+    def test_project_defaults_do_not_fill_the_test_command(self) -> None:
         response, raw = self.request("GET", "/api/tickets")
         payload = json.loads(raw)
         self.assertEqual(payload["projectDefaults"]["t3-workflow"]["test_cmd"], "make check")
@@ -449,7 +455,8 @@ class BoardApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status, 200, raw)
         ticket = json.loads(raw)["ticket"]
-        self.assertEqual(ticket["test_cmd"], "make check")
+        self.assertEqual(ticket["test_cmd"], "")
+        self.assertEqual(ticket["test_discovery"], 0)
 
     def test_edit_endpoint_updates_a_ticket(self) -> None:
         response, raw = self.request(
@@ -624,7 +631,7 @@ class BoardApiTests(unittest.TestCase):
         self.assertEqual(project["test_command"], "make check")
         self.assertIn("Makefile", project["test_command_source"])
 
-    def test_a_new_ticket_takes_the_projects_test_command(self) -> None:
+    def test_a_new_ticket_starts_without_a_test_command(self) -> None:
         workspace = Path(tempfile.mkdtemp(prefix="declared-"))
         (workspace / "Makefile").write_text("check:\n\ttrue\n")
         con = sqlite3.connect(self.t3_db)
@@ -632,11 +639,12 @@ class BoardApiTests(unittest.TestCase):
         con.commit(); con.close()
         response, raw = self.request(
             "POST", "/api/tickets",
-            {"title": "one line", "project": "declared2", "profile": "fast"},
+            {"title": "one line", "project": "declared2", "profile": "fast",
+             "test_cmd": "custom-check"},
             token="secret",
         )
         self.assertEqual(response.status, 200, raw)
-        self.assertEqual(json.loads(raw)["ticket"]["test_cmd"], "make check")
+        self.assertEqual(json.loads(raw)["ticket"]["test_cmd"], "custom-check")
 
     def test_a_project_that_needs_setup_is_not_auto_filled(self) -> None:
         workspace = Path(tempfile.mkdtemp(prefix="needs-setup-"))
@@ -901,6 +909,23 @@ class BoardApiTests(unittest.TestCase):
         ticket = json.loads(raw)["ticket"]
         self.assertEqual(ticket["body"], "long context")
         self.assertEqual(ticket["attachment_path"], "/tmp/spec.pdf")
+        self.assertEqual(ticket["attachments"], ["/tmp/spec.pdf"])
+
+    def test_multiple_attachments_persist_and_can_be_removed(self) -> None:
+        body = {
+            "title": "with PRDs", "project": "t3-workflow", "profile": "fast",
+            "attachments": ["/tmp/a.pdf", "/tmp/b.md"],
+        }
+        response, raw = self.request("POST", "/api/tickets", body, token="secret")
+        self.assertEqual(response.status, 200, raw)
+        ticket = json.loads(raw)["ticket"]
+        self.assertEqual(ticket["attachments"], ["/tmp/a.pdf", "/tmp/b.md"])
+        response, raw = self.request(
+            "POST", f"/api/tickets/{ticket['id']}/edit",
+            {"attachments": ["/tmp/b.md"]}, token="secret",
+        )
+        self.assertEqual(response.status, 200, raw)
+        self.assertEqual(json.loads(raw)["ticket"]["attachments"], ["/tmp/b.md"])
 
     def test_catalog_lists_providers_with_models(self) -> None:
         response, raw = self.request("GET", "/api/catalog")

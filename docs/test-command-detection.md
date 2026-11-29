@@ -11,6 +11,11 @@ No project test suite was executed for this document. Detection was run as a pur
 read (`tickets/project_test.py:69`), plus `sqlite3` reads through Python, `ss -ltn`,
 `docker ps`, `go env`, and `python3 -c "import pytest"`.
 
+> **Current board behavior:** detection is a suggestion, not a default. New tickets start with
+> automatic test discovery (the agent returns a `TEST COMMAND:` line); the detector is shown when
+> the custom test-command field is enabled. The watcher still runs the chosen command and judges its
+> exit code.
+
 ## Summary
 
 - Detection is already implemented and wired: `tickets/project_test.py` (89 lines) chooses a

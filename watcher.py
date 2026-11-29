@@ -93,8 +93,9 @@ def project_path(project: str, t3_db: Path = T3_DB) -> str:
 
 def build_prompt(ticket: dict) -> str:
     parts = [ticket["title"], "", ticket["body"] or "(no description)"]
-    if ticket.get("attachment_path"):
-        parts += ["", f"Attachment (read it from this path when needed): {ticket['attachment_path']}"]
+    attachments = ticket.get("attachments") or ([ticket["attachment_path"]] if ticket.get("attachment_path") else [])
+    for path in attachments:
+        parts += ["", f"Attachment (read it from this path when needed): {path}"]
     if ticket["test_cmd"]:
         parts += ["", "Test command that must pass:", ticket["test_cmd"]]
     parts += [
@@ -622,6 +623,8 @@ def build_verifier_prompt(ticket: dict, status: str, diff: str, max_diff: int) -
         "Diff against HEAD, `git diff HEAD`:",
         _capped(diff, int(max_diff)) or "(empty)",
         "",
+        "Before reviewing, check which skills are available to you and use the ones that fit the",
+        "project and the change; name them in your findings.",
         "Decide whether this change satisfies the ticket and its recorded test evidence.",
         "Give concise findings with file:line when something is wrong.",
         "End your reply with exactly one line, nothing after it:",
@@ -892,23 +895,96 @@ def verification_step(store: TicketStore, ticket: dict, config: dict, t3_cli: st
 
 # ---------------------------------------------------------------- test stage
 
+TEST_COMMAND_LINE = re.compile(r"(?im)^\s*TEST COMMAND:\s*(.+?)\s*$")
+
+
+def parse_test_command(text: str) -> str:
+    """Take only the explicit command line, never free-form prose or a code fence."""
+    matches = TEST_COMMAND_LINE.findall(text or "")
+    if not matches:
+        return ""
+    command = matches[-1].strip().strip("`").strip()
+    return command if command and "\n" not in command else ""
+
+
+def discover_test_command(store: TicketStore, ticket: dict, config: dict,
+                          runner=subprocess.run) -> str:
+    """Ask the dev thread for one repeatable command, then let the host run it.
+
+    The model may add tests and iterate inside the thread. The host never trusts its claim:
+    the reported command is run by `run_test()` and its exit code is still the proof.
+    """
+    thread_id = (ticket.get("thread_id") or "").strip()
+    if not thread_id:
+        store.move(ticket["id"], "blocked", "test discovery: ticket has no dev thread")
+        return f"{ticket['id']}: no dev thread for automatic test discovery → blocked"
+
+    state = int(ticket.get("test_discovery") or 0)
+    if state == 0:
+        prompt = "\n".join([
+            f"The host needs a repeatable test command for ticket {ticket['id']}.",
+            "",
+            f"Title: {ticket['title']}",
+            ticket.get("body") or "(no further context)",
+            "",
+            "Inspect this repository and the work already done. Add or update tests when they are",
+            "missing, and run them yourself until the important behavior is covered. Then choose",
+            "one shell command that re-runs those tests in this project folder.",
+            "",
+            "End your reply with exactly this line, with nothing after it:",
+            "TEST COMMAND: <one command, no line break>",
+            "",
+            "The host will run that command independently and use its exit code. Do not claim a",
+            "pass or write the result here.",
+            "",
+            "Before planning, check the available skills and use the ones that fit; name them.",
+        ])
+        sent, note = send_dev_text(store, ticket, config, prompt, runner=runner)
+        if not sent:
+            store.move(ticket["id"], "blocked", f"test discovery: {note}")
+            return f"{ticket['id']}: test discovery could not reach the dev thread → blocked"
+        store.set_test_discovery(ticket["id"], 1)
+        return f"{ticket['id']}: asked the dev thread for a test command"
+
+    try:
+        waited = (datetime.now(timezone.utc) - datetime.fromisoformat(ticket.get("updated_at") or "")).total_seconds() / 60
+    except ValueError:
+        waited = 0
+    limit = int((config.get("limits") or {}).get("maxTestDiscoveryMinutes", 30) or 0)
+    if limit > 0 and waited > limit:
+        store.move(ticket["id"], "blocked", f"test discovery: no command after {waited:.0f} min")
+        return f"{ticket['id']}: test discovery timed out → blocked"
+
+    data = thread_show(config, thread_id, messages=8, runner=runner)
+    thread = data.get("thread") or {}
+    status = str(thread.get("status") or "").lower()
+    latest_run = str(thread.get("latestRunId") or "")
+    baseline = str(ticket.get("dev_run_id") or "")
+    if status in ("running", "queued", "preparing", "starting") or (baseline and latest_run == baseline):
+        return f"{ticket['id']}: waiting for the dev thread to finish test discovery"
+    reply = verifier_reply(data)
+    command = parse_test_command(reply)
+    if not command:
+        store.move(ticket["id"], "blocked", "test discovery: no TEST COMMAND line in the reply")
+        return f"{ticket['id']}: no TEST COMMAND line → blocked"
+    store.set_test_discovery(ticket["id"], 2, command)
+    return f"{ticket['id']}: test command selected; the host will run it next"
+
 
 def run_test(store: TicketStore, ticket: dict, config: dict | None = None,
              runner=subprocess.run) -> str:
     """Run the ticket's test command and turn the exit code into a status move.
 
     A failing test is not a dead end: the tail goes back into the dev thread and the ticket
-    returns to `in-progress`, bounded by `retry.maxTestAttempts`. An empty test command is a
-    configuration error, not something a retry can fix, so it blocks immediately.
+    returns to `in-progress`, bounded by `retry.maxTestAttempts`. An empty test command starts
+    automatic discovery: the dev thread returns one TEST COMMAND line and the host runs it.
     """
     config = config or {}
     settings = retry_settings(config)
     limit = max(1, int(settings["maxTestAttempts"]))
     command = (ticket.get("test_cmd") or "").strip()
     if not command:
-        store.attach_proof(ticket["id"], False, "ticket has no test_cmd")
-        store.move(ticket["id"], "blocked", "test: test_cmd is empty, a retry cannot fix that")
-        return f"{ticket['id']}: test_cmd is empty → blocked"
+        return discover_test_command(store, ticket, config, runner=runner)
 
     def fail(reason: str, output: str) -> str:
         attempts = int(ticket.get("test_attempts") or 0) + 1
@@ -1030,7 +1106,9 @@ def step(store: TicketStore, config: dict, t3_cli: str, dry_run: bool, worker: s
     testing = next_testing(store)
     if testing is not None:
         if dry_run:
-            return f"[dry-run] {testing['id']} · run test: {testing['test_cmd'] or '(empty)'}"
+            if testing["test_cmd"]:
+                return f"[dry-run] {testing['id']} · run test: {testing['test_cmd']}"
+            return f"[dry-run] {testing['id']} · discover a test command from the dev thread"
         try:
             return run_test(store, testing, config, runner=runner)
         except TicketError as exc:

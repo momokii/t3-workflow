@@ -42,6 +42,7 @@ from store import (  # noqa: E402
     TicketError,
     TicketStore,
     load_config,
+    markdown_to_html,
     project_defaults,
 )
 
@@ -576,6 +577,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.brain_bin, Path(self.brain_vault), ["get", relative],
                 timeout=self.brain_timeout,
             )
+            if status == 200 and isinstance(payload, dict):
+                payload["html"] = markdown_to_html(payload.get("body", ""))
             self._json(status, payload)
             return
         if path == "/api/projects":
@@ -814,28 +817,20 @@ class Handler(BaseHTTPRequestHandler):
                 project = str(payload.get("project", ""))
                 config = load_config(Path(self.config_path))
                 defaults = project_defaults(config, project)
-                detected = ""
-                if not project.startswith("/"):
-                    match = next(
-                        (item for item in t3_projects(Path(self.t3_db_path))
-                         if item["title"].lower() == project.lower()),
-                        None,
-                    )
-                    if match:
-                        info = project_test_command(config, match["title"], match["workspace_root"])
-                        if info["command"] and not info["needs_setup"]:
-                            detected = info["command"]
+                attachments = payload.get("attachments")
+                if not isinstance(attachments, list):
+                    attachments = None
                 ticket = store.add(
                     title=str(payload.get("title", "")),
                     project=project,
                     body=str(payload.get("body", "")),
                     model_profile=str(payload.get("profile", "")) or defaults.get("profile", ""),
-                    test_cmd=(str(payload.get("test_cmd", "")) or defaults.get("test_cmd", "")
-                              or detected),
+                    test_cmd=str(payload.get("test_cmd", "")).strip(),
                     priority=int(payload.get("priority", 3) or 3),
                     status=str(payload.get("status", "backlog")),
                     requires_approval=bool(payload.get("requires_approval", False)),
                     attachment_path=str(payload.get("attachment_path", "")),
+                    attachments=attachments,
                     provider=provider,
                     model=model,
                 )
@@ -860,8 +855,9 @@ class Handler(BaseHTTPRequestHandler):
                     project=str(payload.get("project", "")),
                     body=str(payload.get("body", "")),
                     model_profile=str(payload.get("profile", "")),
-                    test_cmd=str(payload.get("test_cmd", "")),
+                    test_cmd=str(payload.get("test_cmd", "")).strip(),
                     attachment_path=str(payload.get("attachment_path", "")),
+                    attachments=payload.get("attachments") if isinstance(payload.get("attachments"), list) else None,
                     provider=str(payload.get("provider", "")),
                     model=str(payload.get("model", "")),
                     status="ready",

@@ -157,8 +157,8 @@ journalctl --user -u t3-watcher -f
 ### From the board
 
 - **＋ Ticket** — title, project, **harness and model chosen from T3's live catalogue** (or a preset
-  that fills both), context, optional attachment path, test command, priority (1 urgent … 5 later),
-  optional approval gate.
+  that fills both), context, multiple attachments (upload or path), an optional custom test command
+  (automatic test discovery is the default), priority (1 urgent … 5 later), and an optional approval gate.
 - **Register project** — writes through `t3 project add`; the path must be absolute and exist.
 - **Adopt thread** — turns an existing T3 thread into a `ready` ticket that keeps the thread; the
   watcher sends the ticket prompt into that same thread instead of starting a new one.
@@ -167,8 +167,10 @@ journalctl --user -u t3-watcher -f
   History) with the raw markdown one click away; `/#list`, `/#live-T-xxxx` and `/#report-T-xxxx` are deep
   links. Blocked cards offer **retry**, open cards **delete** (the report and a snapshot are kept).
 - **Second Brain** (`/#brain`) is a separate destination: a searchable note list plus an interactive
-  graph of `~/brain`, read-only and token-guarded. Desktop splits list and graph; mobile offers List and
-  Graph tabs. The list is the keyboard-accessible text alternative to the canvas. See
+  graph of `~/brain`, read-only and token-guarded. Hover information, a graph-options help dialog,
+  Preview/Raw Markdown, scrollable backlinks and a light/dark/system theme button are included. Desktop splits
+  list and graph; mobile offers List and Graph tabs. The list is the keyboard-accessible text alternative
+  to the canvas. See
   [docs/second-brain.md](docs/second-brain.md#setup).
 
 ### From the terminal
@@ -223,6 +225,7 @@ installation; the values below are illustrative.
 | `watcher.intervalSeconds` | delay between loop steps |
 | `watcher.maxConcurrent` | how many tickets may be `in-progress` before new work waits |
 | `limits.maxInProgressMinutes` | a ticket older than this moves to `blocked`; `0` disables |
+| `limits.maxTestDiscoveryMinutes` | how long a ticket may wait for the agent's `TEST COMMAND:` line (default 30; `0` disables) |
 | `release.enabled` | enables the push stage |
 | `release.remote` | git remote to push to, default `origin` |
 | `release.mode` | only `branch` is implemented; anything else fails loudly |
@@ -243,7 +246,7 @@ backlog → ready → in-progress → testing → review → done
 |---|---|---|
 | dev | ticket in `ready`, slot free, approval satisfied | claim atomically; if the ticket carries a thread, `t3 thread send` continues **that** thread, otherwise `t3 thread start` creates one; store the thread id |
 | sync | every loop | a ticket in `in-progress` whose thread reports `completed`/`idle` moves to `testing`; `failed`/`cancelled` moves to `blocked` |
-| test | ticket in `testing` | run the ticket's `test_cmd` in the project directory; store exit code and output tail as proof; `review` on 0; on a failure the tail goes **into the dev thread**, the ticket returns to `in-progress`, and testing waits for the thread's next run (`retry.maxTestAttempts`) |
+| test | ticket in `testing` | if `test_cmd` is empty, ask the dev thread for one `TEST COMMAND:` line (adding tests is allowed); then run that command in the project directory and store the exit code/output as proof; `review` on 0; a failure goes **into the dev thread**, the ticket returns to `in-progress`, and testing waits for the next run (`retry.maxTestAttempts`) |
 | review | ticket in `review`, verification enabled | start a second thread in a fresh context with the ticket's harness and model (`verification.profile` overrides); it gets the ticket, the proof, `git status` and `git diff HEAD`, and must end with `VERDICT: ACCEPT` or `VERDICT: REJECT`; a rejection sends the findings into the dev thread and spends one of `verification.maxAttempts`; a missing verdict, a failed reviewer, a timeout or a tree that changed mid-review blocks the ticket |
 | release | ticket in `review` with a passing proof and an accepted review | create `ticket/T-xxxx-<slug>`, commit, push, store branch and compare link, write the PR body, finish the ticket and write the report |
 
@@ -366,7 +369,7 @@ docs/           architecture, API, operations
 3. **No deploy step.** The pipeline ends at a pushed branch; there is no deploy target or rollback path.
 4. **Wall-clock budget only.** No token accounting, no provider quota guard, no cost report. Retries are bounded by counts (`retry.*`), not by spend.
 5. **Editing is bounded.** A `done` ticket is final (its report is the record); a ticket a stage is working on needs `force`. Deleting keeps the report and an audit snapshot — there is no undelete.
-6. **Attachments are paths, not uploads.** `t3 thread send` accepts text only, so an image cannot travel with a ticket; a path to a file on this machine can. The finished report is delivered to Telegram as a markdown document, not a PDF.
+6. **Attachments are copied paths, not binary ticket fields.** The board copies uploads to the state folder and passes their paths to the agent; images are not sent through `t3 thread send` itself. The finished report is delivered to Telegram as a markdown document, not a PDF.
 7. **Telegram-only approvals.** WhatsApp was planned as a fallback and is not implemented.
 8. **No metrics.** There is a `/healthz` endpoint for the container healthcheck, and failures are reported by `OnFailure=` and by the bridge, but nothing exports metrics.
 9. **Model options are not applied per ticket.** The catalogue shows `thinking`/`variant`/`effort`,

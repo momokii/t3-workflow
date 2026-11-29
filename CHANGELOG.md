@@ -6,12 +6,25 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Hover context and graph help.** Graph nodes show an optional information card with type, project,
+  zone, modified date, degree and link counts; a **?** dialog explains labels, arrows, colour, local
+  graph depth and orphan filtering with examples. Layout status now clears when the force layout ends.
+- **Preview and raw Markdown.** Note detail has a safe, rendered **Preview** and a **Raw Markdown** view
+  for copy/paste, with counts and independent scrolling for large outlink/backlink lists. Copy path and
+  an Obsidian fallback hint are included.
+- **Multiple attachments and automatic test discovery.** Tickets store an ordered list of attachments
+  (upload or path), preserve it across edits, and allow per-file removal. New tickets default to no
+  custom test command: the dev thread returns one `TEST COMMAND:` line, which the host runs and judges by
+  exit code. The custom field is opt-in.
+- **Theme control.** The header cycles system, light and dark, persists the choice, and applies it to the
+  graph and Markdown preview.
+
 - **Second Brain destination.** The board gains a `#brain` route with a searchable, sortable list of every
   note in `~/brain` and an interactive Cytoscape.js graph (node size by degree, zone/project colours,
   pan/zoom, hover neighbours, filters, local graph at depth 1–2, fit/reset/re-layout). Desktop splits list
   and graph; mobile has List/Graph tabs. The list is the keyboard-accessible text alternative to the
-  canvas and opens a detail dialog with frontmatter, raw Markdown, outlinks, backlinks, Copy Markdown and
-  an Obsidian deep link.
+  canvas and opens a detail dialog with frontmatter, rendered/raw Markdown, outlinks, backlinks,
+  Copy Markdown and an Obsidian deep link.
 - **Read-only, token-guarded brain API.** `GET /api/brain/notes`, `/api/brain/graph` and
   `/api/brain/note?path=…` proxy the brain CLI with a 10-second cache and a coalesced `?refresh=1`
   escape hatch.

@@ -8,7 +8,8 @@
     "maxConcurrent": 1
   },
   "limits": {
-    "maxInProgressMinutes": 180
+    "maxInProgressMinutes": 180,
+    "maxTestDiscoveryMinutes": 30
   },
   "release": {
     "enabled": false,

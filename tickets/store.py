@@ -89,6 +89,7 @@ MIGRATIONS = [
     ("tickets", "requires_approval", "integer not null default 0"),
     ("tickets", "pr_body_path", "text not null default ''"),
     ("tickets", "attachment_path", "text not null default ''"),
+    ("tickets", "attachments", "text not null default '[]'"),
     ("tickets", "provider", "text not null default ''"),
     ("tickets", "model", "text not null default ''"),
     ("tickets", "verify_thread_id", "text not null default ''"),
@@ -106,6 +107,7 @@ MIGRATIONS = [
     ("tickets", "dev_run_id", "text not null default ''"),
     ("tickets", "retry_after", "text not null default ''"),
     ("tickets", "quota_attempts", "integer not null default 0"),
+    ("tickets", "test_discovery", "integer not null default 0"),
 ]
 
 
@@ -117,11 +119,36 @@ def migrate(con: sqlite3.Connection) -> None:
     con.commit()
 
 
-def markdown_to_html(text: str) -> str:
-    """A small, safe renderer for the prose the app stores (findings, ticket context).
+def normalise_attachments(value) -> list[str]:
+    """Keep one ordered, duplicate-free list while accepting the legacy single path."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return []
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            parsed = [raw]
+    else:
+        parsed = value
+    if not isinstance(parsed, (list, tuple)):
+        parsed = [parsed]
+    result = []
+    for item in parsed:
+        path = str(item).strip()
+        if path and path not in result:
+            result.append(path)
+    return result
 
-    Everything is escaped first; only the shapes this repository writes are recognised: headings,
-    unordered lists, fenced code, bold, inline code and links. Anything else stays as a paragraph.
+
+def markdown_to_html(text: str) -> str:
+    """A small, safe renderer for the prose the app stores and the vault preview.
+
+    Everything is escaped first; only common Markdown shapes are recognised: headings,
+    paragraphs, unordered/ordered lists, fenced code, blockquotes, horizontal rules, tables,
+    bold/italic, inline code and http(s) links. Raw HTML never survives.
     """
     import re as _re
 
@@ -129,6 +156,7 @@ def markdown_to_html(text: str) -> str:
         value = escape(value)
         value = _re.sub(r"`([^`]+)`", r"<code>\1</code>", value)
         value = _re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", value)
+        value = _re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<em>\1</em>", value)
         value = _re.sub(r"\[([^\]]+)\]\((https?[^)\s]+)\)", r'<a href="\2" rel="noopener">\1</a>', value)
         return value
 
@@ -136,13 +164,37 @@ def markdown_to_html(text: str) -> str:
     out: list[str] = []
     in_code = False
     code: list[str] = []
-    list_open = False
+    list_kind = ""
+    in_table = False
+    table_rows: list[list[str]] = []
+
+    def close_list() -> None:
+        nonlocal list_kind
+        if list_kind:
+            out.append(f"</{list_kind}>")
+            list_kind = ""
+
+    def close_table() -> None:
+        nonlocal in_table, table_rows
+        if not in_table:
+            return
+        width = len(table_rows[0]) if table_rows else 0
+        out.append("<table><thead><tr>")
+        out.extend(f"<th>{cell}</th>" for cell in table_rows[0])
+        out.append("</tr></thead><tbody>")
+        for row in table_rows[1:]:
+            out.append("<tr>")
+            out.extend(f"<td>{cell}</td>" for cell in row[:width])
+            out.append("</tr>")
+        out.append("</tbody></table>")
+        in_table = False
+        table_rows = []
+
     for line in lines:
         if line.startswith("```"):
+            close_list()
+            close_table()
             if not in_code:
-                if list_open:
-                    out.append("</ul>")
-                    list_open = False
                 in_code, code = True, []
             else:
                 out.append(f"<pre><code>{escape(chr(10).join(code))}</code></pre>")
@@ -152,33 +204,56 @@ def markdown_to_html(text: str) -> str:
             code.append(line)
             continue
         if not line.strip():
-            if list_open:
-                out.append("</ul>")
-                list_open = False
+            close_list()
+            close_table()
             continue
-        match = _re.match(r"^(#{1,4})\s+(.*)$", line)
+        if line.lstrip().startswith("|") and "|" in line:
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if all(_re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
+                continue
+            if not in_table:
+                close_list()
+                in_table, table_rows = True, [cells]
+            else:
+                table_rows.append(cells)
+            continue
+        close_table()
+        match = _re.match(r"^(#{1,6})\s+(.*)$", line)
         if match:
-            if list_open:
-                out.append("</ul>")
-                list_open = False
+            close_list()
             level = len(match.group(1))
             out.append(f"<h{level}>{inline(match.group(2))}</h{level}>")
             continue
-        match = _re.match(r"^\s*[-*]\s+(.*)$", line)
+        if _re.fullmatch(r"\s*(?:---+|\*\*\*+|___+)\s*", line):
+            close_list()
+            out.append("<hr>")
+            continue
+        match = _re.match(r"^\s*[-*+]\s+(.*)$", line)
         if match:
-            if not list_open:
+            if list_kind != "ul":
+                close_list()
                 out.append("<ul>")
-                list_open = True
+                list_kind = "ul"
             out.append(f"<li>{inline(match.group(1))}</li>")
             continue
-        if list_open:
-            out.append("</ul>")
-            list_open = False
+        match = _re.match(r"^\s*\d+[.)]\s+(.*)$", line)
+        if match:
+            if list_kind != "ol":
+                close_list()
+                out.append("<ol>")
+                list_kind = "ol"
+            out.append(f"<li>{inline(match.group(1))}</li>")
+            continue
+        if line.lstrip().startswith(">"):
+            close_list()
+            out.append(f"<blockquote><p>{inline(line.lstrip()[1:].strip())}</p></blockquote>")
+            continue
+        close_list()
         out.append(f"<p>{inline(line)}</p>")
     if in_code:
         out.append(f"<pre><code>{escape(chr(10).join(code))}</code></pre>")
-    if list_open:
-        out.append("</ul>")
+    close_list()
+    close_table()
     return "\n".join(out)
 
 
@@ -274,6 +349,7 @@ class TicketStore:
         attachment_path: str = "",
         provider: str = "",
         model: str = "",
+        attachments: list[str] | None = None,
     ) -> dict:
         if not title.strip():
             raise TicketError("ticket title is empty")
@@ -286,11 +362,15 @@ class TicketStore:
             resolve_profile(config, model_profile)  # reject an unknown profile at creation
         ticket_id = self._next_id()
         stamp = now()
+        paths = normalise_attachments(attachments)
+        if not paths and attachment_path.strip():
+            paths = [attachment_path.strip()]
+        primary = attachment_path.strip() or (paths[0] if paths else "")
         self.con.execute(
-            "insert into tickets (id,title,body,status,priority,project,model_profile,test_cmd,created_at,updated_at,requires_approval,attachment_path,provider,model)"
-            " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "insert into tickets (id,title,body,status,priority,project,model_profile,test_cmd,created_at,updated_at,requires_approval,attachment_path,attachments,provider,model)"
+            " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (ticket_id, title.strip(), body, status, priority, project, model_profile, test_cmd,
-             stamp, stamp, 1 if requires_approval else 0, attachment_path, provider, model),
+             stamp, stamp, 1 if requires_approval else 0, primary, json.dumps(paths), provider, model),
         )
         self._event(ticket_id, "created", f"status={status} profile={model_profile or '-'}")
         self.con.commit()
@@ -328,7 +408,7 @@ class TicketStore:
 
     EDITABLE_FIELDS = (
         "title", "body", "test_cmd", "priority", "requires_approval", "attachment_path",
-        "model_profile", "provider", "model", "project",
+        "attachments", "model_profile", "provider", "model", "project",
     )
 
     def update(self, ticket_id: str, force: bool = False, **fields) -> dict:
@@ -359,6 +439,13 @@ class TicketStore:
             changes["requires_approval"] = 1 if changes["requires_approval"] else 0
         if changes.get("model_profile"):
             resolve_profile(load_config(self.config_path), changes["model_profile"])
+        if "attachments" in changes:
+            paths = normalise_attachments(changes["attachments"])
+            changes["attachments"] = json.dumps(paths)
+            changes["attachment_path"] = paths[0] if paths else ""
+        elif "attachment_path" in changes:
+            path = str(changes["attachment_path"]).strip()
+            changes["attachments"] = json.dumps([path] if path else [])
         columns = ", ".join(f"{key}=?" for key in changes)
         self.con.execute(
             f"update tickets set {columns}, updated_at=? where id=?",
@@ -519,12 +606,30 @@ class TicketStore:
             " order by retry_after",
             (at,),
         ).fetchall()
-        return [dict(row) for row in rows]
+        tickets = []
+        for row in rows:
+            ticket = dict(row)
+            paths = normalise_attachments(ticket.get("attachments"))
+            if not paths and ticket.get("attachment_path"):
+                paths = [ticket["attachment_path"]]
+            ticket["attachments"] = paths
+            tickets.append(ticket)
+        return tickets
 
     def clear_retry(self, ticket_id: str) -> dict:
         self.con.execute(
             "update tickets set retry_after='', updated_at=? where id=?", (now(), ticket_id)
         )
+        self.con.commit()
+        return self.get(ticket_id)
+
+    def set_test_discovery(self, ticket_id: str, state: int, test_cmd: str = "") -> dict:
+        """Record the automatic test-command negotiation without pretending it is a move."""
+        self.con.execute(
+            "update tickets set test_discovery=?, test_cmd=?, updated_at=? where id=?",
+            (int(state), test_cmd, now(), ticket_id),
+        )
+        self._event(ticket_id, "test-discovery", f"state={int(state)} command={test_cmd or '-'}")
         self.con.commit()
         return self.get(ticket_id)
 
@@ -619,7 +724,15 @@ class TicketStore:
         rows = self.con.execute(
             "select * from approvals where status='pending' order by approval_id"
         ).fetchall()
-        return [dict(row) for row in rows]
+        tickets = []
+        for row in rows:
+            ticket = dict(row)
+            paths = normalise_attachments(ticket.get("attachments"))
+            if not paths and ticket.get("attachment_path"):
+                paths = [ticket["attachment_path"]]
+            ticket["attachments"] = paths
+            tickets.append(ticket)
+        return tickets
 
     def decide_approval(self, approval_id: int, approved: bool, by: str, note: str = "") -> dict:
         approval = self.get_approval(approval_id)
@@ -660,7 +773,12 @@ class TicketStore:
         row = self.con.execute("select * from tickets where id=?", (ticket_id,)).fetchone()
         if row is None:
             raise TicketError(f"ticket {ticket_id} not found")
-        return dict(row)
+        ticket = dict(row)
+        paths = normalise_attachments(ticket.get("attachments"))
+        if not paths and ticket.get("attachment_path"):
+            paths = [ticket["attachment_path"]]
+        ticket["attachments"] = paths
+        return ticket
 
     def list(self, status: str | None = None) -> list[dict]:
         if status:
@@ -673,7 +791,15 @@ class TicketStore:
                 " when 'testing' then 2 when 'review' then 3 when 'backlog' then 4 when 'blocked' then 5 else 6 end,"
                 " priority asc, created_at asc"
             ).fetchall()
-        return [dict(row) for row in rows]
+        tickets = []
+        for row in rows:
+            ticket = dict(row)
+            paths = normalise_attachments(ticket.get("attachments"))
+            if not paths and ticket.get("attachment_path"):
+                paths = [ticket["attachment_path"]]
+            ticket["attachments"] = paths
+            tickets.append(ticket)
+        return tickets
 
     def next_ready(self) -> dict | None:
         row = self.con.execute(
@@ -713,6 +839,8 @@ class TicketStore:
         ]
         if ticket["thread_id"]:
             facts.append(("Thread", ticket["thread_id"], True))
+        if ticket.get("attachments"):
+            facts.append(("Attachments", "\n".join(ticket["attachments"]), True))
         return facts
 
     def review_facts(self, ticket: dict) -> list[tuple[str, str, bool]]:
@@ -910,4 +1038,12 @@ class TicketStore:
         rows = self.con.execute(
             "select * from events where ticket_id=? order by event_id", (ticket_id,)
         ).fetchall()
-        return [dict(row) for row in rows]
+        tickets = []
+        for row in rows:
+            ticket = dict(row)
+            paths = normalise_attachments(ticket.get("attachments"))
+            if not paths and ticket.get("attachment_path"):
+                paths = [ticket["attachment_path"]]
+            ticket["attachments"] = paths
+            tickets.append(ticket)
+        return tickets

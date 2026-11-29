@@ -40,7 +40,7 @@ in its tokenless development mode.
 Start it:
 
 ```bash
-python3 board/server.py --host 100.64.0.1 --port 8787 --token "$(grep -o '[0-9a-f]\{32\}' ~/.config/t3-workflow/board.env)"
+python3 board/server.py --host 100.64.0.1 --port 8787 --token "$(sed -n 's/^T3_BOARD_TOKEN=//p' ~/.config/t3-workflow/board.env)"
 ```
 
 ---
@@ -160,7 +160,8 @@ curl -s -X POST http://127.0.0.1:8787/api/tickets \
 | `profile` | no | `defaults.profile`; a preset name |
 | `provider` | no | harness instance id; must be enabled when sent |
 | `model` | no | model slug from that harness; must exist in the catalogue |
-| `test_cmd` | no | empty (the test stage will refuse to advance) |
+| `test_cmd` | no | empty means **automatic discovery**: the dev thread returns one `TEST COMMAND:` line, which the host runs |
+| `attachments` | no | ordered list of absolute file paths; the legacy `attachment_path` is accepted as one path |
 | `priority` | no | `3` |
 | `status` | no | `backlog` |
 | `requires_approval` | no | `false` |
@@ -173,9 +174,11 @@ Returns `{"ticket": {…}}`. Rejections with `409`:
 - a provider without a model — `provider and model must be set together`.
 
 An explicit `provider`/`model` pair takes precedence over `profile`; a ticket with neither falls back
-to `defaults.profile`. A project may carry defaults (`projects.<title>` in config); `test_cmd`, `profile`,
-`provider` and `model` left out of the request are filled from them, and `GET /api/tickets` returns the
-map as `projectDefaults` so the board can prefill its dialog.
+to `defaults.profile`. A project may carry defaults (`projects.<title>` in config); `profile` and an
+explicit provider/model left out of the request are filled from them. **`test_cmd` is not auto-filled
+from project defaults**: the board starts in automatic discovery, and the detected/project command is
+only a suggestion when the custom field is enabled. `GET /api/tickets` returns the map as
+`projectDefaults` so the dialog can show that suggestion.
 
 ## GET /api/catalog
 
@@ -218,7 +221,7 @@ curl -s -X POST http://127.0.0.1:8787/api/tickets/T-0001/edit \
   -d '{"title":"Better title","test_cmd":"make check","priority":2,"force":true}'
 ```
 
-Editable fields: `title`, `body`, `test_cmd`, `priority`, `requires_approval`, `attachment_path`,
+Editable fields: `title`, `body`, `test_cmd`, `priority`, `requires_approval`, `attachment_path`, `attachments`,
 `model_profile`, `provider`, `model`, `project`. A `done` ticket is refused (`409`); a ticket a stage is
 working on (`in-progress`, `testing`, `review`) needs `"force": true`, which is the human override and is
 recorded as an `edited` event. An explicit provider/model pair is validated against the catalogue like
@@ -453,7 +456,8 @@ One note, read-only, from `brain get <path> --json`:
 ```json
 { "path": "00 Inbox/Inbox Guide.md", "basename": "Inbox Guide",
   "frontmatter": { "type": "note", "title": "Inbox Guide" },
-  "body": "# Inbox Guide\n" }
+  "body": "# Inbox Guide\n",
+  "html": "<h1>Inbox Guide</h1>" }
 ```
 
 `path` is not trusted. Before the CLI runs, the board rejects empty paths, absolute paths, `..` or `.`

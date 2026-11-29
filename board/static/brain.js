@@ -28,6 +28,7 @@
     cy: null,
     lastTrigger: null,
     noteSeq: 0,
+    hoverTimer: null,
   };
 
   const search = $('brain-search');
@@ -40,6 +41,8 @@
   const labelsToggle = $('brain-labels');
   const arrowsToggle = $('brain-arrows');
   const colorSel = $('brain-color');
+  const hoverToggle = $('brain-hover-toggle');
+  const hoverCard = $('brain-hover');
   const statusEl = $('brain-status');
   const table = document.querySelector('.brain-table');
   const tableWrap = document.querySelector('.brain-table-wrap');
@@ -287,7 +290,9 @@
   // ---------------------------------------------------------------- graph
 
   function graphStyle() {
-    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const manual = document.documentElement.dataset.theme;
+    const dark = manual === 'dark' ||
+      (manual !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     const labelColor = dark ? '#d7deea' : '#394352';
     const edgeColor = dark ? '#3b4657' : '#c7d0dc';
     return [
@@ -361,6 +366,64 @@
     return elements;
   }
 
+  function hideHover() {
+    window.clearTimeout(state.hoverTimer);
+    state.hoverTimer = null;
+    hoverCard.hidden = true;
+  }
+
+  function scheduleHover(node) {
+    hideHover();
+    if (!hoverToggle.checked) return;
+    state.hoverTimer = window.setTimeout(() => showHover(node), 180);
+  }
+
+  function showHover(node) {
+    if (!hoverToggle.checked) return;
+    const data = node.data();
+    const path = node.id();
+    const inCount = state.graph.edges.filter((edge) => edge.target === path).length;
+    const outCount = state.graph.edges.filter((edge) => edge.source === path).length;
+    const note = state.notes.find((item) => item.path === path);
+    hoverCard.replaceChildren();
+    const title = document.createElement('h4');
+    title.textContent = data.label || noteLabel(path);
+    hoverCard.appendChild(title);
+    const meta = document.createElement('div');
+    meta.textContent = [data.type || 'note', data.zone || 'root'].filter(Boolean).join(' · ');
+    hoverCard.appendChild(meta);
+    const dl = document.createElement('dl');
+    const add = (label, value) => {
+      const dt = document.createElement('dt');
+      dt.textContent = label;
+      const dd = document.createElement('dd');
+      dd.textContent = value;
+      dl.append(dt, dd);
+    };
+    if (data.project) add('Project', data.project);
+    add('Modified', note ? formatDateFull(note.modified) : '—');
+    add('Degree', String(data.degree || 0));
+    add('Links', `${outCount} out · ${inCount} in`);
+    hoverCard.appendChild(dl);
+    const hint = document.createElement('p');
+    hint.className = 'hint';
+    hint.textContent = 'Click to open the note';
+    hoverCard.appendChild(hint);
+
+    const graph = $('brain-graph');
+    const graphRect = graph.getBoundingClientRect();
+    const paneRect = $('brain-graph-pane').getBoundingClientRect();
+    const position = node.renderedPosition();
+    const left = Math.min(
+      Math.max(8, graphRect.left - paneRect.left + position.x + 14),
+      Math.max(8, graphRect.width - Math.min(320, graphRect.width) - 8),
+    );
+    const top = Math.max(8, graphRect.top - paneRect.top + position.y + 14);
+    hoverCard.style.left = `${left}px`;
+    hoverCard.style.top = `${top}px`;
+    hoverCard.hidden = false;
+  }
+
   function ensureGraph() {
     if (state.cy) return state.cy;
     if (!window.cytoscape) {
@@ -387,10 +450,15 @@
       const node = event.target;
       cy.elements().addClass('brain-dim');
       node.closedNeighborhood().removeClass('brain-dim').addClass('brain-near');
+      scheduleHover(node);
     });
-    cy.on('mouseout', 'node', () => cy.elements().removeClass('brain-dim brain-near'));
+    cy.on('mouseout', 'node', () => {
+      cy.elements().removeClass('brain-dim brain-near');
+      hideHover();
+    });
     cy.on('tap', 'node', (event) => {
       const path = event.target.id();
+      hideHover();
       openNote(path, graphEl);
     });
     cy.on('tap', (event) => {
@@ -412,6 +480,7 @@
   function graphLayout(fit) {
     const cy = state.cy;
     if (!cy) return;
+    setStatus('Laying out the graph…');
     const layout = cy.layout({
       name: 'cose',
       animate: !reducedMotion,
@@ -429,11 +498,13 @@
     layout.one('layoutstop', () => {
       applyGraphFilter();
       if (fit) fitGraph();
+      if (state.loaded) setStatus(`Loaded ${state.notes.length} notes.`);
     });
     layout.run();
   }
 
   function renderGraph(refit = true) {
+    hideHover();
     const cy = ensureGraph();
     if (!cy) return;
     hideGraphMessage();
@@ -544,6 +615,7 @@
   function applyGraphFilter() {
     const cy = state.cy;
     if (!cy) return;
+    hideHover();
     const { visible, localMissing } = graphFilterSet();
     cy.batch(() => {
       cy.nodes().forEach((node) => node.style('display', visible.has(node.id()) ? 'element' : 'none'));
@@ -636,6 +708,31 @@
     });
   }
 
+  let noteFormat = 'preview';
+  let noteHtml = '';
+
+  function setNoteFormat(format) {
+    noteFormat = format === 'raw' ? 'raw' : 'preview';
+    const preview = $('note-preview');
+    const raw = $('note-body');
+    preview.hidden = noteFormat !== 'preview';
+    raw.hidden = noteFormat === 'preview';
+    $('note-preview-tab').setAttribute('aria-pressed', String(noteFormat === 'preview'));
+    $('note-raw-tab').setAttribute('aria-pressed', String(noteFormat === 'raw'));
+  }
+
+  function renderNotePreview(html, fallbackText = '') {
+    const preview = $('note-preview');
+    preview.replaceChildren();
+    if (html) {
+      const range = document.createRange();
+      range.selectNodeContents(preview);
+      preview.appendChild(range.createContextualFragment(html));
+    } else {
+      preview.textContent = fallbackText;
+    }
+  }
+
   async function openNote(path, trigger) {
     if (!path) return;
     state.selected = path;
@@ -656,10 +753,19 @@
     $('note-title').textContent = noteLabel(path);
     $('note-meta').textContent = path;
     $('note-body').textContent = 'Loading note…';
+    noteHtml = '';
+    renderNotePreview('', 'Loading note…');
+    setNoteFormat('preview');
     $('note-frontmatter').replaceChildren();
     renderLinkList($('note-outlinks'), [], 'None');
     renderLinkList($('note-backlinks'), [], 'None');
+    $('note-outlinks-count').textContent = '';
+    $('note-backlinks-count').textContent = '';
     $('note-obsidian').href = `obsidian://open?vault=${encodeURIComponent(VAULT_NAME)}&file=${encodeURIComponent(path.replace(/\.md$/i, ''))}`;
+    $('note-copy-path').onclick = async () => {
+      try { await copyText(path); toast('Note path copied'); }
+      catch (err) { toast(`Copy failed: ${err.message}`, true); }
+    };
     $('note-copy').disabled = true;
     if (!noteDialog.open) noteDialog.showModal();
     $('note-close').focus();
@@ -674,11 +780,15 @@
         .filter(Boolean).join(' · ');
       $('note-meta').textContent = meta ? `${meta} · ${note.path || path}` : (note.path || path);
       $('note-body').textContent = note.body || '';
+      noteHtml = note.html || '';
+      renderNotePreview(noteHtml, note.body || '');
       renderFrontmatter(note.frontmatter);
       const outlinks = state.graph.edges.filter((edge) => edge.source === path).map((edge) => edge.target);
       const backlinks = state.graph.edges.filter((edge) => edge.target === path).map((edge) => edge.source);
       renderLinkList($('note-outlinks'), outlinks, 'No outlinks');
       renderLinkList($('note-backlinks'), backlinks, 'No backlinks');
+      $('note-outlinks-count').textContent = `(${new Set(outlinks).size})`;
+      $('note-backlinks-count').textContent = `(${new Set(backlinks).size})`;
       $('note-copy').disabled = false;
       $('note-copy').onclick = async () => {
         try {
@@ -691,6 +801,7 @@
     } catch (err) {
       if (sequence !== state.noteSeq) return;
       $('note-body').textContent = `Could not load this note: ${err.message}`;
+      renderNotePreview('', `Could not load this note: ${err.message}`);
       $('note-copy').disabled = true;
     }
   }
@@ -920,6 +1031,7 @@
   $('brain-list-graph').addEventListener('click', () => setMobilePane('graph'));
   $('brain-graph-list').addEventListener('click', () => setMobilePane('list'));
   labelsToggle.addEventListener('change', applyGraphToggles);
+  hoverToggle.addEventListener('change', () => { if (!hoverToggle.checked) hideHover(); });
   arrowsToggle.addEventListener('change', applyGraphToggles);
   colorSel.addEventListener('change', () => {
     if (state.cy) {
@@ -941,6 +1053,7 @@
     applyGraphFilter();
   });
   depthSel.addEventListener('change', applyGraphFilter);
+  $('brain-help').addEventListener('click', () => $('dlg-brain-help').showModal());
   $('brain-fit').addEventListener('click', fitGraph);
   const zoomBy = (factor) => {
     const cy = state.cy;
@@ -963,6 +1076,8 @@
     graphLayout(true);
     setStatus('Laying out the graph…');
   });
+  $('note-preview-tab').addEventListener('click', () => setNoteFormat('preview'));
+  $('note-raw-tab').addEventListener('click', () => setNoteFormat('raw'));
   $('note-close').addEventListener('click', () => noteDialog.close());
   noteDialog.addEventListener('close', () => {
     if (state.lastTrigger && document.contains(state.lastTrigger)) {
@@ -972,6 +1087,11 @@
     const row = state.selected ? document.querySelector(`tr[data-path="${CSS.escape(state.selected)}"] .brain-note-title`) : null;
     (row || $('brain-refresh')).focus();
   });
+  if (window.MutationObserver) {
+    new MutationObserver(() => {
+      if (state.cy) state.cy.style(graphStyle());
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
   window.addEventListener('hashchange', applyRoute);
   window.addEventListener('resize', () => {
     if (state.cy) state.cy.resize();

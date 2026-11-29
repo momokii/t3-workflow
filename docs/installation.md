@@ -172,7 +172,8 @@ least one model. If it does not, fix T3 and its provider login first; the workfl
 thread without that model.
 
 Open `http://127.0.0.1:8787/` in a browser, choose **＋ Ticket**, fill the project from T3, choose the
-harness/model, set a test command (for example `make check`) and move the ticket to `ready`. Then run
+harness/model, leave the test command on automatic discovery (or enable a custom command such as
+`make check`) and move the ticket to `ready`. Then run
 one dry-run step before enabling the watcher service:
 
 ```bash

@@ -143,12 +143,50 @@ class TestStageTests(Base):
         self.assertEqual(stored["status"], "blocked")
         self.assertIn("1/1", stored["note"])
 
-    def test_missing_test_cmd_blocks_instead_of_looping(self) -> None:
+    def test_missing_test_cmd_asks_the_agent_for_a_command(self) -> None:
         ticket = self.store.add("x", "/tmp/p", model_profile="fast", status="testing")
-        watcher.run_test(self.store, ticket, CONFIG, runner=ok_runner)
+        self.store.attach_thread(ticket["id"], "dev-1")
+        ticket = self.store.get(ticket["id"])
+        sent: list[str] = []
+
+        class Runner:
+            def __call__(self, command, input=None, **kwargs):
+                if command[1:3] == ["thread", "show"]:
+                    return subprocess.CompletedProcess(
+                        command, 0, json.dumps({"thread": {"status": "completed"}, "messages": []}), "")
+                if command[1:3] == ["thread", "send"]:
+                    sent.append(input or "")
+                    return subprocess.CompletedProcess(command, 0, "{}", "")
+                raise AssertionError(command)
+
+        message = watcher.run_test(self.store, ticket, CONFIG, runner=Runner())
         stored = self.store.get(ticket["id"])
-        self.assertEqual(stored["status"], "blocked")
-        self.assertIn("retry cannot fix", stored["note"])
+        self.assertIn("asked", message)
+        self.assertEqual(stored["status"], "testing")
+        self.assertEqual(stored["test_discovery"], 1)
+        self.assertIn("TEST COMMAND:", sent[0])
+
+    def test_test_discovery_accepts_only_an_explicit_command(self) -> None:
+        self.assertEqual(watcher.parse_test_command("done\nTEST COMMAND: `pytest -q`"), "pytest -q")
+        self.assertEqual(watcher.parse_test_command("I ran the tests and they pass"), "")
+        ticket = self.store.add("x", "/tmp/p", model_profile="fast", status="testing")
+        self.store.attach_thread(ticket["id"], "dev-1")
+        self.store.set_test_discovery(ticket["id"], 1)
+        ticket = self.store.get(ticket["id"])
+
+        class Runner:
+            def __call__(self, command, **kwargs):
+                body = {
+                    "thread": {"status": "completed"},
+                    "messages": [{"role": "assistant", "text": "done\nTEST COMMAND: pytest -q"}],
+                }
+                return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
+
+        watcher.run_test(self.store, ticket, CONFIG, runner=Runner())
+        stored = self.store.get(ticket["id"])
+        self.assertEqual(stored["test_cmd"], "pytest -q")
+        self.assertEqual(stored["test_discovery"], 2)
+        self.assertEqual(stored["status"], "testing")
 
     def test_step_prefers_testing_over_ready(self) -> None:
         testing = self.store.add("uji", "/tmp/p", model_profile="fast", status="testing", test_cmd="true")
@@ -191,11 +229,11 @@ class ContinuationTests(Base):
             "title", "/tmp/p", model_profile="fast", status="ready",
             body="important context", test_cmd="make check",
         )
-        self.store.con.execute("update tickets set attachment_path=? where id=?", ("/tmp/spec.pdf", ticket["id"]))
-        self.store.con.commit()
+        self.store.update(ticket["id"], attachments=["/tmp/spec.pdf", "/tmp/prd.pdf"])
         prompt = watcher.build_prompt(self.store.get(ticket["id"]))
         self.assertIn("important context", prompt)
         self.assertIn("/tmp/spec.pdf", prompt)
+        self.assertIn("/tmp/prd.pdf", prompt)
         self.assertIn("make check", prompt)
 
 
