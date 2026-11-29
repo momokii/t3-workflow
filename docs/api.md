@@ -37,7 +37,8 @@ and uploaded files are private. The token comes from `--token`, or
 `T3_BOARD_TOKEN` in the environment (the systemd unit reads it from
 `~/.config/t3-workflow/board.env`). A missing or wrong token returns `401 {"error": "invalid token"}`.
 The brain routes refuse every request when no token is configured, even if the rest of the board runs
-in its tokenless development mode.
+in its tokenless development mode. Attachment routes follow the normal board rule: the token is required
+when one is configured; a deliberately tokenless development board is open like its other routes.
 
 Start it:
 
@@ -105,6 +106,8 @@ Each ticket also carries `thread_state` and `review_state` (from T3's latest run
 `status`, `last_type`, `last_state`, `last_at`) so a card can say "thread running · command execution ·
 3s ago" without another request. `null` means the thread has no run yet or T3's database could not be
 read; the card then says the thread is starting rather than guessing a failure.
+
+Each ticket also carries `attachments_openable`, a path→boolean map used by the board's Open control.
 
 `proof` is deliberately absent from this response — it can contain build logs or environment detail. The
 review is trimmed the same way: a ticket exposes `verify_verdict`, `verify_attempt`, `verify_provider`,
@@ -368,7 +371,8 @@ required (`401`).
 
 Opens a file that was uploaded through `POST /api/attachments`. Token required. The path must be an
 absolute file inside `T3_ATTACHMENTS_DIR` (default `~/.local/state/t3-workflow/attachments`); traversal,
-files outside that folder and missing files are rejected (`400`/`404`). Images, PDF and plain text are
+files outside that folder and missing files are rejected (`400`/`404`), and files over 50 MB return
+`413`. Images, PDF and plain text are
 served `inline`; other types are served as an attachment. Responses set
 `X-Content-Type-Options: nosniff` and a filename. The board fetches this endpoint with the token and
 opens a blob URL, so the token is never placed in the URL.

@@ -92,5 +92,8 @@ control is labelled, not icon-only (1.1.1); counts are real text.
 - W3C WAI-ARIA 1.2, *aria-setsize*: https://www.w3.org/TR/wai-aria-1.2/#aria-setsize
 - W3C APG, *Listbox Pattern*: https://www.w3.org/WAI/ARIA/apg/patterns/listbox/
 - WCAG 2.2 Understanding: 1.1.1 https://www.w3.org/WAI/WCAG22/Understanding/non-text-content.html ·
-  1.3.1 …/info-and-relationships.html · 2.4.3 …/focus-order.html · 2.5.8 …/target-size-minimum.html ·
-  3.3.2 …/labels-or-instructions.html · 4.1.3 …/status-messages.html
+  1.3.1 https://www.w3.org/WAI/WCAG22/Understanding/info-and-relationships.html ·
+  2.4.3 https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html ·
+  2.5.8 https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html ·
+  3.3.2 https://www.w3.org/WAI/WCAG22/Understanding/labels-or-instructions.html ·
+  4.1.3 https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html

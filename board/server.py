@@ -446,13 +446,15 @@ class Handler(BaseHTTPRequestHandler):
         resolved = attachment_target(raw)
         if resolved is None:
             base = Path(os.environ.get("T3_ATTACHMENTS_DIR", self.attachment_dir)).expanduser().resolve()
-            try:
-                outside = not Path(raw).expanduser().is_absolute() or base not in Path(raw).expanduser().resolve().parents
-            except (OSError, ValueError):
-                outside = True
-            if not raw or not Path(raw).expanduser().is_absolute():
+            candidate = Path(raw).expanduser()
+            if not raw or not candidate.is_absolute():
                 self._json(400, {"error": "attachment path must be absolute"})
-            elif outside:
+                return
+            try:
+                candidate = candidate.resolve()
+            except (OSError, ValueError):
+                candidate = None
+            if candidate is None or (candidate != base and base not in candidate.parents):
                 self._json(400, {"error": "attachment is outside the state folder"})
             else:
                 self._json(404, {"error": "attachment not found"})
@@ -466,10 +468,16 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "attachment not found"})
             return
         kind, _ = mimetypes.guess_type(resolved.name)
-        if kind == "text/plain":
-            kind = "text/plain; charset=utf-8"
-        inline = kind in ("application/pdf", "text/plain; charset=utf-8",
-                          "image/png", "image/jpeg", "image/gif", "image/webp")
+        suffix = resolved.suffix.lower()
+        if suffix in (".md", ".markdown"):
+            kind = "text/markdown; charset=utf-8"
+        elif kind and (kind.startswith("text/") or kind in ("application/json", "application/xml")):
+            kind = f"{kind}; charset=utf-8"
+        inline = bool(kind) and (
+            (kind.startswith("text/") and not kind.startswith(("text/html", "text/xml")))
+            or kind in ("application/pdf", "application/json; charset=utf-8",
+                        "image/png", "image/jpeg", "image/gif", "image/webp")
+        )
         disposition = "inline" if inline else "attachment"
         filename = "".join(
             char for char in resolved.name if char.isprintable() and char not in '"\r\n'
@@ -600,7 +608,7 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         if path == "/api/attachments":
-            if not self._brain_authorised():
+            if not self._authorised():
                 self._json(401, {"error": "invalid token"})
                 return
             query = parse_qs(urlparse(self.path).query)
@@ -691,9 +699,10 @@ class Handler(BaseHTTPRequestHandler):
                         # An empty title set means T3 could not be read; say nothing.
                         ticket["project_missing"] = bool(titles) and project not in titles
                 for ticket in tickets:
-                    ticket["attachments_openable"] = [
-                        attachment_target(path) is not None for path in ticket.get("attachments", [])
-                    ]
+                    ticket["attachments_openable"] = {
+                        path: attachment_target(path) is not None
+                        for path in ticket.get("attachments", [])
+                    }
                 self._json(200, {
                     "tickets": tickets,
                     "approvals": pending,
@@ -840,7 +849,7 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         if path == "/api/attachments":
-            if not self._brain_authorised():
+            if not self._authorised():
                 self._json(401, {"error": "invalid token"})
                 return
             length = int(self.headers.get("Content-Length", 0) or 0)

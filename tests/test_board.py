@@ -595,8 +595,10 @@ class BoardApiTests(unittest.TestCase):
     def test_the_layout_contract_that_keeps_the_actions_reachable(self) -> None:
         _, raw = self.request("GET", "/")
         style = raw.split("</style>")[0]
-        for rule in ("position: sticky", "max-height: 88dvh", "max-height: 26dvh"):
+        for rule in ("position: sticky", "max-height: 88dvh", "max-height: 26dvh",
+                     "dialog label { display: block; font-size", "dialog label > input, dialog label > select"):
             self.assertIn(rule, style)
+        self.assertIn('name="priority" required', raw)
         # inside the project dialog, the scrollable list comes before the sticky action row
         dialog = raw[raw.index('id="dlg-project"'):]
         dialog = dialog[:dialog.index("</dialog>")]
@@ -793,7 +795,7 @@ class BoardApiTests(unittest.TestCase):
         conn.close()
         response, _ = self.request("GET", "/api/attachments?path=" + quote(payload["path"]), token="secret")
         self.assertEqual(response.status, 200)
-        self.assertEqual(response.headers.get("Content-Type"), "text/html")
+        self.assertIn("text/html", response.headers.get("Content-Type"))
         self.assertIn("attachment", response.headers.get("Content-Disposition", ""))
         self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
 
@@ -1001,7 +1003,7 @@ class BoardApiTests(unittest.TestCase):
         ticket = json.loads(raw)["ticket"]
         _, raw = self.request("GET", "/api/tickets")
         row = next(item for item in json.loads(raw)["tickets"] if item["id"] == ticket["id"])
-        self.assertEqual(row["attachments_openable"], [True, False])
+        self.assertEqual(row["attachments_openable"], {uploaded["path"]: True, "/tmp/manual.pdf": False})
 
     def test_multiple_attachments_persist_and_can_be_removed(self) -> None:
         body = {

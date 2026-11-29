@@ -694,7 +694,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       <option value="go test ./..."></option>
       <option value="npm test -- --run"></option>
     </datalist>
-    <label>Priority <span class="req" aria-hidden="true">*</span> <select name="priority">
+    <label>Priority <span class="req" aria-hidden="true">*</span> <select name="priority" required>
       <option value="1">1 — Urgent (do first)</option>
       <option value="2">2 — High</option>
       <option value="3" selected>3 — Normal</option>
@@ -2035,7 +2035,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       }
       const contentType = response.headers.get('Content-Type') || 'application/octet-stream';
       const type = contentType.split(';')[0].trim();
-      const viewable = /^(image\/(png|jpeg|gif|webp)|application\/pdf|text\/plain)$/.test(type);
+      const viewable = /^(image\/(png|jpeg|gif|webp)|application\/pdf|application\/json|text\/(?!html|xml).+)$/.test(type);
       const blob = await response.blob();
       if (!viewable) {
         if (popup) popup.close();
@@ -2146,8 +2146,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     form.attachment_path.value = '';
     attachmentPaths = Array.isArray(ticket.attachments) ? [...ticket.attachments] :
       (ticket.attachment_path ? [ticket.attachment_path] : []);
-    attachmentOpenable = new Set(attachmentPaths.filter((path, index) =>
-      (ticket.attachments_openable || [])[index]));
+    const openable = ticket.attachments_openable || {};
+    attachmentOpenable = new Set(attachmentPaths.filter((path) => openable[path]));
     attachmentFiles.clear();
     renderAttachments();
     updateTestWarning();
