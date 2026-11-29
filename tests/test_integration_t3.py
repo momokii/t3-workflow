@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 
 CLI = Path.home() / ".local/bin/t3"
-PROJECT = Path.home() / "Public/main-linux-kelanach/code-berkah-titipan-tuhan/code/personal_prjct/t3-workflow"
+PROJECT = Path(os.environ.get("T3_INTEGRATION_PROJECT", Path(__file__).resolve().parents[1]))
 
 
 @unittest.skipUnless(os.environ.get("T3_INTEGRATION") == "1", "set T3_INTEGRATION=1 to run")

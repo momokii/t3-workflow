@@ -55,7 +55,7 @@ markers when reading an existing ticket's proof.
 $ t3 --version
 t3 v0.1.9
 $ ls -la ~/.local/bin/t3
-lrwxrwxrwx ... /home/kelanach/.local/bin/t3 -> /home/kelanach/.t3/runtime/versions/0.1.9/t3
+lrwxrwxrwx ... /home/example/.local/bin/t3 -> /home/example/.t3/runtime/versions/0.1.9/t3
 ```
 
 `t3 thread --help` lists exactly four subcommands: `list`, `start`, `send`, `show`. There is no
@@ -332,13 +332,13 @@ A worktree thread recorded in the database `[schema]`:
 
 ```
 branch        = t3/audit-pilar-kit-correctness
-worktreePath  = /home/kelanach/.t3/worktrees/video-maker/t3-d27395cc-67891254c3817c95
+worktreePath  = /home/example/.t3/worktrees/video-maker/t3-d27395cc-67891254c3817c95
 ```
 and on disk it really is a git worktree, not a copy `[measured]`:
 
 ```
 $ cat ~/.t3/worktrees/video-maker/t3-d27395cc-67891254c3817c95/.git
-gitdir: /home/kelanach/Public/…/video-maker/.git/worktrees/t3-d27395cc-67891254c3817c95
+gitdir: /home/example/Public/…/video-maker/.git/worktrees/t3-d27395cc-67891254c3817c95
 ```
 
 Scratch measurement of what a worktree contains (throwaway repo in `/tmp`, no repository touched):

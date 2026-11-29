@@ -85,15 +85,15 @@ class ApprovalTests(Base):
     def test_decision_is_one_shot(self) -> None:
         ticket = self.store.add("x", "/tmp/p", model_profile="fast", status="ready", requires_approval=True)
         approval = self.store.request_approval(ticket["id"], "mulai?")
-        self.store.decide_approval(approval["approval_id"], True, "kelanach")
+        self.store.decide_approval(approval["approval_id"], True, "demo")
         self.assertEqual(self.store.approval_state(ticket["id"]), "approved")
         with self.assertRaises(TicketError):
-            self.store.decide_approval(approval["approval_id"], False, "kelanach")
+            self.store.decide_approval(approval["approval_id"], False, "demo")
 
     def test_reject_then_gate_blocks(self) -> None:
         ticket = self.store.add("x", "/tmp/p", model_profile="fast", status="ready", requires_approval=True)
         approval = self.store.request_approval(ticket["id"], "mulai?")
-        self.store.decide_approval(approval["approval_id"], False, "kelanach")
+        self.store.decide_approval(approval["approval_id"], False, "demo")
         message = watcher.run_once(self.store, CONFIG, "/bin/true", dry_run=False)
         self.assertIn("rejected", message)
         self.assertEqual(self.store.get(ticket["id"])["status"], "blocked")
@@ -313,7 +313,7 @@ class ApprovalGateTests(Base):
     def test_gate_opens_after_approval(self) -> None:
         ticket = self.store.add("x", "/tmp/p", model_profile="fast", status="ready", requires_approval=True)
         approval = self.store.request_approval(ticket["id"], "mulai?")
-        self.store.decide_approval(approval["approval_id"], True, "kelanach")
+        self.store.decide_approval(approval["approval_id"], True, "demo")
 
         def fake(command, **kwargs):  # noqa: ARG001
             return subprocess.CompletedProcess(command, 0, '{"threadId":"t-1"}', "")

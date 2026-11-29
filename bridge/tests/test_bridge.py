@@ -32,7 +32,7 @@ def make_config(tmp: Path, **overrides) -> dict:
     con.executemany(
         "insert into projection_projects values (?,?,?,?)",
         [
-            ("cf3876ca-9b3a-46ee-bd3d-87b5f7e80926", "kelanach", "/home/kelanach", None),
+            ("cf3876ca-9b3a-46ee-bd3d-87b5f7e80926", "workspace", "/home/example", None),
             ("mcp:570b24ed", "petarasa", "/work/petarasa", None),
             ("dup-1", "demo", "/work/demo-a", None),
             ("dup-2", "demo-two", "/work/demo-b", None),
@@ -252,17 +252,17 @@ class BridgeTests(unittest.TestCase):
 
     def test_projects_skips_deleted(self) -> None:
         answer = bridge.handle(self.config, CHAT, "/projects")
-        self.assertIn("kelanach", answer)
+        self.assertIn("workspace", answer)
         self.assertIn("petarasa", answer)
         self.assertNotIn("lama", answer)
 
     def test_resolve_project_exact_partial_and_id(self) -> None:
         project, _ = bridge.resolve_project(self.config, "petarasa")
         self.assertEqual(project["workspace_root"], "/work/petarasa")
-        project, _ = bridge.resolve_project(self.config, "KELANACH")
-        self.assertEqual(project["title"], "kelanach")
+        project, _ = bridge.resolve_project(self.config, "WORKSPACE")
+        self.assertEqual(project["title"], "workspace")
         project, _ = bridge.resolve_project(self.config, "cf3876")
-        self.assertEqual(project["title"], "kelanach")
+        self.assertEqual(project["title"], "workspace")
 
     def test_resolve_project_reports_ambiguity(self) -> None:
         # "dem" partially matches "demo" and "demo-two" -> ambiguous.

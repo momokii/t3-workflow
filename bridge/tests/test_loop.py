@@ -86,7 +86,7 @@ class LoopTests(unittest.TestCase):
         db = self.tmp / "state.sqlite"
         con = sqlite3.connect(db)
         con.execute("create table projection_projects (project_id text, title text, workspace_root text, deleted_at text)")
-        con.execute("insert into projection_projects values ('p1','kelanach','/home/kelanach',null)")
+        con.execute("insert into projection_projects values ('p1','workspace','/home/example',null)")
         con.commit()
         con.close()
 
@@ -113,7 +113,7 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(answered, 1)
         self.assertEqual(state["offset"], 101)
         self.assertEqual(len(FakeTelegram.sent), 1)
-        self.assertIn("kelanach", FakeTelegram.sent[0]["text"])
+        self.assertIn("workspace", FakeTelegram.sent[0]["text"])
         self.assertEqual(FakeTelegram.sent[0]["chat_id"], CHAT)
 
         # the next round sends the already advanced offset

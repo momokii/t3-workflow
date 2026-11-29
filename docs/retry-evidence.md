@@ -533,7 +533,7 @@ the failure class instead.
 query went through `python3 -c`):
 
 ```
-python3 -c 'sqlite3.connect("file:/home/kelanach/.t3/userdata/statev2.sqlite?mode=ro", uri=True)'  # §1.1–1.5, 1.7
+python3 -c 'sqlite3.connect("file:/home/example/.t3/userdata/statev2.sqlite?mode=ro", uri=True)'  # §1.1–1.5, 1.7
 t3 thread show --help          # §1.6  (t3 v0.1.9, ~/.local/bin/t3 -> ~/.t3/runtime/versions/0.1.9/t3)
 t3 thread --help               # §1.6  no attempts/retry surface
 t3 --help                      # §1.6  subcommand list

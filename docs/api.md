@@ -40,7 +40,7 @@ in its tokenless development mode.
 Start it:
 
 ```bash
-python3 board/server.py --host 100.124.184.116 --port 8787 --token "$(grep -o '[0-9a-f]\{32\}' ~/.config/t3-workflow/board.env)"
+python3 board/server.py --host 100.64.0.1 --port 8787 --token "$(grep -o '[0-9a-f]\{32\}' ~/.config/t3-workflow/board.env)"
 ```
 
 ---

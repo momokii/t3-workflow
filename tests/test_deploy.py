@@ -20,7 +20,7 @@ class DeployTests(unittest.TestCase):
         return proc.stdout
 
     def test_no_placeholder_survives(self) -> None:
-        output = self.render("--host", "100.124.184.116")
+        output = self.render("--host", "100.64.0.1")
         for token in PLACEHOLDERS:
             self.assertNotIn(token, output)
 

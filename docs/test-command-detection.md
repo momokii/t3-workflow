@@ -53,8 +53,8 @@ against `~/.t3/userdata/statev2.sqlite` read-only — 12 rows. `[schema]` `[meas
 | `buktirilis` | `Makefile:88-89` (`test`), `Makefile:100-101` (`check: lint typecheck test` + web build); CI `ci.yml:50-52` | `make check` | `make lint typecheck` as the safe gate; the full suite needs its PostgreSQL | **No** for the full suite: `backend/tests/conftest.py:29-31` requires `127.0.0.1:55432` and nothing listens there `[measured]` |
 | `cve-injector` | `package.json:14` `"test": "vitest run"`, `:13` typecheck, `:12` lint; `vitest.config.ts:8`; CI `ci.yml:25-26` | `npm test -- --run` | `npm test` | Yes: hermetic seed in `tests/setup.ts:14-18`; writes only `./data` (gitignored, `.gitignore:27`) and temp dirs |
 | `idmr-alarm-sender` | `README.md:446` (`unittest discover -s qradar-to-idmr/tests`), `:444-445` (`bash -n`, `--check --source-only`) | — | `python3 -B -m unittest discover -s qradar-to-idmr/tests -v` | Yes: offline except loopback HTTP (`README.md:450-452`) |
-| `kelanach` | `workspace_root` is `/home/kelanach`; no root `Makefile`/`go.mod`/`package.json`/`pyproject.toml`; `.github/` has no workflows | — | — | Must stay undetected: this root contains every other repo |
-| `opencode-dashboard` | `go.mod:1-3`; CI `ci.yml:38-40` (build, vet, `go test -count=1`); `web/package.json:11` (`vitest run`) | `go test ./...` | `go build ./... && go vet ./... && go test -count=1 ./...` plus `npm test --prefix web -- --run` | Yes: module cache is populated (`/home/kelanach/go/pkg/mod/modernc.org/*`); live probes skip without `OPENDASH_LIVE` (`internal/db/reader_test.go:544`) |
+| `demo` | `workspace_root` is `/home/example`; no root `Makefile`/`go.mod`/`package.json`/`pyproject.toml`; `.github/` has no workflows | — | — | Must stay undetected: this root contains every other repo |
+| `opencode-dashboard` | `go.mod:1-3`; CI `ci.yml:38-40` (build, vet, `go test -count=1`); `web/package.json:11` (`vitest run`) | `go test ./...` | `go build ./... && go vet ./... && go test -count=1 ./...` plus `npm test --prefix web -- --run` | Yes: module cache is populated (`/home/example/go/pkg/mod/modernc.org/*`); live probes skip without `OPENDASH_LIVE` (`internal/db/reader_test.go:544`) |
 | `petarasa` | `AGENTS.md:30` (`hf check`), `:57` (0 errors); no `index.html` at the root — each video is a subfolder with its own `package.json` | — | `hf check` inside one video folder (`rendang/`, `rendang-en/`) | Conditional: `hf` runs `npx --yes hyperframes@0.9.69` (`video-maker/bin/hf:149`), a registry call on a cache miss; writes `.hyperframes/` in the video folder |
 | `shirudo-app` | Only `CLAUDE.md`, `.claude/`, `.env.example` | — | — | Blank repository, nothing to prove |
 | `t3-workflow` | `Makefile:7-9` (`check` = compileall + `$(MAKE) test`), `Makefile:3-5` (`test` = two unittest runs); CI `check.yml:15-16` runs `make check` | `make check` | `make check` | Yes: hermetic per `AGENTS.md:44-46`; 212 test methods `[measured]` |
@@ -206,7 +206,7 @@ following, never deeper than two levels:
    rule that would reach `idmr-alarm-sender` (`README.md:446`) instead of requiring config. Two
    or more candidates → refuse.
 10. **Otherwise empty.** Return `("", "")` and let the ticket block. Never recurse into `$HOME`;
-    `kelanach` must stay at no command even though `brain/`, `cybersec/` and 60+ other folders
+    `demo` must stay at no command even though `brain/`, `cybersec/` and 60+ other folders
     live under it. `[measured]` `[inference]`
 
 Two behaviours to keep from today's implementation because they are what makes detection safe:
@@ -229,7 +229,7 @@ detector at all, only the board does. `[code]` A ticket created with
 | `petarasa` | `hf check` with a specific video folder as cwd | The registered root holds two videos and no `index.html`; the cwd *is* the argument |
 | `video-maker` | `bin/kit-check` | Kit self-test, not a ticket gate for a single video; renders and needs Chromium |
 | `shirudo-app` | — | Blank repository |
-| `kelanach` | — | `$HOME` must never be a work root for a proof command |
+| `demo` | — | `$HOME` must never be a work root for a proof command |
 | `brain` | `make test` rather than `make check` | `check` is `tools/check_vault.py`, which does not run the exporter tests (`Makefile:6-10`) |
 | `t3-workflow` | `make check` (already pinned in config) | Pinned deliberately; detection agrees, config stays authoritative |
 | Any project whose gate needs a secret, a service, the network, Docker, or a watch process | explicit command, recorded in `projects.<title>.test_cmd` | A generated command would encode an operational decision the repo never wrote down |
@@ -251,7 +251,7 @@ Database reads:
   "import pytest"` → 9.2.0. `[measured]`
 - `ss -ltn` → nothing on 55432/8000/5173/3210/3211; `docker ps` → only
   `cve-change-radar-*`, `waha-waha-1`, `boxbox-replay-*`. `[measured]`
-- `go version` → go1.27.4; `go env GOMODCACHE` → `/home/kelanach/go/pkg/mod` with
+- `go version` → go1.27.4; `go env GOMODCACHE` → `/home/example/go/pkg/mod` with
   `modernc.org/*` present. `[measured]`
 - `command -v` → `sqlite3` missing; `go`, `node`, `npm`, `python3`, `uv`, `make`, `docker`, `hf`
   present. `[measured]`
@@ -285,7 +285,7 @@ Code and documents:
   `internal/collector/live_test.go:233`; `internal/db/live_budget_test.go:20`.
 - `wrk-ptg/idmr-alarm-sender/README.md:444-452`.
 - `alarm_automation/checks/README.md:7-19`; `checks/check_workflow.py:1-13,28-34`.
-- `/home/kelanach/brain/Makefile:3-4,6-7,9-10,12-15,17-21`.
+- `/home/example/brain/Makefile:3-4,6-7,9-10,12-15,17-21`.
 - `video-maker/projects/petarasa/AGENTS.md:30,52,57`; `video-maker/AGENTS.md:37,40`;
   `video-maker/bin/kit-check:1-30`; `video-maker/bin/hf:149`; `projects/petarasa/.gitignore:1-2`.
 - `~/.config/t3-workflow/config.json` `projects` map (`t3-workflow` → `make check`,

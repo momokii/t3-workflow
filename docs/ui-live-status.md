@@ -581,7 +581,7 @@ All paths on this machine; all T3 and ticket reads were `mode=ro` + `PRAGMA quer
 | Interval, concurrency, stage timeouts | `~/.config/t3-workflow/config.json` (`intervalSeconds: 120`), `watcher.py` (`TEST_TIMEOUT`, `timeout=300`) | `[code]` `[measured]` |
 | Restart policy | `deploy/t3-watcher.service.in`, `~/.config/systemd/user/t3-watcher.service`, `systemctl --user show` | `[code]` `[measured]` |
 | Heartbeat write cost | 200 iterations, file vs WAL row, `time.perf_counter` | `[measured]` |
-| Deployed board lacks `/live`, `/api/attachments`, `heartbeat` | `curl` to `100.124.184.116:8787` with the board token (never printed), plus `ActiveEnterTimestamp` `15:52:53` vs commit `e0b7fae` at `16:12:05` | `[measured]` |
+| Deployed board lacks `/live`, `/api/attachments`, `heartbeat` | `curl` to `100.64.0.1:8787` with the board token (never printed), plus `ActiveEnterTimestamp` `15:52:53` vs commit `e0b7fae` at `16:12:05` | `[measured]` |
 | Upload limits, sanitising, storage dir | `board/server.py` `/api/attachments`, `max_upload_bytes`, `attachment_dir` | `[code]` |
 | Drag-and-drop front end | `board/static/index.html` (`attachment-drop`, `pollLive`, `openLive`) | `[code]` |
 | `File` has no path | WHATWG File API spec **not available offline**; `…/typescript/lib/lib.dom.d.ts` `interface File extends Blob` | `[code]` for the typings, `[inference]` for spec wording |
