@@ -195,6 +195,7 @@ class BoardApiTests(unittest.TestCase):
         board.Handler.brain_bin = str(self.brain_cli)
         board._BRAIN_CACHE.clear()
         board._BRAIN_LAST_REFRESH.clear()
+        board.Handler.rate_limiter.clear()
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -400,12 +401,20 @@ class BoardApiTests(unittest.TestCase):
         self.assertIn("Test command", raw)
 
     def test_every_response_carries_security_headers(self) -> None:
-        response, _ = self.request("GET", "/")
+        response, raw = self.request("GET", "/")
+        csp = response.headers.get("Content-Security-Policy", "")
         self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
-        self.assertIn("frame-ancestors 'none'", response.headers.get("Content-Security-Policy", ""))
-        self.assertIn("object-src 'none'", response.headers.get("Content-Security-Policy", ""))
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertIn("object-src 'none'", csp)
+        self.assertIn("script-src 'self' 'nonce-", csp)
+        self.assertNotIn("script-src 'self' 'unsafe-inline'", csp)
         self.assertIn("camera=()", response.headers.get("Permissions-Policy", ""))
+        nonce = re.search(r"'nonce-([^']+)'", csp).group(1)
+        scripts = re.findall(r"<script([^>]*)>", raw)
+        self.assertTrue(scripts)
+        for attrs in scripts:
+            self.assertIn(f'nonce="{nonce}"', attrs)
         response, _ = self.request("GET", "/api/tickets")
         self.assertEqual(response.headers.get("Referrer-Policy"), "no-referrer")
 
@@ -809,10 +818,31 @@ class BoardApiTests(unittest.TestCase):
         self.assertIn("attachment", response.headers.get("Content-Disposition", ""))
         self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
 
+    def test_attachment_uploads_are_rate_limited(self) -> None:
+        directory = self.tmp / "attachments"
+        os.environ["T3_ATTACHMENTS_DIR"] = str(directory)
+        old = board.Handler.rate_limits["attachments"]
+        board.Handler.rate_limits["attachments"] = (1, 60)
+        board.Handler.rate_limiter.clear()
+        try:
+            results = []
+            for body in (b"one", b"two"):
+                conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+                conn.request("POST", "/api/attachments", body=body,
+                             headers={"X-Board-Token": "secret", "X-Filename": "x.txt"})
+                response = conn.getresponse()
+                results.append(response.status)
+                response.read()
+                conn.close()
+        finally:
+            board.Handler.rate_limits["attachments"] = old
+            board.Handler.rate_limiter.clear()
+        self.assertEqual(results, [200, 429])
+
     def test_the_board_has_confirm_dialogs_and_a_drop_zone(self) -> None:
         _, raw = self.request("GET", "/")
         for needle in ('id="dlg-confirm"', 'id="attachment-drop"', 'id="watcher"',
-                       'id="dlg-live"', 'id="live-thread"', 'id="live-answer"', 'id="report-intro"', 'id="report-page"',
+                       'id="dlg-live"', 'id="live-thread"', 'id="live-answer"', 'id="report-intro"', 'id="report-page"', 'id="dlg-attachment"', 'id="attachment-body"',
                        'id="attachment-preview"', 'id="timezone"', 'class="req"'):
             self.assertIn(needle, raw)
 

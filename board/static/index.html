@@ -257,6 +257,12 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .attach .name { font-weight: 600; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .attach .size { font-size: 11px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .attach > .btn { flex: 0 0 auto; padding: 4px 7px; font-size: 11px; }
+  .attachment-dialog { width: min(840px, 94vw); max-height: 90vh; overflow: hidden; }
+  .attachment-body { padding: 14px 16px; overflow: auto; max-height: calc(90vh - 64px); }
+  .attachment-body img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 8px; }
+  .attachment-body pre { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px;
+    background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+  .attachment-body .hint { margin: 0; }
   .live .step { display: flex; gap: 8px; align-items: baseline; font-size: 12px; padding: 3px 2px; border-bottom: 1px dashed var(--line); }
   .live .step .kind { font-weight: 600; }
   .live .step .when { color: var(--ink-soft); margin-left: auto; font-size: 11px; }
@@ -877,6 +883,17 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       <button class="btn primary" type="button" id="fs-use">Use this folder</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="dlg-attachment" class="mid attachment-dialog" aria-labelledby="attachment-title">
+  <div class="note-dialog-bar">
+    <div>
+      <p class="note-kicker">Attachment</p>
+      <h3 id="attachment-title">Attachment</h3>
+    </div>
+    <button class="btn icon" type="button" id="attachment-close" aria-label="Close attachment">×</button>
+  </div>
+  <div class="attachment-body" id="attachment-body" tabindex="0"></div>
 </dialog>
 
 <dialog id="dlg-brain-help" class="mid" aria-labelledby="brain-help-title">
@@ -2026,9 +2043,23 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     renderAttachments();
   }
 
+  let attachmentViewUrl = '';
+
+  function clearAttachmentView() {
+    if (attachmentViewUrl) URL.revokeObjectURL(attachmentViewUrl);
+    attachmentViewUrl = '';
+    document.getElementById('attachment-body').textContent = '';
+  }
+
   async function openAttachment(path) {
-    const popup = window.open('', '_blank');
-    if (popup) popup.opener = null;
+    const dialog = document.getElementById('dlg-attachment');
+    const body = document.getElementById('attachment-body');
+    const name = path.split('/').pop() || 'attachment';
+    clearAttachmentView();
+    document.getElementById('attachment-title').textContent = name;
+    body.textContent = 'Loading attachment…';
+    if (!dialog.open) dialog.showModal();
+    document.getElementById('attachment-close').focus();
     try {
       const headers = TOKEN ? { 'X-Board-Token': TOKEN } : {};
       const response = await track(fetch(`/api/attachments?path=${encodeURIComponent(path)}`, { headers }));
@@ -2038,35 +2069,55 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       }
       const contentType = response.headers.get('Content-Type') || 'application/octet-stream';
       const type = contentType.split(';')[0].trim();
-      const viewable = /^(image\/(png|jpeg|gif|webp)|application\/pdf|application\/json|text\/(?!html|xml).+)$/.test(type);
       const blob = await response.blob();
-      if (!viewable) {
-        if (popup) popup.close();
-        const url = URL.createObjectURL(blob);
+      if (/^image\/(png|jpeg|gif|webp)$/.test(type)) {
+        attachmentViewUrl = URL.createObjectURL(new Blob([blob], { type }));
+        const image = document.createElement('img');
+        image.src = attachmentViewUrl;
+        image.alt = name;
+        body.replaceChildren(image);
+        return;
+      }
+      if (/^(text\/(?!html|xml).+|application\/json)$/.test(type)) {
+        const text = await blob.text();
+        const pre = document.createElement('pre');
+        pre.textContent = text.length > 200000
+          ? `${text.slice(0, 200000)}\n\n… truncated for preview (${text.length - 200000} more characters)`
+          : text;
+        body.replaceChildren(pre);
+        return;
+      }
+      if (type === 'application/pdf') {
+        dialog.close();
+        const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
         const link = document.createElement('a');
         link.href = url;
-        link.download = path.split('/').pop() || 'attachment';
+        link.target = '_blank';
+        link.rel = 'noopener';
         document.body.appendChild(link);
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
         return;
       }
-      // Force a safe type: never let fetched HTML inherit the board origin through a blob URL.
-      const safe = new Blob([blob], { type: contentType });
-      const url = URL.createObjectURL(safe);
-      if (popup) {
-        popup.opener = null;
-        popup.location = url;
-      } else {
-        say('The browser blocked the preview tab; allow pop-ups for this page.', true);
-      }
+      dialog.close();
+      const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (err) {
-      if (popup) popup.close();
-      say(`Could not open attachment: ${err.message || err}`, true);
+      body.textContent = `Could not open attachment: ${err.message || err}`;
     }
   }
+
+  document.getElementById('attachment-close').addEventListener('click', () => {
+    document.getElementById('dlg-attachment').close();
+  });
+  document.getElementById('dlg-attachment').addEventListener('close', clearAttachmentView);
 
   async function uploadAttachment(file) {
     const headers = TOKEN ? { 'X-Board-Token': TOKEN } : {};

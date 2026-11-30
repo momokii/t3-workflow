@@ -35,12 +35,18 @@ attachments, and run a test command on this machine.
 ## Controls in place
 
 - Constant-time token comparison (`hmac.compare_digest`).
+- Per-process rate limits for ticket answers (30/min), watcher runs (10/min) and attachment uploads
+  (60/min per client address), returning `429` instead of running the expensive operation.
+- Inline board scripts run under a per-response CSP nonce; `script-src` no longer needs
+  `unsafe-inline`. Styles still use `unsafe-inline` because the board carries inline style rules.
 - Security headers on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: no-referrer`, a restrictive `Content-Security-Policy` (self-hosted scripts/styles,
   no framing, no object/embed), and a permissions policy.
 - No CORS headers; the page is same-origin only.
 - Attachments: 20 MB upload cap, 50 MB read cap, filename sanitisation, containment and symlink-escape
   checks, HTML/XML/SVG never inline, `Content-Disposition`, `nosniff`, Unicode filename encoding.
+- Attachments open in an in-app preview dialog for images and text; PDFs use a new tab and other files
+  download. HTML is never rendered on the board origin.
 - Brain: token required even when the board is otherwise tokenless, path traversal/symlink rejection,
   argument-vector invocation, timeout, minimal environment.
 - Markdown: server-side escaping before any HTML preview; no client `innerHTML` for note bodies.
@@ -56,9 +62,10 @@ attachments, and run a test command on this machine.
 3. **Test commands are shell execution by design.** `test_cmd` and automatic discovery can run arbitrary
    shell in the project directory as this user. Only use trusted projects/agents, keep the board token
    private, and use approval gates for sensitive work.
-4. **No rate limiter.** The token is 128-bit random, but a token holder can still trigger expensive T3
-   calls, test runs or file reads. Do not share the token; stop automation if the host is compromised.
-5. **Attachments are plaintext on disk.** The state folder is protected by the OS account, not
+4. **Rate limits are per process and per client address.** They are a guard rail, not a shared store.
+   A token holder can still trigger expensive work; do not share the token. Stop automation if the
+   host is compromised.
+5. **Attachment previews are plaintext on disk.** The state folder is protected by the OS account, not
    encryption at rest. Do not store secrets in attachments.
 6. **HTTP on the tailnet.** Tailscale encrypts transport; do not port-forward the board to the public
    internet. HSTS is not set because the board is HTTP.

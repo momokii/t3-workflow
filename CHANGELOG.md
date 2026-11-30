@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Hardening follow-up.** Inline board scripts now run under a per-response CSP nonce,
+  expensive mutations have per-process rate limits (`429`), and image/text attachments open in an
+  in-app preview dialog instead of a new tab. See `docs/security-hardening-plan.md`.
 - **Security hardening.** Constant-time token comparison, same-origin CSP and standard security
   headers on every response, escaped project/catalog option labels, token-guarded attachment reads and
   a written threat model in `docs/security.md`.

@@ -14,8 +14,10 @@ token when one is configured.
 from __future__ import annotations
 
 import argparse
+from collections import deque
 import hmac
 import html
+import secrets
 import json
 import mimetypes
 import os
@@ -359,6 +361,29 @@ def t3_threads(db_path: Path, limit: int = 200) -> list[dict]:
     return [dict(row) for row in rows]
 
 
+class RateLimiter:
+    """A small per-process limiter for expensive mutations; single-user board, one process."""
+
+    def __init__(self) -> None:
+        self._hits: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def clear(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+    def allow(self, key: str, limit: int, window: float) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            hits = self._hits.setdefault(key, deque())
+            while hits and now - hits[0] >= window:
+                hits.popleft()
+            if len(hits) >= limit:
+                return False
+            hits.append(now)
+            return True
+
+
 class Handler(BaseHTTPRequestHandler):
     store_path = DB_PATH
     config_path = CONFIG_PATH
@@ -371,6 +396,9 @@ class Handler(BaseHTTPRequestHandler):
     inject_token = True
     max_upload_bytes = 20 * 1024 * 1024
     attachment_dir = str(Path.home() / ".local/state/t3-workflow/attachments")
+    rate_limiter = RateLimiter()
+    rate_limits = {"answer": (30, 60), "watcher": (10, 60), "attachments": (60, 60)}
+    _csp_nonce = ""
     server_version = "t3-kanban/1.0"
 
     # ------------------------------------------------------------ helpers
@@ -384,13 +412,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        script_src = "'self'" + (f" 'nonce-{self._csp_nonce}'" if self._csp_nonce else "")
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; base-uri 'none'; object-src 'none'; "
             "frame-ancestors 'none'; form-action 'self'; "
             "img-src 'self' data: blob:; font-src 'self'; "
-            "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
-            "connect-src 'self'; frame-src 'none'",
+            "style-src 'self' 'unsafe-inline'; "
+            f"script-src {script_src}; connect-src 'self'; frame-src 'none'",
         )
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
@@ -527,6 +556,16 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return hmac.compare_digest(self.headers.get("X-Board-Token", ""), self.token)
 
+    def _rate_limited(self, bucket: str) -> bool:
+        limit, window = self.rate_limits.get(bucket, (0, 60))
+        if not limit:
+            return False
+        key = f"{bucket}:{self.client_address[0]}"
+        if self.rate_limiter.allow(key, int(limit), float(window)):
+            return False
+        self._json(429, {"error": "too many requests; try again later"})
+        return True
+
     def _brain_authorised(self) -> bool:
         """Note bodies are private: unlike the rest of GET, this never opens without a token."""
         return bool(self.token) and hmac.compare_digest(
@@ -540,6 +579,9 @@ class Handler(BaseHTTPRequestHandler):
         load this page. The token keeps scripts and stray POSTs honest.
         """
         raw = (STATIC / "index.html").read_bytes()
+        nonce = secrets.token_urlsafe(16)
+        self._csp_nonce = nonce
+        raw = raw.replace(b"<script", f'<script nonce="{nonce}"'.encode())
         metas = []
         vault_name = Path(self.brain_vault).name or "brain"
         metas.append(f'<meta name="brain-vault" content="{html.escape(vault_name, quote=True)}">')
@@ -794,6 +836,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self._authorised():
                 self._json(401, {"error": "invalid token"})
                 return
+            if self._rate_limited("answer"):
+                return
             payload = self._payload()
             if payload is None:
                 return
@@ -851,6 +895,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self._authorised():
                 self._json(401, {"error": "invalid token"})
                 return
+            if self._rate_limited("watcher"):
+                return
             try:
                 proc = subprocess.run(
                     [sys.executable, str(ROOT / "watcher.py"), "--once",
@@ -870,6 +916,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/attachments":
             if not self._authorised():
                 self._json(401, {"error": "invalid token"})
+                return
+            if self._rate_limited("attachments"):
                 return
             length = int(self.headers.get("Content-Length", 0) or 0)
             if length <= 0:
