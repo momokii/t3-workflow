@@ -309,8 +309,9 @@ and `/#legend` open those dialogs directly (used for support links and screensho
 - **Drop one or more files** onto the attachment zone to copy them here (up to 20 MB each,
   token-guarded). Newly uploaded images show a thumbnail; saved paths show the file name and size. Every
   row has **Open** and **Remove**: Open fetches a file in the board's attachments folder with the board
-  token and shows it in a new tab (PDF/image/text); arbitrary paths outside that folder remain metadata
-  for the agent and are not served. Remove drops it from the ticket. The list is restored when the ticket is
+  token. Images and text open in an in-app preview dialog; PDFs open in a new tab; other files
+  download. Arbitrary paths outside that folder remain metadata for the agent and are not served.
+  Remove drops it from the ticket. The list is restored when the ticket is
   edited. The picker offers the same path insertion.
 - **Second Brain graph**: hover a node for a context card (toggle **Hover info**), open **?** for an
   explanation of every option, choose **Preview** or **Raw Markdown**, and scroll the Backlinks column

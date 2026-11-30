@@ -379,8 +379,9 @@ absolute file inside `T3_ATTACHMENTS_DIR` (default `~/.local/state/t3-workflow/a
 files outside that folder and missing files are rejected (`400`/`404`), and files over 50 MB return
 `413`. Images, PDF and plain text are
 served `inline`; other types are served as an attachment. Responses set
-`X-Content-Type-Options: nosniff` and a filename. The board fetches this endpoint with the token and
-opens a blob URL, so the token is never placed in the URL.
+`X-Content-Type-Options: nosniff` and a filename. The board fetches this endpoint with the token. Images and text are rendered in an in-app preview
+dialog from a safe blob; PDFs open in a new tab; other files download. The token is never placed in
+the URL.
 
 ## GET /api/fs
 
