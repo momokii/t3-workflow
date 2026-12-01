@@ -15,6 +15,8 @@ POST /api/threads/<thread>/adopt       adopt a T3 thread as a ticket
 GET  /                                 the board page
 GET  /guide                            how it works: lifecycle, test command, models, limits
 GET  /static/<file>                    logo, favicon, touch icon
+GET  /healthz                          status, counts, heartbeat and backup ages
+GET  /metrics                          the same aggregates as Prometheus text
 GET  /api/tickets                      tickets, approvals, profiles, counts
 GET  /api/tickets/<id>/events          the ticket's event history
 GET  /api/report/<id>                  the ticket's markdown report
@@ -56,6 +58,43 @@ test command is for and how its exit code decides, the harness/model resolution 
 approvals, adoption, limits and failure behaviour, Telegram commands, where the data lives, and the
 gaps that are not built yet. It is linked from the board header. `200 text/html`, `404` if the file is
 missing.
+
+---
+
+## GET /healthz and GET /metrics
+
+Both are open `GET`s on the tailnet boundary and expose only aggregate numbers: no paths, ticket
+titles, attachment names or tokens. `/healthz` adds three fields to the container healthcheck:
+
+```json
+{
+  "status": "ok",
+  "tickets": 12,
+  "summary": {"done": 9, "ready": 1, "blocked": 2},
+  "heartbeat_age_seconds": 41,
+  "pending_approvals": 0,
+  "last_backup_age_seconds": 4300
+}
+```
+
+`heartbeat_age_seconds` is `null` when the watcher has not written `watcher.json`, and
+`last_backup_age_seconds` is `null` when no `tickets-<stamp>.sqlite` snapshot exists. Both are measured
+in UTC: the heartbeat from its `at` field, the snapshot from its UTC filename stamp. `/metrics` returns
+Prometheus text (`text/plain; version=0.0.4`):
+
+```text
+t3_board_tickets{status="backlog"} 2
+t3_board_tickets{status="ready"} 1
+t3_board_heartbeat_age_seconds 41
+t3_board_pending_approvals 0
+t3_board_last_backup_age_seconds 4300
+t3_board_uptime_seconds 86400
+```
+
+Every status in the lifecycle is present, including zero counts. The heartbeat and backup lines are
+omitted when their source is missing, so an alert should pair the comparison with `absent(...)` (see
+[operations.md](operations.md#health-and-metrics)). `Cache-Control: no-store` and the security headers
+are on both responses.
 
 `GET /api/catalog` is served from a snapshot cached on the cache directory's mtime and file sizes, so a
 provider probe that rewrites `~/.t3/caches/*.json` invalidates it; `loadedAt` therefore reports when the

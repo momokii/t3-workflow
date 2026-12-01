@@ -48,6 +48,7 @@ class BoardApiTests(unittest.TestCase):
         os.environ["T3_REPORTS_DIR"] = str(Path(tempfile.mkdtemp(prefix="reports-")) / "reports")
         """A fresh database per test so test order cannot interfere."""
         self.tmp = Path(tempfile.mkdtemp(prefix="board-"))
+        os.environ["T3_BACKUPS_DIR"] = str(self.tmp / "backups")
         self.config = self.tmp / "config.json"
         self.fake_cli = self.tmp / "fake-t3"
         self.args_file = self.tmp / "t3-args.txt"
@@ -213,6 +214,31 @@ class BoardApiTests(unittest.TestCase):
         raw = response.read().decode()
         conn.close()
         return response, raw
+
+    def write_heartbeat(self, seconds_ago: int, *, interval: int = 60, status: str = "ok") -> None:
+        at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=seconds_ago)
+        Path(self.db).with_name("watcher.json").write_text(json.dumps({
+            "at": at.isoformat(), "interval": interval, "status": status,
+            "message": "test heartbeat",
+        }))
+
+    def write_backup(self, seconds_ago: int) -> Path:
+        """A file with the store's snapshot name; the route reads its UTC stamp."""
+        backups = Path(os.environ["T3_BACKUPS_DIR"])
+        backups.mkdir(parents=True, exist_ok=True)
+        added = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=seconds_ago)
+        path = backups / f"tickets-{added.strftime('%Y%m%d-%H%M%S')}.sqlite"
+        path.write_bytes(b"")
+        return path
+
+    def metric_samples(self, raw: str) -> dict[str, float]:
+        samples = {}
+        for line in raw.splitlines():
+            if not line or line.startswith("#"):
+                continue
+            name, value = line.rsplit(" ", 1)
+            samples[name] = float(value)
+        return samples
 
     # ---------------------------------------------------------------- Second Brain
 
@@ -418,6 +444,9 @@ class BoardApiTests(unittest.TestCase):
             self.assertIn(f'nonce="{nonce}"', attrs)
         response, _ = self.request("GET", "/api/tickets")
         self.assertEqual(response.headers.get("Referrer-Policy"), "no-referrer")
+        response, _ = self.request("GET", "/metrics")
+        self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
+        self.assertIn("frame-ancestors 'none'", response.headers.get("Content-Security-Policy", ""))
 
     def test_home_page_links_to_the_guide(self) -> None:
         response, raw = self.request("GET", "/")
@@ -1091,6 +1120,89 @@ class BoardApiTests(unittest.TestCase):
         data = json.loads(raw)
         self.assertEqual(data["status"], "ok")
         self.assertEqual(data["tickets"], 2)
+
+    def test_healthz_reports_ages_and_pending_approvals_without_paths(self) -> None:
+        store = TicketStore(self.db, self.config)
+        store.request_approval("T-0001", "start?")
+        store.close()
+        self.write_heartbeat(90)
+        self.write_backup(600)
+        response, raw = self.request("GET", "/healthz")
+        self.assertEqual(response.status, 200)
+        data = json.loads(raw)
+        self.assertAlmostEqual(data["heartbeat_age_seconds"], 90, delta=2)
+        self.assertEqual(data["pending_approvals"], 1)
+        self.assertAlmostEqual(data["last_backup_age_seconds"], 600, delta=2)
+        # The tailnet can read this route: it carries aggregate numbers, not locations.
+        self.assertNotIn(str(self.tmp), raw)
+        self.assertNotIn("watcher.json", raw)
+        self.assertNotIn("tickets-2", raw)
+
+    def test_healthz_reports_null_ages_without_a_heartbeat_or_backup(self) -> None:
+        response, raw = self.request("GET", "/healthz")
+        self.assertEqual(response.status, 200)
+        data = json.loads(raw)
+        self.assertIsNone(data["heartbeat_age_seconds"])
+        self.assertEqual(data["pending_approvals"], 0)
+        self.assertIsNone(data["last_backup_age_seconds"])
+
+    def test_healthz_reports_a_stale_heartbeat(self) -> None:
+        self.write_heartbeat(3600, interval=60, status="checking")
+        response, raw = self.request("GET", "/healthz")
+        self.assertEqual(response.status, 200)
+        self.assertGreaterEqual(json.loads(raw)["heartbeat_age_seconds"], 3595)
+        _, raw = self.request("GET", "/api/tickets")
+        self.assertTrue(json.loads(raw)["watcher"]["stale"])
+
+    def test_heartbeat_with_a_naive_timestamp_is_read_as_utc(self) -> None:
+        at = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        at -= datetime.timedelta(seconds=30)
+        Path(self.db).with_name("watcher.json").write_text(json.dumps({
+            "at": at.isoformat(), "interval": 60, "status": "ok",
+        }))
+        response, raw = self.request("GET", "/healthz")
+        self.assertEqual(response.status, 200)
+        self.assertAlmostEqual(json.loads(raw)["heartbeat_age_seconds"], 30, delta=2)
+
+    def test_metrics_export_aggregates_as_prometheus_text(self) -> None:
+        self.write_heartbeat(120)
+        self.write_backup(900)
+        response, raw = self.request("GET", "/metrics")
+        self.assertEqual(response.status, 200)
+        self.assertTrue(
+            response.headers.get("Content-Type", "").startswith("text/plain; version=0.0.4"),
+            response.headers.get("Content-Type"),
+        )
+        self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+        self.assertIn("# TYPE t3_board_tickets gauge", raw)
+        samples = self.metric_samples(raw)
+        self.assertEqual(samples['t3_board_tickets{status="backlog"}'], 1)
+        self.assertEqual(samples['t3_board_tickets{status="ready"}'], 1)
+        for status in ("in-progress", "testing", "review", "done", "blocked"):
+            self.assertEqual(samples[f't3_board_tickets{{status="{status}"}}'], 0)
+        self.assertAlmostEqual(samples["t3_board_heartbeat_age_seconds"], 120, delta=2)
+        self.assertEqual(samples["t3_board_pending_approvals"], 0)
+        self.assertAlmostEqual(samples["t3_board_last_backup_age_seconds"], 900, delta=2)
+        self.assertGreaterEqual(samples["t3_board_uptime_seconds"], 0)
+        self.assertNotIn(str(self.tmp), raw)
+
+    def test_metrics_omit_ages_without_a_heartbeat_or_backup(self) -> None:
+        response, raw = self.request("GET", "/metrics")
+        self.assertEqual(response.status, 200)
+        samples = self.metric_samples(raw)
+        self.assertNotIn("t3_board_heartbeat_age_seconds", samples)
+        self.assertNotIn("t3_board_last_backup_age_seconds", samples)
+        self.assertEqual(samples["t3_board_pending_approvals"], 0)
+        self.assertIn("t3_board_uptime_seconds", samples)
+
+    def test_metrics_ignore_backup_names_that_do_not_carry_a_stamp(self) -> None:
+        backups = Path(os.environ["T3_BACKUPS_DIR"])
+        backups.mkdir(parents=True, exist_ok=True)
+        (backups / "tickets-latest.sqlite").write_bytes(b"")
+        (backups / "reports-20260101-000000").mkdir()
+        response, raw = self.request("GET", "/metrics")
+        self.assertEqual(response.status, 200)
+        self.assertNotIn("t3_board_last_backup_age_seconds", self.metric_samples(raw))
 
     def test_lists_t3_projects_and_threads(self) -> None:
         response, raw = self.request("GET", "/api/projects")

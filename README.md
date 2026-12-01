@@ -386,7 +386,7 @@ docs/           architecture, API, operations
 5. **Editing is bounded.** A `done` ticket is final (its report is the record); a ticket a stage is working on needs `force`. Deleting keeps the report and an audit snapshot — there is no undelete.
 6. **Attachments are copied paths, not binary ticket fields.** The board copies uploads to the state folder and passes their paths to the agent; images are not sent through `t3 thread send` itself. The finished report is delivered to Telegram as a markdown document, not a PDF.
 7. **Telegram-only approvals.** WhatsApp was planned as a fallback and is not implemented.
-8. **No metrics.** There is a `/healthz` endpoint for the container healthcheck, and failures are reported by `OnFailure=` and by the bridge, but nothing exports metrics.
+8. **Metrics are text-only and process-local.** `GET /healthz` reports ticket counts, watcher heartbeat age, pending approvals and backup age, and `GET /metrics` exports the same aggregates in Prometheus text format for a tailnet scraper. Nothing stores history and no alert rules ship with the repository; failures still reach the operator through `OnFailure=` and the bridge.
 9. **Model options are not applied per ticket.** The catalogue shows `thinking`/`variant`/`effort`,
    but `t3 thread start` has no flag for them, so the thread uses the project defaults.
 10. **The Docker deployment uses host networking.** See [docs/docker.md](docs/docker.md) for the trade-off; the systemd units avoid it.

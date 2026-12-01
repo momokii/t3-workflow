@@ -59,6 +59,12 @@ FS_BLOCKED_ROOTS = ("/proc", "/sys", "/dev", "/root", "/boot", "/run")
 
 T3_DB = Path.home() / ".t3/userdata/statev2.sqlite"
 CATALOG_DIR = Path.home() / ".t3/caches"
+BACKUPS_DIR = Path.home() / ".local/state/t3-workflow/backups"
+METRICS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
+BACKUP_STAMP_FORMAT = "%Y%m%d-%H%M%S"
+STARTED_AT = time.monotonic()
+
+
 def brain_vault_path(value: str | Path | None = None) -> Path:
     """An empty value must not turn into the current directory."""
     raw = str(value).strip() if value is not None else os.environ.get("BRAIN_VAULT", "").strip()
@@ -308,9 +314,14 @@ def read_heartbeat(store_path: Path) -> dict | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
         checked = datetime.fromisoformat(data["at"])
-    except (OSError, ValueError, KeyError, json.JSONDecodeError):
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
         return None
+    if checked.tzinfo is None:
+        # The watcher writes UTC; an old file without an offset is UTC too, not local time.
+        checked = checked.replace(tzinfo=timezone.utc)
     age = max(0, int((datetime.now(timezone.utc) - checked).total_seconds()))
     interval = int(data.get("interval") or 0)
     data["ageSeconds"] = age
@@ -319,6 +330,82 @@ def read_heartbeat(store_path: Path) -> dict | None:
     else:
         data["stale"] = bool(interval and age > max(90, interval * 3))
     return data
+
+
+def heartbeat_age_seconds(store_path: Path) -> int | None:
+    heartbeat = read_heartbeat(store_path)
+    return None if heartbeat is None else int(heartbeat["ageSeconds"])
+
+
+def last_backup_age_seconds(directory: Path) -> int | None:
+    """Age of the newest `tickets-<stamp>.sqlite`, or None when no snapshot exists.
+
+    The stamp is UTC and carries no offset (the store writes it from
+    `datetime.now(timezone.utc)`), so parse it as UTC instead of host local time.
+    A name that does not carry the stamp is ignored, never guessed at.
+    """
+    try:
+        names = list(Path(directory).glob("tickets-*.sqlite"))
+    except OSError:
+        return None
+    newest = None
+    for path in names:
+        stamp = path.name[len("tickets-"):-len(".sqlite")]
+        try:
+            added = datetime.strptime(stamp, BACKUP_STAMP_FORMAT).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if newest is None or added > newest:
+            newest = added
+    if newest is None:
+        return None
+    return max(0, int((datetime.now(timezone.utc) - newest).total_seconds()))
+
+
+def _metric_label(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def metrics_text(store: TicketStore, store_path: Path, backup_dir: Path) -> str:
+    """Prometheus exposition text: aggregate numbers only, never a path or a title."""
+    summary = store.summary()
+    lines = [
+        "# HELP t3_board_tickets Tickets in each lifecycle status.",
+        "# TYPE t3_board_tickets gauge",
+    ]
+    for status in STATUSES:
+        lines.append(
+            f't3_board_tickets{{status="{_metric_label(status)}"}} {int(summary.get(status, 0))}'
+        )
+    for status in sorted(set(summary) - set(STATUSES)):
+        lines.append(f't3_board_tickets{{status="{_metric_label(status)}"}} {int(summary[status])}')
+    heartbeat = heartbeat_age_seconds(store_path)
+    lines.extend((
+        "# HELP t3_board_heartbeat_age_seconds Seconds since the watcher last wrote a heartbeat.",
+        "# TYPE t3_board_heartbeat_age_seconds gauge",
+    ))
+    if heartbeat is not None:
+        lines.append(f"t3_board_heartbeat_age_seconds {heartbeat}")
+    lines.extend((
+        "# HELP t3_board_pending_approvals Approvals still waiting for a decision.",
+        "# TYPE t3_board_pending_approvals gauge",
+        f"t3_board_pending_approvals {len(store.pending_approvals())}",
+    ))
+    backup = last_backup_age_seconds(backup_dir)
+    lines.extend((
+        "# HELP t3_board_last_backup_age_seconds Seconds since the newest ticket snapshot.",
+        "# TYPE t3_board_last_backup_age_seconds gauge",
+    ))
+    if backup is not None:
+        lines.append(f"t3_board_last_backup_age_seconds {backup}")
+    uptime = max(0, int(time.monotonic() - STARTED_AT))
+    lines.extend((
+        "# HELP t3_board_uptime_seconds Seconds since this board process started.",
+        "# TYPE t3_board_uptime_seconds gauge",
+        f"t3_board_uptime_seconds {uptime}",
+        "",
+    ))
+    return "\n".join(lines)
 
 
 def t3_projects(db_path: Path) -> list[dict]:
@@ -398,6 +485,7 @@ class Handler(BaseHTTPRequestHandler):
     max_upload_bytes = 20 * 1024 * 1024
     max_json_bytes = 1_000_000
     attachment_dir = str(Path.home() / ".local/state/t3-workflow/attachments")
+    backup_dir = str(BACKUPS_DIR)
     rate_limiter = RateLimiter()
     rate_limits = {"answer": (30, 60), "watcher": (10, 60), "attachments": (60, 60)}
     watcher_lock = threading.Lock()
@@ -408,6 +496,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _store(self) -> TicketStore:
         return TicketStore(Path(self.store_path), Path(self.config_path))
+
+    def _backup_dir(self) -> Path:
+        value = os.environ.get("T3_BACKUPS_DIR", "").strip()
+        return Path(value).expanduser() if value else Path(self.backup_dir).expanduser()
 
     def _security_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -633,10 +725,26 @@ class Handler(BaseHTTPRequestHandler):
             store = self._store()
             try:
                 summary = store.summary()
-                tickets = len(store.list())
+                tickets = sum(int(count) for count in summary.values())
+                pending = len(store.pending_approvals())
             finally:
                 store.close()
-            self._json(200, {"status": "ok", "tickets": tickets, "summary": summary})
+            self._json(200, {
+                "status": "ok",
+                "tickets": tickets,
+                "summary": summary,
+                "heartbeat_age_seconds": heartbeat_age_seconds(Path(self.store_path)),
+                "pending_approvals": pending,
+                "last_backup_age_seconds": last_backup_age_seconds(self._backup_dir()),
+            })
+            return
+        if path == "/metrics":
+            store = self._store()
+            try:
+                body = metrics_text(store, Path(self.store_path), self._backup_dir())
+            finally:
+                store.close()
+            self._send(200, body.encode("utf-8"), METRICS_CONTENT_TYPE)
             return
         if path == "/api/catalog":
             config = load_config(Path(self.config_path))

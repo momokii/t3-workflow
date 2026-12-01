@@ -211,6 +211,65 @@ tail -n 100 ~/.local/state/t3-bridge/audit.jsonl
 
 Watcher output is one line per step (`22:49:14 no ticket is ready`). Bridge output is one line per state change and per error. Neither logs the Telegram token.
 
+## Health and metrics
+
+`GET /healthz` stays the container healthcheck and adds the two ages an operator alerts on. It never
+returns a path or a ticket's prose.
+
+```bash
+curl -fsS "http://$BOARD_HOST:8787/healthz" | python3 -m json.tool
+```
+
+```json
+{
+  "status": "ok",
+  "tickets": 12,
+  "summary": {"done": 9, "ready": 1, "blocked": 2},
+  "heartbeat_age_seconds": 41,
+  "pending_approvals": 0,
+  "last_backup_age_seconds": 4300
+}
+```
+
+Both ages are `null` when their source is missing: no watcher heartbeat has been written, or no
+`tickets-<stamp>.sqlite` snapshot exists. They are measured in UTC — from the heartbeat's `at` field
+and from the snapshot's UTC filename stamp — so a host in another timezone cannot skew them. A null
+backup age means "no backup", not "a fresh one".
+
+`GET /metrics` serves the same aggregates as Prometheus text (`text/plain; version=0.0.4`), so a
+tailnet scraper needs no extra service or exporter:
+
+```bash
+curl -fsS "http://$BOARD_HOST:8787/metrics"
+```
+
+```text
+t3_board_tickets{status="backlog"} 2
+t3_board_tickets{status="ready"} 1
+...
+t3_board_heartbeat_age_seconds 41
+t3_board_pending_approvals 0
+t3_board_last_backup_age_seconds 4300
+t3_board_uptime_seconds 86400
+```
+
+The heartbeat and backup lines are omitted when their source is missing, so alert on absence too:
+
+```promql
+t3_board_heartbeat_age_seconds > 900
+or absent(t3_board_heartbeat_age_seconds)
+```
+
+```promql
+t3_board_last_backup_age_seconds > 172800
+or absent(t3_board_last_backup_age_seconds)
+```
+
+`t3_board_uptime_seconds` restarts at zero when the board restarts; it is a liveness signal, not a
+service-level objective. Both routes are `GET`s, open on the tailnet boundary like the rest of the
+reads, and carry only aggregate numbers. The board reads `~/.local/state/t3-workflow/backups`; set
+`T3_BACKUPS_DIR` on the board unit when `tickets/cli.py backup --out` writes somewhere else.
+
 ## Upgrade
 
 Back up first, then update the code and restart every long-running unit:
