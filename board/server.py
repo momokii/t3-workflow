@@ -392,12 +392,15 @@ class Handler(BaseHTTPRequestHandler):
     brain_vault = BRAIN_VAULT
     brain_bin = BRAIN_BIN
     brain_timeout = 10.0
+    timeout = 30  # socket read/write timeout: a stalled client cannot pin a request thread
     token = ""
     inject_token = True
     max_upload_bytes = 20 * 1024 * 1024
+    max_json_bytes = 1_000_000
     attachment_dir = str(Path.home() / ".local/state/t3-workflow/attachments")
     rate_limiter = RateLimiter()
     rate_limits = {"answer": (30, 60), "watcher": (10, 60), "attachments": (60, 60)}
+    watcher_lock = threading.Lock()
     _csp_nonce = ""
     server_version = "t3-kanban/1.0"
 
@@ -544,12 +547,30 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
     def _payload(self) -> dict | None:
-        length = int(self.headers.get("Content-Length", 0))
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            self._json(400, {"error": "a JSON body needs a Content-Length header"})
+            return None
         try:
-            return json.loads(self.rfile.read(length) or b"{}")
-        except json.JSONDecodeError:
+            length = int(raw_length)
+        except ValueError:
+            self._json(400, {"error": "Content-Length must be a non-negative integer"})
+            return None
+        if length < 0:
+            self._json(400, {"error": "Content-Length must be a non-negative integer"})
+            return None
+        if length > self.max_json_bytes:
+            self._json(413, {"error": f"body is larger than {self.max_json_bytes} bytes"})
+            return None
+        try:
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except (json.JSONDecodeError, UnicodeDecodeError):
             self._json(400, {"error": "body is not JSON"})
             return None
+        if not isinstance(payload, dict):
+            self._json(400, {"error": "body must be a JSON object"})
+            return None
+        return payload
 
     def _authorised(self) -> bool:
         if not self.token:
@@ -897,21 +918,27 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if self._rate_limited("watcher"):
                 return
-            try:
-                proc = subprocess.run(
-                    [sys.executable, str(ROOT / "watcher.py"), "--once",
-                     "--db", str(self.store_path), "--config", str(self.config_path)],
-                    capture_output=True, text=True, timeout=600,
-                )
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+            if not self.watcher_lock.acquire(blocking=False):
+                self._json(409, {"error": "a watcher run is already active; try again when it finishes"})
                 return
-            output = ((proc.stdout or "") + (proc.stderr or "")).strip()
-            self._json(200 if proc.returncode == 0 else 409, {
-                "ok": proc.returncode == 0,
-                "output": output[-4000:],
-                "heartbeat": read_heartbeat(Path(self.store_path)),
-            })
+            try:
+                try:
+                    proc = subprocess.run(
+                        [sys.executable, str(ROOT / "watcher.py"), "--once",
+                         "--db", str(self.store_path), "--config", str(self.config_path)],
+                        capture_output=True, text=True, timeout=600,
+                    )
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+                    return
+                output = ((proc.stdout or "") + (proc.stderr or "")).strip()
+                self._json(200 if proc.returncode == 0 else 409, {
+                    "ok": proc.returncode == 0,
+                    "output": output[-4000:],
+                    "heartbeat": read_heartbeat(Path(self.store_path)),
+                })
+            finally:
+                self.watcher_lock.release()
             return
         if path == "/api/attachments":
             if not self._authorised():
@@ -1108,11 +1135,12 @@ class Handler(BaseHTTPRequestHandler):
             if not self._authorised():
                 self._json(401, {"error": "invalid token"})
                 return
-            length = int(self.headers.get("Content-Length", 0))
+            payload = self._payload()
+            if payload is None:
+                return
             try:
-                payload = json.loads(self.rfile.read(length) or b"{}")
                 approval_id = int(path.split("/")[3])
-            except (json.JSONDecodeError, ValueError):
+            except ValueError:
                 self._json(400, {"error": "invalid body or id"})
                 return
             store = self._store()
@@ -1175,11 +1203,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorised():
             self._json(401, {"error": "invalid token"})
             return
-        length = int(self.headers.get("Content-Length", 0))
-        try:
-            payload = json.loads(self.rfile.read(length) or b"{}")
-        except json.JSONDecodeError:
-            self._json(400, {"error": "body is not JSON"})
+        payload = self._payload()
+        if payload is None:
             return
         ticket_id = path.split("/")[3]
         store = self._store()

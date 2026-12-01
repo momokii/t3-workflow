@@ -10,6 +10,7 @@ import json
 import re
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -939,6 +940,112 @@ class BoardApiTests(unittest.TestCase):
         kinds = [event["kind"] for event in store.events("T-0002")]
         store.close()
         self.assertIn("forced", kinds)
+
+    def test_an_oversized_json_body_is_refused_without_being_read(self) -> None:
+        # The length is advertised but no body is sent: a 413 must arrive without the server
+        # waiting for (or allocating) a megabyte of JSON.
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request(
+            "POST", "/api/tickets/T-0001/move", body=None,
+            headers={
+                "X-Board-Token": "secret",
+                "Content-Type": "application/json",
+                "Content-Length": str(board.Handler.max_json_bytes + 1),
+            },
+        )
+        response = conn.getresponse()
+        raw = response.read().decode()
+        conn.close()
+        self.assertEqual(response.status, 413, raw)
+        self.assertIn("larger", json.loads(raw)["error"])
+        _, tickets_raw = self.request("GET", "/api/tickets")
+        statuses = {ticket["id"]: ticket["status"] for ticket in json.loads(tickets_raw)["tickets"]}
+        self.assertEqual(statuses["T-0001"], "backlog")
+
+    def test_a_body_without_a_usable_content_length_is_rejected(self) -> None:
+        cases = {"missing": {}, "negative": {"Content-Length": "-1"},
+                 "not an integer": {"Content-Length": "lots"}}
+        for label, headers in cases.items():
+            with self.subTest(label):
+                conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+                conn.putrequest("POST", "/api/tickets/T-0001/move", skip_accept_encoding=True)
+                conn.putheader("X-Board-Token", "secret")
+                for key, value in headers.items():
+                    conn.putheader(key, value)
+                conn.endheaders()
+                response = conn.getresponse()
+                raw = response.read().decode()
+                conn.close()
+                self.assertEqual(response.status, 400, f"{label}: {raw}")
+
+    def test_a_body_that_is_not_utf8_json_is_rejected(self) -> None:
+        cases = {"invalid json": b"{not json", "invalid utf-8": b'{"text": "\xff"}',
+                 "not an object": b"[1, 2]"}
+        for label, body in cases.items():
+            with self.subTest(label):
+                conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+                conn.request("POST", "/api/tickets/T-0001/move", body=body,
+                             headers={"X-Board-Token": "secret", "Content-Type": "application/json"})
+                response = conn.getresponse()
+                raw = response.read().decode()
+                conn.close()
+                self.assertEqual(response.status, 400, f"{label}: {raw}")
+
+    def test_an_empty_body_is_still_an_empty_payload(self) -> None:
+        # Content-Length: 0 keeps the historical {} payload; the delete route's own message
+        # proves the body was parsed rather than rejected.
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("POST", "/api/tickets/T-0001/delete", body=b"",
+                     headers={"X-Board-Token": "secret", "Content-Type": "application/json"})
+        response = conn.getresponse()
+        raw = response.read().decode()
+        conn.close()
+        self.assertEqual(response.status, 400, raw)
+        self.assertIn("confirm", json.loads(raw)["error"])
+
+    def test_a_second_watcher_run_is_refused_while_one_is_active(self) -> None:
+        self.assertEqual(board.Handler.timeout, 30)
+        board.Handler.watcher_lock.acquire()
+        try:
+            response, raw = self.request("POST", "/api/watcher/run", {}, token="secret")
+            self.assertEqual(response.status, 409, raw)
+            self.assertIn("already", json.loads(raw)["error"])
+        finally:
+            board.Handler.watcher_lock.release()
+        # A released lock leaves ordinary answer routes working; the fake CLI answers.
+        con = sqlite3.connect(self.db)
+        con.execute("update tickets set status='blocked', thread_id='th-1' where id='T-0001'")
+        con.commit()
+        con.close()
+        os.environ["T3_ARGS_FILE"] = str(self.args_file)
+        response, raw = self.request(
+            "POST", "/api/tickets/T-0001/answer",
+            {"thread": "implementation", "text": "use PostgreSQL"}, token="secret",
+        )
+        self.assertEqual(response.status, 200, raw)
+
+    def test_the_watcher_lock_is_held_during_a_run_and_released_after(self) -> None:
+        observed = {}
+
+        def fake_run(*args, **kwargs):
+            acquired = board.Handler.watcher_lock.acquire(blocking=False)
+            observed["held"] = not acquired
+            if acquired:
+                board.Handler.watcher_lock.release()
+            return subprocess.CompletedProcess(args[0], 0, stdout="ok\n", stderr="")
+
+        original = board.subprocess.run
+        board.subprocess.run = fake_run
+        try:
+            response, raw = self.request("POST", "/api/watcher/run", {}, token="secret")
+        finally:
+            board.subprocess.run = original
+        self.assertEqual(response.status, 200, raw)
+        self.assertTrue(observed.get("held"), "the lock must be held while the watcher runs")
+        free = board.Handler.watcher_lock.acquire(blocking=False)
+        self.assertTrue(free, "the lock must be released when the run finishes")
+        if free:
+            board.Handler.watcher_lock.release()
 
     def test_report_endpoint_returns_markdown(self) -> None:
         response, raw = self.request("GET", "/api/report/T-0001")
