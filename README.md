@@ -36,6 +36,7 @@ Everything runs on one machine, without a daemon on the target side of T3 and wi
 - [Repository layout](#repository-layout)
 - [Documentation](#documentation)
 - [Known limitations](#known-limitations)
+- [License](#license)
 
 ## What it does
 
@@ -363,6 +364,7 @@ docs/           architecture, API, operations
 | [docs/operations.md](docs/operations.md) | runbook: services, backup/restore, incidents, troubleshooting |
 | [docs/docker.md](docs/docker.md) | container deployment: mounts, host networking, verification, troubleshooting |
 | [RESEARCH.md](RESEARCH.md) | why the design looks like this, with the measured facts behind it |
+| [SECURITY.md](SECURITY.md) | supported versions and the private channel for reporting a vulnerability |
 | [AGENTS.md](AGENTS.md) | invariants an agent must keep when changing this code |
 | [docs/autonomy.md](docs/autonomy.md) | the autonomous loop: decisions, enforcement, out of scope |
 | [docs/retry-evidence.md](docs/retry-evidence.md) | what a failed run records, and which failures may retry |
@@ -384,3 +386,14 @@ docs/           architecture, API, operations
 9. **Model options are not applied per ticket.** The catalogue shows `thinking`/`variant`/`effort`,
    but `t3 thread start` has no flag for them, so the thread uses the project defaults.
 10. **The Docker deployment uses host networking.** See [docs/docker.md](docs/docker.md) for the trade-off; the systemd units avoid it.
+
+## License
+
+[MIT](LICENSE) © 2026 Kelana Chandra Helyandika.
+
+Use, fork, modify and redistribute it, including commercially; keep the copyright notice and the
+permission notice with any substantial portion. The license covers the code in this repository. T3
+Code is a separate product under its own license, and the vendored
+`board/static/vendor/cytoscape.min.js` (Cytoscape.js, MIT) keeps its own notice.
+
+Report a vulnerability privately, never in a public issue: [SECURITY.md](SECURITY.md).
