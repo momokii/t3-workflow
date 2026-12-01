@@ -19,6 +19,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from backup import (  # noqa: E402
+    backup_snapshot,
+    default_attachments_dir,
+    default_audit_path,
+    default_reports_dir,
+)
 from project_test import detect_test_command_info  # noqa: E402
 from store import (  # noqa: E402
     CONFIG_PATH,
@@ -125,9 +131,15 @@ def main() -> int:
     move.add_argument("--note", default="")
     move.add_argument("--force", action="store_true", help="skip the state machine (human override)")
 
-    backup = sub.add_parser("backup", help="copy the ticket database and reports to a folder")
+    backup = sub.add_parser(
+        "backup", help="copy the database, reports, attachments and audit log to a folder"
+    )
     backup.add_argument("--out", default=str(Path.home() / ".local/state/t3-workflow/backups"))
     backup.add_argument("--keep", type=int, default=7, help="how many recent backups to keep (0 = all)")
+    backup.add_argument("--offsite", default="", help="also copy this snapshot to a second directory")
+    backup.add_argument("--reports", default=str(default_reports_dir()))
+    backup.add_argument("--attachments", default=str(default_attachments_dir()))
+    backup.add_argument("--audit", default=str(default_audit_path()))
 
     edit = sub.add_parser("edit", help="change the human-owned fields of a ticket")
     edit.add_argument("ticket")
@@ -183,25 +195,23 @@ def main() -> int:
         elif args.command == "move":
             print_ticket(store.move(args.ticket, args.status, args.note, force=args.force))
         elif args.command == "backup":
-            import shutil
-
-            target = store.backup(Path(args.out))
-            reports = Path(os.environ.get("T3_REPORTS_DIR", Path.home() / ".local/state/t3-workflow/reports"))
-            if reports.exists():
-                shutil.copytree(reports, target.parent / f"reports-{target.stem.split('-')[-1]}", dirs_exist_ok=True)
-            if args.keep > 0:
-                import re
-
-                stamp = re.search(r"(\d{8}-\d{6})", target.name)
-                if stamp:
-                    for old in sorted(Path(args.out).glob("tickets-*.sqlite"))[:-args.keep]:
-                        old.unlink(missing_ok=True)
-                        print(f"pruned: {old.name}")
-                    for old in sorted(Path(args.out).glob("reports-*"))[:-args.keep]:
-                        if old.is_dir():
-                            shutil.rmtree(old, ignore_errors=True)
-                            print(f"pruned: {old.name}")
-            print(f"backup: {target}")
+            snapshot = backup_snapshot(
+                store,
+                Path(args.out),
+                reports_dir=Path(args.reports),
+                attachments_dir=Path(args.attachments),
+                audit_path=Path(args.audit),
+                keep=args.keep,
+                offsite=Path(args.offsite) if args.offsite else None,
+            )
+            print(f"backup: {snapshot['db']}")
+            for key in ("reports", "attachments", "audit"):
+                if key in snapshot:
+                    print(f"backup {key}: {snapshot[key]}")
+            if "offsite" in snapshot:
+                print(f"offsite: {snapshot['offsite']}")
+            for old in snapshot["pruned"]:
+                print(f"pruned: {old.name}")
         elif args.command == "edit":
             ticket = store.update(
                 args.ticket,

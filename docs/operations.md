@@ -90,39 +90,79 @@ activity.
 Automatic: `t3-backup.timer` runs `tickets/cli.py backup --keep 7` daily at 03:20 (persistent, so a missed run happens after boot).
 
 ```bash
-python3 tickets/cli.py backup                      # on demand
+python3 tickets/cli.py backup                         # on demand
+python3 tickets/cli.py backup --offsite /mnt/backup   # plus an off-host copy
 ls -lh ~/.local/state/t3-workflow/backups/
 ```
 
-Each run writes `tickets-YYYYMMDD-HHMMSS.sqlite` (SQLite backup API, consistent while services run) and copies `reports/` next to it. Retention keeps the newest 7 of each.
+One snapshot is four stamp-matched paths:
+
+| Path | Contents |
+|---|---|
+| `tickets-YYYYMMDD-HHMMSS.sqlite` | tickets, events and approvals (SQLite backup API, consistent while services run) |
+| `reports-YYYYMMDD-HHMMSS/` | `T-xxxx.md`, `T-xxxx.html`, `T-xxxx.pr.md` |
+| `attachments-YYYYMMDD-HHMMSS/` | uploaded ticket files |
+| `audit-YYYYMMDD-HHMMSS.jsonl` | every bridge command and decision |
+
+The default sources follow the state layout: `T3_REPORTS_DIR` (or `reports/`),
+`T3_ATTACHMENTS_DIR` (or `attachments/`) and `T3_AUDIT_PATH` (or
+`~/.local/state/t3-bridge/audit.jsonl`); `--reports`, `--attachments` and `--audit` override them per
+run. A source that does not exist is skipped rather than failing the backup. Retention prunes each
+family independently to the newest 7 snapshots; `--keep 0` keeps everything.
+
+`--offsite PATH` copies the just-written snapshot to a second directory and applies the same retention
+there. It is a copy, not a move: the local snapshot stays complete, an unrelated file in either
+directory is never removed, and a failure writing the offsite copy fails the command. Point it at
+another disk or host (a mounted backup volume, or a Tailscale-reachable machine) so one disk failure
+cannot take both copies.
 
 ## Restore
 
-Stop the writers first, so nothing is appended during the swap.
+Stop the writers first, so nothing is appended during the swap. One snapshot restores all four pieces;
+the stamp is the whole `YYYYMMDD-HHMMSS` suffix.
 
 ```bash
 systemctl --user stop t3-bridge t3-watcher
 
-LATEST=$(ls -1t ~/.local/state/t3-workflow/backups/tickets-*.sqlite | head -1)
+BACKUPS=~/.local/state/t3-workflow/backups
+LATEST=$(ls -1t "$BACKUPS"/tickets-*.sqlite | head -1)
 STAMP=$(basename "$LATEST" .sqlite | cut -d- -f2-)
 
-# keep the current database, then restore
+# keep the current state, then restore every piece of the snapshot
 mv ~/.local/state/t3-workflow/tickets.sqlite \
    ~/.local/state/t3-workflow/tickets.sqlite.before-restore
 cp "$LATEST" ~/.local/state/t3-workflow/tickets.sqlite
-
-# restore the reports that belong to that snapshot
-rm -rf ~/.local/state/t3-workflow/reports
-cp -r ~/.local/state/t3-workflow/backups/reports-"$STAMP" ~/.local/state/t3-workflow/reports
+rm -rf ~/.local/state/t3-workflow/reports ~/.local/state/t3-workflow/attachments
+cp -r "$BACKUPS/reports-$STAMP" ~/.local/state/t3-workflow/reports
+cp -r "$BACKUPS/attachments-$STAMP" ~/.local/state/t3-workflow/attachments
+mkdir -p ~/.local/state/t3-bridge
+cp "$BACKUPS/audit-$STAMP.jsonl" ~/.local/state/t3-bridge/audit.jsonl
 
 # verify before starting anything
 python3 tickets/cli.py list | head
-python3 -c "import sqlite3,pathlib;c=sqlite3.connect(pathlib.Path.home()/'.local/state/t3-workflow/tickets.sqlite');print('tickets:',c.execute('select count(*) from tickets').fetchone()[0]);print('approvals:',c.execute('select count(*) from approvals').fetchone()[0])"
+python3 - <<'PY'
+import json, sqlite3
+from pathlib import Path
+state = Path.home() / ".local/state/t3-workflow"
+con = sqlite3.connect(state / "tickets.sqlite")
+print("tickets:", con.execute("select count(*) from tickets").fetchone()[0])
+print("approvals:", con.execute("select count(*) from approvals").fetchone()[0])
+missing = [path for (raw,) in con.execute("select attachments from tickets")
+           for path in json.loads(raw or "[]") if not Path(path).is_file()]
+print("missing attachments:", missing)
+PY
 
 systemctl --user start t3-bridge t3-watcher
 ```
 
-Verification that the restore worked: `tickets/cli.py list` shows the tickets from that snapshot, `pending_approvals()` is consistent (no orphan `approval_id`), and the board loads with the same counts.
+Attachment paths in the database are absolute, so restoring on the same machine and state layout keeps
+them valid; after restoring to a different location, re-point a ticket with
+`tickets/cli.py edit T-xxxx --attachment PATH`. The audit file belongs to the bridge state directory
+(`~/.local/state/t3-bridge/`), which is where the bridge appends it. A snapshot written before this
+layout holds only the database and a short-stamp `reports-HHMMSS/` copy; skip the attachment and audit
+copies for that older snapshot.
+
+Verification that the restore worked: `tickets/cli.py list` shows the tickets from that snapshot, `pending_approvals()` is consistent (no orphan `approval_id`), the attachment check prints an empty list, and the board loads with the same counts.
 
 ## Incidents
 
@@ -154,8 +194,8 @@ Verification that the restore worked: `tickets/cli.py list` shows the tickets fr
 | `~/.local/state/t3-workflow/tickets.sqlite` | tickets, events, approvals | with tickets and moves |
 | `~/.local/state/t3-workflow/attachments/` | uploaded ticket files, token-guarded; not inside SQLite | with uploads |
 | `~/.local/state/t3-workflow/reports/` | `T-xxxx.md`, `T-xxxx.html`, `T-xxxx.pr.md` | markdown report, the readable page sent to Telegram, and the PR body — per finished ticket |
-| `~/.local/state/t3-workflow/backups/` | snapshots | daily, pruned to 7 |
-| `~/.local/state/t3-workflow/audit.jsonl` | every bridge command and decision | append-only; rotate by hand if it matters |
+| `~/.local/state/t3-workflow/backups/` | snapshots | daily, pruned to 7 per family |
+| `~/.local/state/t3-bridge/audit.jsonl` | every bridge command and decision | append-only; rotate by hand if it matters |
 | `~/.config/t3-workflow/config.json` | profiles, limits, release policy | rarely |
 | `~/.config/t3-workflow/board.env` | board token | on rotation |
 
@@ -165,7 +205,7 @@ Verification that the restore worked: `tickets/cli.py list` shows the tickets fr
 journalctl --user -u t3-watcher --since today
 journalctl --user -u t3-bridge  --since today
 journalctl --user -u t3-board   --since today
-tail -n 100 ~/.local/state/t3-workflow/audit.jsonl
+tail -n 100 ~/.local/state/t3-bridge/audit.jsonl
 ```
 
 Watcher output is one line per step (`22:49:14 no ticket is ready`). Bridge output is one line per state change and per error. Neither logs the Telegram token.
@@ -185,17 +225,33 @@ curl -fsS "http://$BOARD_HOST:8787/healthz"
 
 Migrations run on open: stopping the services is not required for a column addition, but it is the safe order. A downgrade is not supported; restore a backup instead. For a second machine, start from [installation.md](installation.md#another-vm) instead of copying a live database.
 
-## Restore drill (verified 2026-11-26)
+## Restore drill (verified 2026-12-01)
 
-The restore path was exercised against a copy, so production was never at risk:
+The whole snapshot is restored into a throwaway directory, so production is never at risk:
 
 ```bash
 DRILL=$(mktemp -d)
-LATEST=$(ls -1t ~/.local/state/t3-workflow/backups/tickets-*.sqlite | head -1)
+BACKUPS=~/.local/state/t3-workflow/backups
+LATEST=$(ls -1t "$BACKUPS"/tickets-*.sqlite | head -1)
+STAMP=$(basename "$LATEST" .sqlite | cut -d- -f2-)
 cp "$LATEST" "$DRILL/tickets.sqlite"
+cp -r "$BACKUPS/reports-$STAMP" "$DRILL/reports"
+cp -r "$BACKUPS/attachments-$STAMP" "$DRILL/attachments"
+cp "$BACKUPS/audit-$STAMP.jsonl" "$DRILL/audit.jsonl"
 python3 tickets/cli.py --db "$DRILL/tickets.sqlite" list | head -3
-python3 -c "import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);print('tickets:',c.execute('select count(*) from tickets').fetchone()[0]);print('approvals:',c.execute('select count(*) from approvals').fetchone()[0])" "$DRILL/tickets.sqlite"
+python3 - "$DRILL" <<'PY'
+import json, sqlite3, sys
+from pathlib import Path
+drill = Path(sys.argv[1])
+con = sqlite3.connect(drill / "tickets.sqlite")
+print("tickets:", con.execute("select count(*) from tickets").fetchone()[0])
+print("approvals:", con.execute("select count(*) from approvals").fetchone()[0])
+missing = [path for (raw,) in con.execute("select attachments from tickets")
+           for path in json.loads(raw or "[]") if not (drill / "attachments" / Path(path).name).is_file()]
+print("missing from snapshot:", missing)
+PY
 ```
 
-Expected: the CLI prints the tickets held in the snapshot, and the counts match the snapshot rather than
-the live database. A drill printing zero tickets means the wrong file was copied, not that the backup is empty.
+Expected: the CLI prints the tickets held in the snapshot, the counts match the snapshot rather than
+the live database, and `missing from snapshot` is empty. A drill printing zero tickets means the wrong
+file was copied, not that the backup is empty. Re-run the drill after any change to the snapshot naming.

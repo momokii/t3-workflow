@@ -278,9 +278,13 @@ Failures that a retry can fix are not dumped as `blocked`: a crashed `t3` call o
 | `~/.local/state/t3-workflow/attachments/` | uploaded ticket files, token-guarded; not stored inside SQLite |
 | `~/.local/state/t3-workflow/reports/T-xxxx.md` | report, written automatically when a ticket reaches `done` |
 | `~/.local/state/t3-workflow/reports/T-xxxx.pr.md` | PR body |
-| `~/.local/state/t3-workflow/backups/` | `tickets-YYYYMMDD-HHMMSS.sqlite` plus a `reports-*` copy, retention 7 |
+| `~/.local/state/t3-workflow/backups/` | one snapshot: `tickets-YYYYMMDD-HHMMSS.sqlite`, a `reports-*` copy, an `attachments-*` copy and `audit-*.jsonl`; retention 7 per family |
+| `~/.local/state/t3-bridge/audit.jsonl` | every bridge command and decision; append-only |
 
-Backups use SQLite's own backup API, so they are consistent while the services run. Restore procedure: [docs/operations.md](docs/operations.md#restore).
+Backups use SQLite's own backup API, so they are consistent while the services run. A snapshot
+contains the database, reports, attachments and audit evidence under one stamp. `--offsite PATH`
+copies that snapshot to a second directory (another disk or host) with the same retention. Restore
+procedure: [docs/operations.md](docs/operations.md#restore).
 
 ## Operations
 
@@ -288,7 +292,7 @@ Backups use SQLite's own backup API, so they are consistent while the services r
 systemctl --user restart t3-watcher          # after a code change
 systemctl --user stop t3-watcher             # stop automation, keep the board
 journalctl --user -u t3-bridge -n 50         # bridge log
-tail -f ~/.local/state/t3-workflow/audit.jsonl   # every command and decision
+tail -f ~/.local/state/t3-bridge/audit.jsonl   # every command and decision
 ```
 
 Full runbook — pause, rotate the board token, restore a backup, read a failure — is in [docs/operations.md](docs/operations.md).
