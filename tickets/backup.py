@@ -37,17 +37,27 @@ FAMILIES = (
 FAMILY_KEYS = ("reports", "attachments", "audit")
 
 
+def _env_path(name: str, fallback: Path) -> Path:
+    """Resolve a path env var, treating a blank value as unset.
+
+    `T3_REPORTS_DIR=` would otherwise give `Path("")` -> `Path(".")`, silently
+    snapshotting the working directory (and recursing when `--out` is inside it).
+    """
+    value = os.environ.get(name, "").strip()
+    return Path(value).expanduser() if value else fallback
+
+
 def default_reports_dir() -> Path:
-    return Path(os.environ.get("T3_REPORTS_DIR", STATE_DIR / "reports")).expanduser()
+    return _env_path("T3_REPORTS_DIR", STATE_DIR / "reports")
 
 
 def default_attachments_dir() -> Path:
-    return Path(os.environ.get("T3_ATTACHMENTS_DIR", STATE_DIR / "attachments")).expanduser()
+    return _env_path("T3_ATTACHMENTS_DIR", STATE_DIR / "attachments")
 
 
 def default_audit_path() -> Path:
     """The bridge owns the audit log; restore it with the rest of the evidence."""
-    return Path(os.environ.get("T3_AUDIT_PATH", BRIDGE_STATE_DIR / "audit.jsonl")).expanduser()
+    return _env_path("T3_AUDIT_PATH", BRIDGE_STATE_DIR / "audit.jsonl")
 
 
 def _copy_path(source: Path, target: Path) -> Path:

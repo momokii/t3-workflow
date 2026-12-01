@@ -16,10 +16,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tickets"))
 
-from backup import backup_snapshot  # noqa: E402
+from backup import (  # noqa: E402
+    BRIDGE_STATE_DIR,
+    STATE_DIR,
+    backup_snapshot,
+    default_attachments_dir,
+    default_audit_path,
+    default_reports_dir,
+)
 from store import TicketStore  # noqa: E402
 
 CONFIG = {"models": {}, "defaults": {"profile": ""}}
+
+DEFAULT_ENV = ("T3_REPORTS_DIR", "T3_ATTACHMENTS_DIR", "T3_AUDIT_PATH")
 
 
 class BackupTests(unittest.TestCase):
@@ -240,6 +249,71 @@ class SnapshotTests(unittest.TestCase):
         old.write_bytes(b"old")
         self.snapshot(keep=0)
         self.assertTrue(old.exists())
+
+
+class DefaultSourceTests(unittest.TestCase):
+    """A blank env var is unset, not `Path("")` -> `Path(".")` (the working directory)."""
+
+    def setUp(self) -> None:
+        self.previous = {name: os.environ.get(name) for name in DEFAULT_ENV}
+        self.addCleanup(self._restore_env)
+
+    def _restore_env(self) -> None:
+        for name, value in self.previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+    def test_blank_env_values_fall_back_to_the_state_defaults(self) -> None:
+        expected = {
+            "T3_REPORTS_DIR": (default_reports_dir, STATE_DIR / "reports"),
+            "T3_ATTACHMENTS_DIR": (default_attachments_dir, STATE_DIR / "attachments"),
+            "T3_AUDIT_PATH": (default_audit_path, BRIDGE_STATE_DIR / "audit.jsonl"),
+        }
+        for blank in ("", "   ", "\t\n"):
+            for name, (resolve, fallback) in expected.items():
+                with self.subTest(env=name, value=repr(blank)):
+                    os.environ[name] = blank
+                    path = resolve()
+                    self.assertEqual(path, fallback)
+                    self.assertNotEqual(path, Path("."))
+                    self.assertTrue(path.is_absolute(), path)
+
+    def test_non_blank_env_value_is_honoured(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="backup-env-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        os.environ["T3_REPORTS_DIR"] = f"  {tmp / 'reports'}  "
+        self.assertEqual(default_reports_dir(), tmp / "reports")
+
+    def test_cli_with_blank_env_does_not_snapshot_the_working_directory(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="backup-blank-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        home = tmp / "home"
+        home.mkdir()
+        cwd = tmp / "cwd"
+        cwd.mkdir()
+        (cwd / "work-in-progress.txt").write_text("not evidence\n")
+        config = tmp / "config.json"
+        config.write_text(json.dumps(CONFIG))
+        db = tmp / "t.sqlite"
+        TicketStore(db, config).close()
+        out = tmp / "backups"
+
+        env = dict(os.environ, HOME=str(home))
+        env.update({name: "" for name in DEFAULT_ENV})
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "tickets/cli.py"), "--db", str(db),
+             "--config", str(config), "backup", "--out", str(out)],
+            capture_output=True, text=True, timeout=30, env=env, cwd=cwd,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(list(out.glob("tickets-*.sqlite")))
+        # The blank sources resolve to the (empty) state layout, so they are skipped;
+        # the working directory must never arrive as reports-<stamp>/ or attachments-<stamp>/.
+        for family in ("reports-*", "attachments-*", "audit-*.jsonl"):
+            self.assertEqual(list(out.glob(family)), [], family)
+        self.assertTrue((cwd / "work-in-progress.txt").is_file())
 
 
 class BackupCliTests(unittest.TestCase):

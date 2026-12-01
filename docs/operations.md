@@ -107,8 +107,9 @@ One snapshot is four stamp-matched paths:
 The default sources follow the state layout: `T3_REPORTS_DIR` (or `reports/`),
 `T3_ATTACHMENTS_DIR` (or `attachments/`) and `T3_AUDIT_PATH` (or
 `~/.local/state/t3-bridge/audit.jsonl`); `--reports`, `--attachments` and `--audit` override them per
-run. A source that does not exist is skipped rather than failing the backup. Retention prunes each
-family independently to the newest 7 snapshots; `--keep 0` keeps everything.
+run, and an empty or whitespace-only value counts as unset (it falls back to the state default, never
+to the working directory). A source that does not exist is skipped rather than failing the backup.
+Retention prunes each family independently to the newest 7 snapshots; `--keep 0` keeps everything.
 
 `--offsite PATH` copies the just-written snapshot to a second directory and applies the same retention
 there. It is a copy, not a move: the local snapshot stays complete, an unrelated file in either
