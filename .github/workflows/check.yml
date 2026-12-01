@@ -4,9 +4,16 @@ on:
   push:
   pull_request:
 
+# Least privilege: this job only reads the checkout and runs `make check`.
+# `contents: read` is the whole token scope; a future job that needs more must
+# ask for it explicitly instead of inheriting a write token.
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

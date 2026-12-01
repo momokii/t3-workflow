@@ -69,8 +69,9 @@ attachments, and run a test command on this machine.
    encryption at rest. Do not store secrets in attachments.
 6. **HTTP on the tailnet.** Tailscale encrypts transport; do not port-forward the board to the public
    internet. HSTS is not set because the board is HTTP.
-7. **PDF/image previews** use browser viewers in a new tab; arbitrary files download. Obsidian URIs depend
-   on the local handler.
+7. **Images and text use the in-app preview dialog; PDFs and arbitrary files leave the page.** Images and
+   plain text are rendered by the board from a safe blob, PDFs open in a new browser tab, and any other
+   type downloads. Obsidian URIs depend on the local handler.
 8. **No multi-user authorization model.** The board is intentionally single-user; there is no per-user
    ownership check.
 

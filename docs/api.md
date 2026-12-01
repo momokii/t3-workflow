@@ -43,6 +43,12 @@ The brain routes refuse every request when no token is configured, even if the r
 in its tokenless development mode. Attachment routes follow the normal board rule: the token is required
 when one is configured; a deliberately tokenless development board is open like its other routes.
 
+JSON bodies are bounded **before** they are read. Every `POST` that takes a JSON object requires a
+`Content-Length` and caps it at 1 000 000 bytes (`Handler.max_json_bytes`): a missing, negative or
+non-integer length is `400` and an over-cap length is `413`, both answered without reading the body, so
+an advertised megabyte never gets allocated (`tests/test_board.py`). The attachment upload is the
+exception — it takes raw bytes with its own 20 MB cap. A body that is not UTF-8 JSON is `400`.
+
 Start it:
 
 ```bash
@@ -403,6 +409,12 @@ Runs `watcher.py --once` with the board's database and config, then answers with
 characters of its output and the fresh heartbeat (`200`; `409` when the step reported an error). It is the
 header's **Check now**: the claim is atomic, so this cannot start a ticket twice. Token required.
 
+One run at a time: the board holds a process lock for the whole subprocess call, so a second request
+while a run is active is refused immediately with
+`409 {"error": "a watcher run is already active; try again when it finishes"}` instead of stacking
+watchers. The lock is released even when the run fails or times out, and it is checked after the rate
+limit, so a hammered button gets `429` rather than a queue of runs.
+
 ## POST /api/attachments
 
 The drop zone's target. Send the file bytes as the body, the name URL-encoded in `X-Filename`, and the
@@ -530,10 +542,11 @@ required.
 
 | Status | Meaning |
 |---|---|
-| `400` | malformed JSON, missing field, invalid path |
+| `400` | malformed JSON, missing field, invalid path, missing/negative/non-integer `Content-Length` |
 | `401` | missing or wrong `X-Board-Token` |
 | `404` | unknown ticket, report, or static file |
-| `409` | the store refused the operation (invalid transition, unknown profile, second decision) |
+| `409` | the store refused the operation (invalid transition, unknown profile, second decision), a watcher run is already active, or a `t3`/watcher step failed |
+| `413` | the request body is over its cap: 1 MB for JSON, 20 MB for an upload, 50 MB when reading an attachment |
 | `503` | the brain CLI is missing, failed, timed out, or returned invalid JSON |
 
 All error bodies are `{"error": "<message>"}`; the message is written for the operator, not for a machine.

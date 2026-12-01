@@ -68,6 +68,70 @@ class DocsTests(unittest.TestCase):
         self.assertIn("[MIT](LICENSE)", readme)
         self.assertIn("[SECURITY.md](SECURITY.md)", readme)
 
+    def test_ci_is_read_only_and_bounded(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
+        self.assertIn("permissions:\n  contents: read", workflow)
+        self.assertIn("timeout-minutes: 15", workflow)
+        self.assertIn("run: make check", workflow)
+        # No write scope, no privileged trigger and no Node/browser stack in CI.
+        lowered = workflow.lower()
+        for forbidden in ("contents: write", "pull_request_target", "node", "npm", "playwright"):
+            self.assertNotIn(forbidden, lowered)
+
+    def test_production_readiness_notes_are_repository_docs(self) -> None:
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for name in (
+            "docs/production-readiness-research.md",
+            "docs/production-readiness-implementation-plan.md",
+            "docs/public-release.md",
+        ):
+            self.assertTrue((ROOT / name).is_file(), f"{name} must be committed, not untracked")
+            self.assertIn(f"({name})", readme, f"{name} must be in the README docs table")
+
+    def test_the_research_note_records_that_the_license_is_present(self) -> None:
+        research = (ROOT / "docs" / "production-readiness-research.md").read_text(encoding="utf-8")
+        self.assertIn("resolved: MIT", research)
+        self.assertIn("`LICENSE` now holds the MIT text", research)
+        self.assertIn("MIT License", (ROOT / "LICENSE").read_text(encoding="utf-8"))
+
+    def test_the_public_release_runbook_is_owner_gated_and_not_automated(self) -> None:
+        runbook = (ROOT / "docs" / "public-release.md").read_text(encoding="utf-8")
+        for needle in (
+            "requires an explicit owner decision",
+            "**Destroys:**",
+            "git clone --mirror",
+            "git filter-repo --invert-paths --path HANDOFF.md --path REVIEW.md",
+            "git push --force --mirror origin",
+            "refs/t3/orchestration-v2/checkpoints",
+            "## 7. Rollback",
+        ):
+            self.assertIn(needle, runbook)
+        self.assertNotIn("public-release", (ROOT / "Makefile").read_text(encoding="utf-8"))
+        self.assertNotIn(
+            "public-release",
+            (ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8"),
+        )
+
+    def test_the_stale_passages_match_the_code(self) -> None:
+        security = (ROOT / "docs" / "security.md").read_text(encoding="utf-8")
+        self.assertIn("Images and text use the in-app preview dialog", security)
+        self.assertNotIn("browser viewers in a new tab", security)
+        verification = (ROOT / "docs" / "verification-assumptions.md").read_text(encoding="utf-8")
+        self.assertIn("### 3.1 The stored run id is compared, and a second run blocks (closed)",
+                      verification)
+        self.assertNotIn("read nowhere", verification)
+        self.assertNotIn("documented but not implemented", verification)
+
+    def test_api_doc_documents_the_body_handling(self) -> None:
+        api = (ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+        for needle in (
+            "1 000 000 bytes",
+            "a watcher run is already active",
+            "missing, negative or",
+            "| `413` |",
+        ):
+            self.assertIn(needle, api)
+
     def test_config_example_is_valid_and_safe(self) -> None:
         data = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
         self.assertEqual(data["models"], {})

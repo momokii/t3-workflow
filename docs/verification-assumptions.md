@@ -313,7 +313,7 @@ falls back to a key (`items`) that `thread show` never emits — that key belong
 | 7 | the verdict is the *last* non-empty line | 3 % of real assistant messages append a `Skills:` line; 17 % end with markdown emphasis; 0/15 prose mentions of "VERDICT" form a token line | **too strict**: fails closed on formatting, and blocks good reviews | normalise each line (strip, drop a leading list marker, drop surrounding `*`/`_`/`` ` ``, drop a trailing `.`), collect the lines that are exactly the token, take the last, and refuse when both values appear. Still refuses prose; tolerates a trailing house-style line |
 | 8 | the verdict belongs to this run (`verify_run_id`) | `thread show` exposes `latestRunId`, `activeRunId` **and** `runCount`; `verification_step` reads none of them | **real gap** — the field exists and is unused | before parsing: require `thread["runCount"] == 1` **or** `thread["latestRunId"] == ticket["verify_run_id"]`; on mismatch, block with the run ids in the note |
 
-### 3.1 The stored run id is never compared (design gap)
+### 3.1 The stored run id is compared, and a second run blocks (closed)
 
 `[measured]` the payload carries all three anchors:
 
@@ -325,37 +325,47 @@ falls back to a key (`items`) that `thread show` never emits — that key belong
 
 A live `running` thread shows `activeRunId == latestRunId`; a finished one shows `activeRunId: null`.
 
-`[code]` `verification_step` uses only `status` and the message text. `tickets.verify_run_id` is
-written at `tickets/store.py:327` and read nowhere; `verifier_reply` drops the per-message `runId`
-too. `docs/architecture.md:170` lists "A verdict exists and is the last line" as the check and
-`docs/independent-verification.md:502` claims "message `runId` equals the stored `verify_run_id`" —
-that check is documented but not implemented.
+`[code]` `verification_step` now uses those anchors. It takes status, run anchors and message text from
+one `thread show` (`messages=10`), so the three cannot disagree, then, before parsing the verdict:
+blocks when `latestRunId` differs from the stored `verify_run_id`, learns `latestRunId` when the launch
+reported no run id, and blocks when `runCount > 1` (`watcher.py:815`, `watcher.py:841-866`). The
+per-message `runId` is compared too: `verifier_reply(data, run_id)` keeps only messages of that run
+(`watcher.py:709-722`). `docs/architecture.md` and `docs/independent-verification.md` describe the same
+check. `tests/test_verify.py` covers it: `test_a_verdict_from_a_later_run_is_refused`,
+`test_a_reviewer_thread_with_more_than_one_run_blocks`,
+`test_the_run_id_is_learned_when_the_launch_returns_none`, `test_only_the_assistant_message_counts`, and
+`test_an_unexpected_status_fails_closed`.
 
-`[inference]` what the hole actually costs today. A second turn on the reviewer thread (a `thread
-send`, a human replying in T3, or a retried send) makes the thread's last message that new turn's
-message, so the stale verdict stops being read and the ticket blocks. The exposure is the window
-where the thread is terminal *and* the newer turn has not produced a message yet: the old
+`[inference]` why the anchor matters — the exposure the check closes. A second turn on the reviewer
+thread (a `thread send`, a human replying in T3, or a retried send) makes the thread's last message that
+new turn's message, so the stale verdict stops being read and the ticket blocks. The exposure was the
+window where the thread is terminal *and* the newer turn has not produced a message yet: the old
 `VERDICT: ACCEPT` is still the last text, still parses, and is accepted for a run the reviewer has
-already moved past. `runCount` closes it outright: a reviewer thread created by this stage must
-have `runCount == 1` at verdict time, and `latestRunId` must equal `verify_run_id`.
+already moved past. `runCount` closes it outright: a reviewer thread created by this stage must have
+`runCount == 1` at verdict time, and `latestRunId` must equal `verify_run_id`.
 
-Smallest implementation, in `verification_step` before `parse_verdict`:
+Enforced shape (the real code, not a proposal):
 
 ```python
-data = thread_show(config, thread_id, runner=runner)          # one call, not two
 run_id = str(ticket.get("verify_run_id") or "")
-latest = data.get("thread") or {}
-if run_id and latest.get("latestRunId") not in (None, run_id):
-    store.record_verdict(ticket_id, "FAILED", f"verdict is not from run {run_id}")
-    store.move(ticket_id, "blocked", "review: stale run")
-    return f"{ticket_id}: reviewer moved past the verified run → blocked"
+latest_run = str(anchor.get("latestRunId") or "")
+run_count = anchor.get("runCount")
+if run_id and latest_run and latest_run != run_id:
+    store.record_verdict(ticket_id, "FAILED", f"the verdict belongs to run {run_id}, not {latest_run}")
+    store.move(ticket_id, "blocked", "review: reviewer moved past the verified run")
+if not run_id and latest_run:
+    store.attach_verify_run(ticket_id, latest_run)  # the launch reported no run id
+    run_id = latest_run
+if isinstance(run_count, int) and run_count > 1:
+    store.record_verdict(ticket_id, "FAILED", f"the reviewer thread ran {run_count} times; the review is not fresh")
+    store.move(ticket_id, "blocked", "review: reviewer had more than one run")
 ```
 
-`activeRunId` is not needed: `latestRunId` plus `runCount` answer the question, and `runCount`
-alone answers "is this still a fresh context". `thread_status()` and `verifier_reply()` also make
-two separate CLI calls per poll with different `--messages` values; folding them into one
-`thread show --json --messages 5` removes a race between the two reads (the status and the text
-come from the same transaction, not two).
+`activeRunId` is still not needed: `latestRunId` plus `runCount` answer the question, and `runCount`
+alone answers "is this still a fresh context". The earlier gap was that `thread_status()` and
+`verifier_reply()` made two separate CLI calls per poll with different `--messages` values, leaving a
+race between the two reads; that is now one call, so the status and the text come from the same
+transaction.
 
 ## 4. Sources
 
