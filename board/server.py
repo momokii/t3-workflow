@@ -947,13 +947,17 @@ class Handler(BaseHTTPRequestHandler):
                 ))
                 fallback = reports / f"{ticket_id}.{'html' if as_html else 'md'}"
                 if fallback.is_file():
-                    self._send(200, fallback.read_bytes(), kind)
+                    body = fallback.read_bytes()
+                    # The archived page is a full document with its own `<style>`: styles are
+                    # nonce-only, so a page served without one renders unstyled.
+                    self._send(200, self._with_nonce(body) if as_html else body, kind)
                 else:
                     self._json(404, {"error": str(exc)})
                 return
             finally:
                 store.close()
-            self._send(200, text.encode(), kind)
+            body = text.encode()
+            self._send(200, self._with_nonce(body) if as_html else body, kind)
             return
         if path.startswith("/api/tickets/") and path.endswith("/events"):
             ticket_id = path.split("/")[3]

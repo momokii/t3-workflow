@@ -669,6 +669,44 @@ class BoardApiTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertIn("T-0001", raw)
 
+    def test_report_pages_carry_the_response_nonce_on_their_style(self) -> None:
+        """An HTML report body is nonced per response; the archived page keeps its `<style>`."""
+        store = TicketStore(self.db, self.config)
+        store.attach_verifier("T-0001", "rev-1", "run-1", "pi", "m", "baseline")
+        store.close()
+
+        def html_page(stage: str) -> tuple[str, str]:
+            response, raw = self.request("GET", "/api/report/T-0001?format=html")
+            self.assertEqual(response.status, 200, stage)
+            self.assertIn("text/html", response.headers.get("Content-Type", ""), stage)
+            csp = response.headers.get("Content-Security-Policy", "")
+            self.assertNotIn("unsafe-inline", csp, stage)
+            # Only `_with_nonce` sets the response nonce, so a nonce in the header proves this
+            # HTML body went through it — the live body is a fragment with no `<style>` yet.
+            match = re.search(r"'nonce-([^']+)'", csp)
+            self.assertIsNotNone(match, stage)
+            for attrs in re.findall(r"<style([^>]*)>", raw):
+                self.assertIn(f'nonce="{match.group(1)}"', attrs, stage)
+            return match.group(1), raw
+
+        html_page("live")
+        store = TicketStore(self.db, self.config)
+        store.delete("T-0001")           # writes the archived page before removing the row
+        store.close()
+        nonce, raw = html_page("deleted")
+        # The archived report is a full document: un-nonced, `style-src 'self' 'nonce-…'`
+        # drops its `<style>` block and the page renders unstyled.
+        styles = re.findall(r"<style([^>]*)>", raw)
+        self.assertTrue(styles)
+        for attrs in styles:
+            self.assertIn(f'nonce="{nonce}"', attrs)
+        # Markdown is not HTML: it is served untouched and gets no nonce at all.
+        response, raw = self.request("GET", "/api/report/T-0001")
+        self.assertEqual(response.status, 200)
+        self.assertIn("text/markdown", response.headers.get("Content-Type", ""))
+        self.assertNotIn("nonce-", response.headers.get("Content-Security-Policy", ""))
+        self.assertNotIn("nonce=", raw)
+
     def test_the_board_explains_its_own_labels(self) -> None:
         _, raw = self.request("GET", "/")
         text = " ".join(raw.split())
