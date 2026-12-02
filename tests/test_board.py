@@ -457,7 +457,12 @@ class BoardApiTests(unittest.TestCase):
             self.assertNotIn("unsafe-inline", csp, path)
             style_src = re.search(r"style-src ([^;]+);", csp)
             self.assertIsNotNone(style_src, path)
-            self.assertRegex(style_src.group(1), r"^'self' 'nonce-[^']+'$", path)
+            # A nonce plus the one exact vendor stylesheet hash; nothing else.
+            self.assertRegex(
+                style_src.group(1),
+                r"^'self' 'nonce-[^']+' 'sha256-[A-Za-z0-9+/=]+'$",
+                path,
+            )
             nonce = re.search(r"'nonce-([^']+)'", csp).group(1)
             styles = re.findall(r"<style([^>]*)>", raw)
             self.assertTrue(styles, path)
@@ -465,6 +470,16 @@ class BoardApiTests(unittest.TestCase):
                 self.assertIn(f'nonce="{nonce}"', attrs, path)
             for attrs in re.findall(r"<script([^>]*)>", raw):
                 self.assertIn(f'nonce="{nonce}"', attrs, path)
+
+    def test_csp_allows_the_cytoscape_stylesheet_by_hash(self) -> None:
+        """Cytoscape injects an unnonceable `<style>`; only its exact hash is allowed."""
+        response, _ = self.request("GET", "/")
+        csp = response.headers.get("Content-Security-Policy", "")
+        self.assertIn("'sha256-pgvDUBa4IjFA2yuSJ2cqcyxmNYJMborsd0ORcRv9vw8='", csp)
+        self.assertEqual(csp.count("sha256-"), 1, csp)
+        self.assertNotIn("unsafe-inline", csp)
+        self.assertNotIn("unsafe-inline", csp.split("script-src")[1])
+        self.assertRegex(csp, r"script-src 'self' 'nonce-[^']+';")
 
     def test_pages_have_no_inline_style_attributes(self) -> None:
         """Every former `style=` attribute is a class, or the CSP would drop it."""

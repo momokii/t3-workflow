@@ -39,7 +39,11 @@ attachments, and run a test command on this machine.
   (60/min per client address), returning `429` instead of running the expensive operation.
 - Board scripts and styles run under a per-response CSP nonce; neither `script-src` nor `style-src`
   accepts `unsafe-inline`, and the pages carry no inline `style=` attributes. The static guide page
-  carries the same nonce because it goes through the same HTML path.
+  carries the same nonce because it goes through the same HTML path. `style-src` is nonce plus one
+  exact vendor stylesheet hash (`sha256-pgvDUBa4IjFA2yuSJ2cqcyxmNYJMborsd0ORcRv9vw8=`): the pinned
+  Cytoscape 3.35.0 runtime injects `.__________cytoscape_container { position: relative; }` into
+  `<head>` with no hook for a nonce, so that one text is allowed by hash instead of loosening the
+  directive. Any other inline style is still blocked.
 - Security headers on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: no-referrer`, a restrictive `Content-Security-Policy` (self-hosted scripts/styles,
   no framing, no object/embed), and a permissions policy.

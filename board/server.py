@@ -52,6 +52,12 @@ from store import (  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
 
+# The pinned Cytoscape 3.35.0 runtime injects one `<style>` element into <head> without any hook to
+# add a nonce, so `style-src` allows that exact inline text by hash instead of `unsafe-inline`.
+# Hash of `.__________cytoscape_container { position: relative; }` from
+# board/static/vendor/cytoscape.min.js — regenerate if the vendored file is ever replaced.
+CYTOSCAPE_STYLESHEET_HASH = "'sha256-pgvDUBa4IjFA2yuSJ2cqcyxmNYJMborsd0ORcRv9vw8='"
+
 # Names only, token-guarded, and never these trees: virtual filesystems and the
 # directories whose listing is nobody's business on a tailnet page.
 FS_BLOCKED_ROOTS = ("/proc", "/sys", "/dev", "/root", "/boot", "/run")
@@ -528,13 +534,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         # Styles and scripts are nonce-only: an inline `style=` attribute is a CSP
         # violation, so HTML responses carry a nonce and every tag uses a class instead.
+        # Cytoscape (board/static/vendor/cytoscape.min.js, pinned 3.35.0) inserts its own
+        # `<style id="__________cytoscape_stylesheet">` into <head> with no way to nonce it,
+        # so `style-src` also allows that one exact stylesheet text by hash.
         nonce = f" 'nonce-{self._csp_nonce}'" if self._csp_nonce else ""
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; base-uri 'none'; object-src 'none'; "
             "frame-ancestors 'none'; form-action 'self'; "
             "img-src 'self' data: blob:; font-src 'self'; "
-            f"style-src 'self'{nonce}; script-src 'self'{nonce}; "
+            f"style-src 'self'{nonce} {CYTOSCAPE_STYLESHEET_HASH}; script-src 'self'{nonce}; "
             "connect-src 'self'; frame-src 'none'",
         )
 
