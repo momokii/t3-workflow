@@ -1238,6 +1238,37 @@ class BoardApiTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertAlmostEqual(json.loads(raw)["heartbeat_age_seconds"], 30, delta=2)
 
+    def test_healthz_post_returns_the_same_payload_as_get(self) -> None:
+        store = TicketStore(self.db, self.config)
+        store.request_approval("T-0001", "start?")
+        store.close()
+        self.write_heartbeat(120)
+        self.write_backup(600)
+        _, get_raw = self.request("GET", "/healthz")
+        response, post_raw = self.request("POST", "/healthz")
+        self.assertEqual(response.status, 200)
+        get_data, post_data = json.loads(get_raw), json.loads(post_raw)
+        self.assertEqual(sorted(get_data), sorted(post_data))
+        for key in ("status", "tickets", "summary", "pending_approvals"):
+            self.assertEqual(get_data[key], post_data[key], key)
+        for key in ("heartbeat_age_seconds", "last_backup_age_seconds"):
+            self.assertAlmostEqual(get_data[key], post_data[key], delta=2, msg=key)
+        self.assertNotIn(str(self.tmp), post_raw)
+
+    def test_malformed_heartbeat_interval_does_not_break_health_or_metrics(self) -> None:
+        at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        for interval in ("every-minute", float("inf")):
+            with self.subTest(interval=repr(interval)):
+                Path(self.db).with_name("watcher.json").write_text(json.dumps({
+                    "at": at, "interval": interval, "status": "ok",
+                }))
+                response, raw = self.request("GET", "/healthz")
+                self.assertEqual(response.status, 200)
+                self.assertIsNone(json.loads(raw)["heartbeat_age_seconds"])
+                response, raw = self.request("GET", "/metrics")
+                self.assertEqual(response.status, 200)
+                self.assertNotIn("t3_board_heartbeat_age_seconds", self.metric_samples(raw))
+
     def test_metrics_export_aggregates_as_prometheus_text(self) -> None:
         self.write_heartbeat(120)
         self.write_backup(900)

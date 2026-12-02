@@ -317,13 +317,15 @@ def read_heartbeat(store_path: Path) -> dict | None:
         if not isinstance(data, dict):
             return None
         checked = datetime.fromisoformat(data["at"])
-    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+        # Parsed here, not after the guard: a malformed interval must not 500 the
+        # health and metrics scraping paths.
+        interval = int(data.get("interval") or 0)
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, json.JSONDecodeError):
         return None
     if checked.tzinfo is None:
         # The watcher writes UTC; an old file without an offset is UTC too, not local time.
         checked = checked.replace(tzinfo=timezone.utc)
     age = max(0, int((datetime.now(timezone.utc) - checked).total_seconds()))
-    interval = int(data.get("interval") or 0)
     data["ageSeconds"] = age
     if data.get("status") == "checking":
         data["stale"] = age > 2000
@@ -360,6 +362,23 @@ def last_backup_age_seconds(directory: Path) -> int | None:
     if newest is None:
         return None
     return max(0, int((datetime.now(timezone.utc) - newest).total_seconds()))
+
+
+def health_payload(store: TicketStore, store_path: Path, backup_dir: Path) -> dict:
+    """The `/healthz` body, shared by GET and POST.
+
+    Aggregate numbers only: the tailnet can read this route, so no path, title or
+    token ever appears here.
+    """
+    summary = store.summary()
+    return {
+        "status": "ok",
+        "tickets": sum(int(count) for count in summary.values()),
+        "summary": summary,
+        "heartbeat_age_seconds": heartbeat_age_seconds(store_path),
+        "pending_approvals": len(store.pending_approvals()),
+        "last_backup_age_seconds": last_backup_age_seconds(backup_dir),
+    }
 
 
 def _metric_label(value: str) -> str:
@@ -732,19 +751,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/healthz":
             store = self._store()
             try:
-                summary = store.summary()
-                tickets = sum(int(count) for count in summary.values())
-                pending = len(store.pending_approvals())
+                payload = health_payload(store, Path(self.store_path), self._backup_dir())
             finally:
                 store.close()
-            self._json(200, {
-                "status": "ok",
-                "tickets": tickets,
-                "summary": summary,
-                "heartbeat_age_seconds": heartbeat_age_seconds(Path(self.store_path)),
-                "pending_approvals": pending,
-                "last_backup_age_seconds": last_backup_age_seconds(self._backup_dir()),
-            })
+            self._json(200, payload)
             return
         if path == "/metrics":
             store = self._store()
@@ -1167,13 +1177,14 @@ class Handler(BaseHTTPRequestHandler):
                 store.close()
             return
         if path == "/healthz":
+            # Legacy alias: the container healthcheck uses GET, but an old probe may
+            # still POST. It answers with the same body rather than a divergent copy.
             store = self._store()
             try:
-                summary = store.summary()
-                tickets = len(store.list())
+                payload = health_payload(store, Path(self.store_path), self._backup_dir())
             finally:
                 store.close()
-            self._json(200, {"status": "ok", "tickets": tickets, "summary": summary})
+            self._json(200, payload)
             return
         if path == "/api/catalog":
             config = load_config(Path(self.config_path))

@@ -74,6 +74,17 @@ def detected_test_command(project: str) -> str:
     return info["command"]
 
 
+def explicit_path(value: str) -> Path:
+    """A path given on the command line must name something.
+
+    A blank value would become `Path(".")`, so `backup --reports ""` would snapshot
+    the working directory. Reject it instead of silently guessing a directory.
+    """
+    if not value.strip():
+        raise argparse.ArgumentTypeError("must not be blank; omit the flag for the state default")
+    return Path(value).expanduser()
+
+
 def print_ticket(ticket: dict, events: list[dict] | None = None) -> None:
     print(f"{ticket['id']}  [{ticket['status']}]  p{ticket['priority']}  {ticket['title']}")
     print(f"  project : {ticket['project']}")
@@ -134,12 +145,14 @@ def main() -> int:
     backup = sub.add_parser(
         "backup", help="copy the database, reports, attachments and audit log to a folder"
     )
-    backup.add_argument("--out", default=str(Path.home() / ".local/state/t3-workflow/backups"))
+    backup.add_argument(
+        "--out", type=explicit_path, default=str(Path.home() / ".local/state/t3-workflow/backups")
+    )
     backup.add_argument("--keep", type=int, default=7, help="how many recent backups to keep (0 = all)")
     backup.add_argument("--offsite", default="", help="also copy this snapshot to a second directory")
-    backup.add_argument("--reports", default=str(default_reports_dir()))
-    backup.add_argument("--attachments", default=str(default_attachments_dir()))
-    backup.add_argument("--audit", default=str(default_audit_path()))
+    backup.add_argument("--reports", type=explicit_path, default=str(default_reports_dir()))
+    backup.add_argument("--attachments", type=explicit_path, default=str(default_attachments_dir()))
+    backup.add_argument("--audit", type=explicit_path, default=str(default_audit_path()))
 
     edit = sub.add_parser("edit", help="change the human-owned fields of a ticket")
     edit.add_argument("ticket")

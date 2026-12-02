@@ -380,6 +380,33 @@ class BackupCliTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("Traceback", proc.stderr)
 
+    def test_cli_rejects_blank_source_flags_and_writes_no_snapshot(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="backup-cli-blank-flag-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        config = tmp / "config.json"
+        config.write_text(json.dumps(CONFIG))
+        db = tmp / "t.sqlite"
+        TicketStore(db, config).close()
+        env = dict(
+            os.environ,
+            T3_REPORTS_DIR=str(tmp / "no-reports"),
+            T3_ATTACHMENTS_DIR=str(tmp / "no-attachments"),
+            T3_AUDIT_PATH=str(tmp / "no-audit.jsonl"),
+        )
+        # A blank value used to become Path(".") and snapshot the working directory.
+        for flag in ("--reports", "--attachments", "--audit", "--out"):
+            with self.subTest(flag=flag):
+                out = tmp / f"out-{flag.strip('-')}"
+                proc = subprocess.run(
+                    [sys.executable, str(ROOT / "tickets/cli.py"), "--db", str(db),
+                     "--config", str(config), "backup", "--out", str(out), flag, ""],
+                    capture_output=True, text=True, timeout=30, env=env,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(flag, proc.stderr)
+                self.assertIn("must not be blank", proc.stderr)
+                self.assertFalse(out.exists(), "a rejected flag must not write a snapshot")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
