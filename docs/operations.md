@@ -107,8 +107,12 @@ One snapshot is four stamp-matched paths:
 The default sources follow the state layout: `T3_REPORTS_DIR` (or `reports/`),
 `T3_ATTACHMENTS_DIR` (or `attachments/`) and `T3_AUDIT_PATH` (or
 `~/.local/state/t3-bridge/audit.jsonl`); `--reports`, `--attachments` and `--audit` override them per
-run, and an empty or whitespace-only value counts as unset (it falls back to the state default, never
-to the working directory). A source that does not exist is skipped rather than failing the backup.
+run. `T3_AUDIT_PATH` only tells `backup` where to read the log from: the bridge always appends to
+`~/.local/state/t3-bridge/audit.jsonl` and has no env override, so a moved audit file is an empty source.
+An empty or whitespace-only environment value counts as unset (it falls back to the state default,
+never to the working directory), and a blank `--reports`, `--attachments`, `--audit` or `--out` is
+rejected instead of being guessed at, so no run can snapshot its own working directory. A source that
+does not exist is skipped rather than failing the backup.
 Retention prunes each family independently to the newest 7 snapshots; `--keep 0` keeps everything.
 
 `--offsite PATH` copies the just-written snapshot to a second directory and applies the same retention
@@ -125,21 +129,40 @@ the stamp is the whole `YYYYMMDD-HHMMSS` suffix.
 ```bash
 systemctl --user stop t3-bridge t3-watcher
 
-BACKUPS=~/.local/state/t3-workflow/backups
+STATE=~/.local/state/t3-workflow
+BRIDGE=~/.local/state/t3-bridge
+BACKUPS=$STATE/backups
 LATEST=$(ls -1t "$BACKUPS"/tickets-*.sqlite | head -1)
 STAMP=$(basename "$LATEST" .sqlite | cut -d- -f2-)
+KEEP=$STATE/before-restore-$(date +%Y%m%d-%H%M%S)
 
-# keep the current state, then restore every piece of the snapshot
-mv ~/.local/state/t3-workflow/tickets.sqlite \
-   ~/.local/state/t3-workflow/tickets.sqlite.before-restore
-cp "$LATEST" ~/.local/state/t3-workflow/tickets.sqlite
-rm -rf ~/.local/state/t3-workflow/reports ~/.local/state/t3-workflow/attachments
-cp -r "$BACKUPS/reports-$STAMP" ~/.local/state/t3-workflow/reports
-cp -r "$BACKUPS/attachments-$STAMP" ~/.local/state/t3-workflow/attachments
-mkdir -p ~/.local/state/t3-bridge
-cp "$BACKUPS/audit-$STAMP.jsonl" ~/.local/state/t3-bridge/audit.jsonl
+# 1. move every current piece aside; a restore never deletes evidence
+mkdir -p "$KEEP/t3-workflow" "$KEEP/t3-bridge"
+if [ -f "$STATE/tickets.sqlite" ]; then
+  mv "$STATE/tickets.sqlite" "$KEEP/t3-workflow/tickets.sqlite"
+fi
+for piece in reports attachments; do
+  if [ -d "$STATE/$piece" ]; then
+    mv "$STATE/$piece" "$KEEP/t3-workflow/$piece"
+  fi
+done
+if [ -f "$BRIDGE/audit.jsonl" ]; then
+  mv "$BRIDGE/audit.jsonl" "$KEEP/t3-bridge/audit.jsonl"
+fi
 
-# verify before starting anything
+# 2. copy every piece the snapshot carries back into place
+cp "$LATEST" "$STATE/tickets.sqlite"
+for piece in reports attachments; do
+  if [ -d "$BACKUPS/$piece-$STAMP" ]; then
+    cp -r "$BACKUPS/$piece-$STAMP" "$STATE/$piece"
+  fi
+done
+mkdir -p "$BRIDGE"
+if [ -f "$BACKUPS/audit-$STAMP.jsonl" ]; then
+  cp "$BACKUPS/audit-$STAMP.jsonl" "$BRIDGE/audit.jsonl"
+fi
+
+# 3. verify before starting anything
 python3 tickets/cli.py list | head
 python3 - <<'PY'
 import json, sqlite3
@@ -156,10 +179,17 @@ PY
 systemctl --user start t3-bridge t3-watcher
 ```
 
+`$KEEP` holds the state exactly as it was before the restore — database, `reports/`, `attachments/`
+and the bridge audit log — so reports, attachments and audit lines written after the snapshot are
+preserved instead of deleted, and a restore can be undone by moving them back. Remove it only after
+the verification passes. A snapshot that lacks a family (an older snapshot, or a source that did not
+exist at backup time) skips that copy; the current copy then stays in `$KEEP` and nothing is invented.
+
 Attachment paths in the database are absolute, so restoring on the same machine and state layout keeps
 them valid; after restoring to a different location, re-point a ticket with
 `tickets/cli.py edit T-xxxx --attachment PATH`. The audit file belongs to the bridge state directory
-(`~/.local/state/t3-bridge/`), which is where the bridge appends it. A snapshot written before this
+(`~/.local/state/t3-bridge/`), which is where the bridge appends it; `T3_AUDIT_PATH` is only the
+`backup` source and does not move the bridge's log. A snapshot written before this
 layout holds only the database and a short-stamp `reports-HHMMSS/` copy; skip the attachment and audit
 copies for that older snapshot.
 

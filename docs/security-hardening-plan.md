@@ -9,6 +9,8 @@ deliberately limited to controls that improve the running board without changing
 
 - The board page keeps inline scripts, so replace `script-src 'unsafe-inline'` with a per-response
   nonce while keeping `style-src 'unsafe-inline'` for the existing inline styles.
+  > **Superseded:** the production-readiness branch (Task 6) removed the style exception too — `style-src`
+  > is now `'self' 'nonce-…'` as well. See `docs/security.md`.
 - The page, JSON, static JS and attachments all keep the same security headers.
 - Acceptance: the page response contains a CSP with a nonce, every board `<script>` carries it, the
   board and graph still load in a browser, and no console CSP errors appear.
