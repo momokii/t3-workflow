@@ -223,7 +223,12 @@ around the shell command. A trusted but runaway test can pin the machine for the
 **Smallest action:** run the command under `systemd-run --scope` with `MemoryMax`/`CPUQuota`, or at
 least document the host-wide impact. This is optional for a single-user box.
 
-### 3.12 P3 — CSP style exception
+### 3.12 P3 — CSP style exception (resolved)
+
+> **Resolved.** `style-src` is now `'self' 'nonce-…'`; the four inline `style=` attributes became
+> named classes (`.hint.board-note`, `.dialog-note`, `.chip.approvals`) and the `<style>` block, like
+> every `<script>`, carries the response nonce. `tests/test_board.py` fails on any `unsafe-inline` or
+> any `style=` attribute in a served page. The measurements below are the state at `df9d92a`.
 
 `style-src` still permits `unsafe-inline` (`docs/security.md:40-41`), and the page has four inline
 `style=` attributes plus its main `<style>` block. The W3C CSP specification recommends avoiding

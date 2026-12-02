@@ -448,6 +448,42 @@ class BoardApiTests(unittest.TestCase):
         self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
         self.assertIn("frame-ancestors 'none'", response.headers.get("Content-Security-Policy", ""))
 
+    def test_csp_drops_the_inline_style_exception(self) -> None:
+        """Styles are nonce-only: `style-src` must not accept inline attributes."""
+        for path in ("/", "/guide"):
+            response, raw = self.request("GET", path)
+            self.assertEqual(response.status, 200, path)
+            csp = response.headers.get("Content-Security-Policy", "")
+            self.assertNotIn("unsafe-inline", csp, path)
+            style_src = re.search(r"style-src ([^;]+);", csp)
+            self.assertIsNotNone(style_src, path)
+            self.assertRegex(style_src.group(1), r"^'self' 'nonce-[^']+'$", path)
+            nonce = re.search(r"'nonce-([^']+)'", csp).group(1)
+            styles = re.findall(r"<style([^>]*)>", raw)
+            self.assertTrue(styles, path)
+            for attrs in styles:
+                self.assertIn(f'nonce="{nonce}"', attrs, path)
+            for attrs in re.findall(r"<script([^>]*)>", raw):
+                self.assertIn(f'nonce="{nonce}"', attrs, path)
+
+    def test_pages_have_no_inline_style_attributes(self) -> None:
+        """Every former `style=` attribute is a class, or the CSP would drop it."""
+        for path in ("/", "/guide", "/static/index.html"):
+            response, raw = self.request("GET", path)
+            self.assertEqual(response.status, 200, path)
+            self.assertNotIn("unsafe-inline", response.headers.get("Content-Security-Policy", ""), path)
+            offenders = [tag for tag in re.findall(r"<[a-zA-Z][^>]*>", raw)
+                         if re.search(r"\sstyle\s*=", tag)]
+            self.assertEqual(offenders, [], path)
+
+    def test_former_inline_styles_are_named_classes(self) -> None:
+        source = (board.STATIC / "index.html").read_text(encoding="utf-8")
+        self.assertIn("class=\"hint board-note\"", source)
+        self.assertEqual(source.count('class="dialog-note"'), 2)
+        self.assertIn('<span class="chip approvals">', source)
+        for selector in (".board-note {", ".dialog-note {", ".chip.approvals {"):
+            self.assertIn(selector, source, selector)
+
     def test_home_page_links_to_the_guide(self) -> None:
         response, raw = self.request("GET", "/")
         self.assertEqual(response.status, 200)

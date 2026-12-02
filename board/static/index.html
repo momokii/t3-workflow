@@ -194,6 +194,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     border-top: 1px solid var(--line); padding: 10px 0 6px; }
   dialog .check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); }
   dialog .hint { font-size: 11px; color: var(--ink-soft); margin: -2px 0 0; }
+  .dialog-note { margin: 0; color: var(--ink-soft); font-size: 12px; }
   dialog textarea { min-height: 76px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
   dialog .check input { width: auto; margin-top: 0; }
   dialog.wide { width: min(900px, 94vw); }
@@ -225,6 +226,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .md hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   .md blockquote { margin: 10px 0; padding: 4px 12px; border-left: 3px solid var(--line); color: var(--ink-soft); }
   .hint.warn { color: var(--warn); }
+  .hint.board-note { color: var(--ink-soft); font-size: 12px; margin-top: 10px; }
   .req { color: var(--danger); font-weight: 700; }
   input:required:invalid:not(:placeholder-shown), select:required:invalid { border-color: var(--danger); }
   .drop { border: 1px dashed var(--line); border-radius: 9px; padding: 10px; margin-top: 4px; }
@@ -267,6 +269,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .live .step .kind { font-weight: 600; }
   .live .step .when { color: var(--ink-soft); margin-left: auto; font-size: 11px; }
   .chip.watcher.checking { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .chip.approvals { color: var(--warn); border-color: var(--warn); }
   .hint[role="status"]:empty { display: none; }
   .picker { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
   .picker .btn { padding: 5px 10px; font-size: 12px; }
@@ -544,7 +547,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
 <main>
   <div class="board" id="board" aria-label="Ticket board"></div>
   <div class="list-wrap" id="list-view" hidden></div>
-  <p class="hint" style="color:var(--ink-soft);font-size:12px;margin-top:10px">
+  <p class="hint board-note">
     Drag a card to another column, or use the <strong>Move</strong> control on the card (a single-pointer equivalent, per WCAG 2.2 SC 2.5.7).
     <kbd>Tab</kbd> to move focus, <kbd>Enter</kbd> on a control to change status.
   </p>
@@ -718,7 +721,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   <form method="dialog" id="form-project">
     <h3 id="dlg-project-title">Register project</h3>
     <p class="hint" id="project-load" role="status"></p>
-    <p style="margin:0;color:var(--ink-soft);font-size:12px">A T3 project is a folder the agents may work in. Registering runs <code>t3 project add</code>, so T3 owns the project exactly as it owns the ones created in its own UI; this board only mirrors it.</p>
+    <p class="dialog-note">A T3 project is a folder the agents may work in. Registering runs <code>t3 project add</code>, so T3 owns the project exactly as it owns the ones created in its own UI; this board only mirrors it.</p>
     <label>Project name <span class="req" aria-hidden="true">*</span>
       <input name="title" required autocomplete="off">
     </label>
@@ -746,7 +749,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   <form method="dialog" id="form-adopt">
     <h3 id="dlg-adopt-title">Adopt a T3 thread</h3>
     <p class="hint" id="adopt-load" role="status"></p>
-    <p style="margin:0;color:var(--ink-soft);font-size:12px">This ticket <strong>continues the same thread</strong>: the watcher sends the ticket instructions into that thread, waits for it to finish, then moves it to testing. No new thread is created.</p>
+    <p class="dialog-note">This ticket <strong>continues the same thread</strong>: the watcher sends the ticket instructions into that thread, waits for it to finish, then moves it to testing. No new thread is created.</p>
     <label>Thread <span class="req" aria-hidden="true">*</span> <select name="thread_id" required></select></label>
     <p class="hint">The 40 most recent T3 threads, newest first, with their project and current status. A running thread is fine: the prompt becomes its next turn, queued behind what it is doing.</p>
     <label>Preset (informational) <select name="profile"></select></label>
@@ -1373,7 +1376,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
 
   function renderCounts() {
     if ((state.approvalCount || 0) > 0) {
-      counts.innerHTML = `<span class="chip" style="border-color:var(--warn);color:var(--warn)">Approvals: ${state.approvalCount}</span>`;
+      counts.innerHTML = `<span class="chip approvals">Approvals: ${state.approvalCount}</span>`;
     } else {
       counts.innerHTML = '';
     }

@@ -4,9 +4,9 @@ Source research: `docs/production-readiness-research.md`. This plan implements t
 recommendations from that note. It is scoped to a single-user tailnet board; it does not pretend to
 turn the board into a multi-tenant hosted service.
 
-> **Status.** Tasks 1–5 have landed on `hardening/production-readiness`; Task 6 (strict style CSP) is the
-> remaining code task. "Deferred with rulings" is still the record of what is deliberately not being
-> done, and findings this work closed are marked resolved in the source research note. The history
+> **Status.** Tasks 1–6 have landed on `hardening/production-readiness`; what remains is the
+> controller-only release step. "Deferred with rulings" is still the record of what is deliberately not
+> being done, and findings this work closed are marked resolved in the source research note. The history
 > rewrite stays documented in [public-release.md](public-release.md) and is not executed by an
 > implementer.
 

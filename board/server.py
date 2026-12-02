@@ -507,15 +507,23 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        script_src = "'self'" + (f" 'nonce-{self._csp_nonce}'" if self._csp_nonce else "")
+        # Styles and scripts are nonce-only: an inline `style=` attribute is a CSP
+        # violation, so HTML responses carry a nonce and every tag uses a class instead.
+        nonce = f" 'nonce-{self._csp_nonce}'" if self._csp_nonce else ""
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; base-uri 'none'; object-src 'none'; "
             "frame-ancestors 'none'; form-action 'self'; "
             "img-src 'self' data: blob:; font-src 'self'; "
-            "style-src 'self' 'unsafe-inline'; "
-            f"script-src {script_src}; connect-src 'self'; frame-src 'none'",
+            f"style-src 'self'{nonce}; script-src 'self'{nonce}; "
+            "connect-src 'self'; frame-src 'none'",
         )
+
+    def _with_nonce(self, raw: bytes) -> bytes:
+        """Tag every `<script>` and `<style>` in an HTML body with this response's nonce."""
+        self._csp_nonce = secrets.token_urlsafe(16)
+        attrs = f' nonce="{self._csp_nonce}"'.encode()
+        return raw.replace(b"<script", b"<script" + attrs).replace(b"<style", b"<style" + attrs)
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
@@ -581,7 +589,10 @@ class Handler(BaseHTTPRequestHandler):
             else "text/javascript; charset=utf-8" if name.endswith(".js")
             else "application/octet-stream"
         )
-        self._send(200, target.read_bytes(), kind)
+        body = target.read_bytes()
+        if name.endswith(".html"):
+            body = self._with_nonce(body)
+        self._send(200, body, kind)
 
     def _send_attachment(self, raw: str) -> None:
         resolved = attachment_target(raw)
@@ -691,10 +702,7 @@ class Handler(BaseHTTPRequestHandler):
         Access control here is tailnet membership: only a device on the tailnet can
         load this page. The token keeps scripts and stray POSTs honest.
         """
-        raw = (STATIC / "index.html").read_bytes()
-        nonce = secrets.token_urlsafe(16)
-        self._csp_nonce = nonce
-        raw = raw.replace(b"<script", f'<script nonce="{nonce}"'.encode())
+        raw = self._with_nonce((STATIC / "index.html").read_bytes())
         metas = []
         vault_name = Path(self.brain_vault).name or "brain"
         metas.append(f'<meta name="brain-vault" content="{html.escape(vault_name, quote=True)}">')

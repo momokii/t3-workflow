@@ -37,8 +37,9 @@ attachments, and run a test command on this machine.
 - Constant-time token comparison (`hmac.compare_digest`).
 - Per-process rate limits for ticket answers (30/min), watcher runs (10/min) and attachment uploads
   (60/min per client address), returning `429` instead of running the expensive operation.
-- Inline board scripts run under a per-response CSP nonce; `script-src` no longer needs
-  `unsafe-inline`. Styles still use `unsafe-inline` because the board carries inline style rules.
+- Board scripts and styles run under a per-response CSP nonce; neither `script-src` nor `style-src`
+  accepts `unsafe-inline`, and the pages carry no inline `style=` attributes. The static guide page
+  carries the same nonce because it goes through the same HTML path.
 - Security headers on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: no-referrer`, a restrictive `Content-Security-Policy` (self-hosted scripts/styles,
   no framing, no object/embed), and a permissions policy.
