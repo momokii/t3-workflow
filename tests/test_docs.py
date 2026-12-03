@@ -167,10 +167,16 @@ class DocsTests(unittest.TestCase):
         guide = (ROOT / "docs" / "browser-smoke.md").read_text(encoding="utf-8")
         script = ROOT / "tests" / "browser" / "smoke.js"
         self.assertTrue(script.is_file(), "tests/browser/smoke.js must be committed")
-        for needle in ("T3_BASE_URL", "T3_REPORT_TICKET", "tests/browser/smoke.js", "NODE_PATH",
-                       "Playwright", "not in CI"):
+        for needle in ("T3_BASE_URL", "T3_REPORT_TICKET", "T3_CHROME", "tests/browser/smoke.js",
+                       "NODE_PATH", "Playwright", "not in CI"):
             self.assertIn(needle, guide, needle)
-        self.assertIn("chromium.launch", script.read_text())
+        script_text = script.read_text()
+        self.assertIn("chromium.launch", script_text)
+        # The optional Chrome override is read from the environment and passed straight to
+        # launch; unset, Playwright's own browser build stays the default.
+        self.assertIn("process.env.T3_CHROME", script_text)
+        self.assertIn("executablePath", script_text)
+        self.assertIn("executablePath", guide, "the guide must name the launch option it sets")
         self.assertIn("(docs/browser-smoke.md)", (ROOT / "README.md").read_text(encoding="utf-8"))
         # Optional tooling: neither the local check nor CI may depend on Node or a browser.
         for name in ("Makefile", ".github/workflows/check.yml"):

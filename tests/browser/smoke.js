@@ -11,10 +11,15 @@
  * command, prerequisites and the meaning of every exit code.
  *
  *   T3_BASE_URL=http://127.0.0.1:8787 NODE_PATH="$(npm root -g)" node tests/browser/smoke.js
+ *
+ * A machine with a system Chrome but no Playwright browser build can name it explicitly:
+ *
+ *   T3_CHROME=/usr/bin/chromium node tests/browser/smoke.js
  */
 'use strict';
 
 const BASE_URL = (process.env.T3_BASE_URL || '').trim().replace(/\/+$/, '');
+const CHROME = (process.env.T3_CHROME || '').trim();
 const WIDTHS = (process.env.T3_SMOKE_WIDTHS || '')
   .split(',')
   .map((value) => Number(value.trim()))
@@ -29,6 +34,17 @@ const outcomes = [];
 function record(status, surface, width, detail) {
   outcomes.push(status);
   console.log(`${status.padEnd(5)} ${surface.padEnd(6)} @ ${String(width).padStart(4)}px: ${detail}`);
+}
+
+/**
+ * Launch options for Chromium. Unset, Playwright uses the browser build it installed;
+ * `T3_CHROME` names an executable instead, for a machine that has Chrome but no
+ * Playwright browser download.
+ */
+function launchOptions() {
+  const options = { headless: process.env.T3_SMOKE_HEADED !== '1' };
+  if (CHROME) options.executablePath = CHROME;
+  return options;
 }
 
 function loadPlaywright() {
@@ -199,14 +215,17 @@ async function main() {
     console.error(`could not look for a report ticket: ${String(error.message || error).split('\n')[0]}`);
   }
   console.log(`board ${BASE_URL} · widths ${widths.join(', ')} · surfaces ${SURFACES.join(', ')}`);
+  if (CHROME) console.log(`using the Chrome at ${CHROME} (T3_CHROME)`);
   let browser;
   try {
-    browser = await chromium.launch({ headless: process.env.T3_SMOKE_HEADED !== '1' });
+    browser = await chromium.launch(launchOptions());
   } catch (error) {
     console.error('Chromium could not be launched, so nothing was checked.');
     console.error(`  launch failed: ${String(error.message || error).split('\n')[0]}`);
     console.error('  Install the browser build Playwright expects, then rerun:');
     console.error('    "$HOME/.cache/t3-smoke/node_modules/.bin/playwright" install chromium');
+    console.error('  Or point T3_CHROME at a Chrome/Chromium executable you already have:');
+    console.error('    T3_CHROME=/usr/bin/chromium node tests/browser/smoke.js');
     process.exit(2);
   }
   try {

@@ -20,7 +20,8 @@ evidence beyond the Python API tests.
    repository does.
 3. **Playwright and its Chromium build**, installed outside the repository. They are not
    dependencies of this project and are never vendored. A missing Chromium build stops the run
-   before the first check and exits `2`.
+   before the first check and exits `2`, unless `T3_CHROME` names a Chrome/Chromium executable
+   this machine already has (see [Using a Chrome you already have](#using-a-chrome-you-already-have)).
 4. **A vault for the Second Brain surface** and a CLI that implements the contract in
    [docs/second-brain.md](second-brain.md). A board without one fails that surface by design.
 5. **A `done` ticket with a saved report** for the report surface, or set `T3_REPORT_TICKET`
@@ -58,6 +59,26 @@ this repository and creates none.
 | `T3_SMOKE_WIDTHS` | `390,768,1440` | Comma-separated viewport widths in CSS pixels |
 | `T3_SMOKE_TIMEOUT` | `15000` | Per-navigation and per-wait timeout in milliseconds |
 | `T3_SMOKE_HEADED` | unset | `1` shows the browser window instead of running headless |
+| `T3_CHROME` | unset | Absolute path to a Chrome/Chromium executable to launch instead of the browser build Playwright installed |
+
+## Using a Chrome you already have
+
+Install the browser build Playwright expects with `playwright install chromium` when you can. If
+this machine has a system Chrome or Chromium but no Playwright browser download, point
+`T3_CHROME` at the executable and the script passes it to `chromium.launch` as
+`executablePath`:
+
+```bash
+T3_BASE_URL=http://127.0.0.1:8787 \
+T3_CHROME=/usr/bin/chromium \
+NODE_PATH="$HOME/.cache/t3-smoke/node_modules" \
+  node tests/browser/smoke.js
+```
+
+Playwright itself must still resolve — `T3_CHROME` replaces the browser, not the library. Give an
+absolute path; a path that does not exist or is not executable fails the launch and exits `2`, the
+same prerequisite failure as a missing browser build. Unset, the script behaves exactly as before
+and uses Playwright's own Chromium. This repository adds no Node dependency for it.
 
 ## What each surface asserts
 
