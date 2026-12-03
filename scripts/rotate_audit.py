@@ -17,11 +17,18 @@ Safety rules this script keeps:
   truncated and a reader sees either the old name or the new one;
 - a run at or under the threshold changes nothing, so unrotated lines are never lost;
 - pruning happens only after the rotation and the fresh live file have both succeeded,
-  and it only ever unlinks names this script itself creates (`<name>.<stamp>`);
+  and it only ever unlinks rotation archives (`<name>.<stamp>`), never the live log or
+  another file in the directory — a stamp-shaped archive is prunable whether this script
+  or a hand-written `mv` created it;
+- the fresh live file is written with mode 600 and is owned by the user running this
+  script, so the script refuses to run as any user but the one that owns the log: an
+  append by the bridge must keep working, and the log stays private to that user;
 - failures are one `rotation failed: …` line and a non-zero exit, not a traceback.
 
 Stopping the bridge is not required: every append opens and closes the file on its own,
 so a line written mid-rename lands in the archive and stays available.
+
+Run it as the bridge user (the owner of `audit.jsonl`), never through `sudo`.
 """
 
 from __future__ import annotations
@@ -66,14 +73,13 @@ def archives(path: Path) -> list[Path]:
     """Every rotated sibling of `path`, oldest first; unrelated files are ignored.
 
     Archives are named `<live name>.<stamp>`, which sorts by time, so name order is
-    age order. Only names this script writes match the stamp shape, so a hand-made
-    `audit.jsonl.bak` or another log in the same directory is never a prune target.
+    age order. The stamp shape is the only test: an archive made by hand or by an
+    older run is a prune target like any other, while `audit.jsonl.bak` or another
+    log in the same directory is never one. An unreadable directory raises instead
+    of looking empty, so retention cannot silently under-count.
     """
     prefix = f"{path.name}."
-    try:
-        entries = list(path.parent.iterdir())
-    except OSError:
-        return []
+    entries = list(path.parent.iterdir())
     return sorted(
         (
             entry
@@ -86,11 +92,23 @@ def archives(path: Path) -> list[Path]:
     )
 
 
-def prune_list(existing: list[Path], keep: int) -> list[Path]:
-    """The oldest archives beyond `keep`; `keep <= 0` keeps every rotation."""
+def prune_list(survivors: list[Path], keep: int, protect: Path | None = None) -> list[Path]:
+    """The oldest archives beyond `keep`, never `protect` (the archive just written).
+
+    `survivors` is sorted by name first, because a clock that stepped backwards makes
+    the newest archive sort oldest; without the sort and the `protect` exclusion that
+    archive would be pruned in the same run that wrote it. `keep <= 0` keeps every
+    rotation.
+    """
     if keep <= 0:
         return []
-    return list(existing[:-keep])
+    excess = len(survivors) - keep
+    if excess <= 0:
+        return []
+    candidates = sorted(
+        (entry for entry in survivors if entry != protect), key=lambda entry: entry.name
+    )
+    return candidates[:excess]
 
 
 def archive_path(path: Path, moment: datetime) -> Path:
@@ -105,7 +123,13 @@ def archive_path(path: Path, moment: datetime) -> Path:
 
 
 def create_live(path: Path) -> None:
-    """Create the empty live file (mode 600), so `tail -f` and the bridge agree."""
+    """Create the empty live file (mode 600), so `tail -f` and the bridge agree.
+
+    Mode 600 is intentional: the audit log names every command and decision, so only
+    the bridge user may read it. Widening to the old file's 664 would hand the log to
+    every account on the host, so the ownership check in `rotate()` protects the
+    bridge's append instead.
+    """
     handle = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_APPEND, LIVE_MODE)
     os.close(handle)
 
@@ -129,9 +153,17 @@ def rotate(
     if path.is_dir():
         raise ValueError(f"{path} is a directory, not the audit log")
     try:
-        size = path.stat().st_size
+        status = path.stat()
     except FileNotFoundError:
         raise FileNotFoundError(f"{path} does not exist") from None
+    if status.st_uid != os.geteuid():
+        # The fresh live file would belong to this user, so the bridge could no longer
+        # append (and, run as root, every later append would still succeed as root).
+        raise PermissionError(
+            f"{path} is owned by uid {status.st_uid}, not the current user "
+            f"(uid {os.geteuid()}); run this as the user that runs the bridge, not with sudo"
+        )
+    size = status.st_size
     existing = archives(path)
     if size <= max_bytes:
         # Nothing is rotated, so nothing is pruned either: a small log costs no evidence.
@@ -141,8 +173,8 @@ def rotate(
         )
 
     archive = archive_path(path, moment or datetime.now(timezone.utc))
-    survivors = existing + [archive]
-    pruned = prune_list(survivors, keep)
+    survivors = sorted([*existing, archive], key=lambda entry: entry.name)
+    pruned = prune_list(survivors, keep, archive)
     result = Rotation(
         path=path, size=size, max_bytes=max_bytes, keep=keep, archive=archive,
         pruned=tuple(pruned), remaining=len(survivors) - len(pruned), dry_run=dry_run,

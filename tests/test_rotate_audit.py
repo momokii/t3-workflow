@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import stat
 import sys
@@ -145,6 +146,20 @@ class RetentionTests(RotationTestCase):
         self.assertEqual(result.remaining, 5)
         self.assertEqual(self.rotated(), [*seeded, self.tmp / "audit.jsonl.20260201T030405Z"])
 
+    def test_a_backwards_clock_never_prunes_the_archive_it_just_wrote(self) -> None:
+        original = self.write_live(10)
+        seeded = self.seed_archives(3)  # 2026-01-01 .. 2026-01-03, newer than the moment
+        old = datetime(2020, 1, 1, tzinfo=timezone.utc)
+        result = rotation.rotate(self.live, max_bytes=0, keep=1, moment=old)
+        self.assertEqual(result.archive, self.tmp / "audit.jsonl.20200101T000000Z")
+        # Sorted by name the new archive is the oldest, so it must be protected explicitly.
+        self.assertNotIn(result.archive, result.pruned)
+        self.assertTrue(result.archive.is_file())
+        self.assertEqual(result.archive.read_text(encoding="utf-8"), original)
+        self.assertEqual(result.pruned, tuple(seeded))
+        self.assertEqual(result.remaining, 1)
+        self.assertEqual(self.rotated(), [result.archive])
+
     def test_unrelated_files_and_directories_are_never_touched(self) -> None:
         self.write_live(10)
         self.seed_archives(3)
@@ -221,6 +236,30 @@ class DryRunTests(RotationTestCase):
 
 
 class ErrorTests(RotationTestCase):
+    def test_a_log_owned_by_another_user_is_refused(self) -> None:
+        original = self.write_live(10)
+        with mock.patch.object(rotation.os, "geteuid", return_value=os.geteuid() + 1):
+            code, out, err = self.run_cli(["--path", str(self.live), "--max-bytes", "0"])
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("rotation failed:", err)
+        self.assertIn(f"owned by uid {os.geteuid()}", err)
+        self.assertIn("not the current user", err)
+        self.assertIn("not with sudo", err)
+        self.assertNotIn("Traceback", err)
+        # Nothing moved and the bridge's own file is still the one it can append to.
+        self.assertEqual(self.live.read_text(encoding="utf-8"), original)
+        self.assertEqual(self.rotated(), [])
+
+    def test_an_unreadable_directory_is_an_error_not_an_empty_archive_list(self) -> None:
+        original = self.write_live(10)
+        with mock.patch.object(Path, "iterdir", side_effect=PermissionError(13, "Permission denied")):
+            code, out, err = self.run_cli(["--path", str(self.live), "--max-bytes", "0"])
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("rotation failed:", err)
+        self.assertIn("Permission denied", err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.live.read_text(encoding="utf-8"), original)
+
     def test_a_missing_log_is_one_line_and_a_non_zero_exit(self) -> None:
         code, out, err = self.run_cli(["--path", str(self.tmp / "absent.jsonl")])
         self.assertEqual(code, 1)

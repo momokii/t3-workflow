@@ -116,13 +116,19 @@ class DocsTests(unittest.TestCase):
         operations = flatten((ROOT / "docs" / "operations.md").read_text(encoding="utf-8"))
         for needle in ("## Rotate the audit log", "scripts/rotate_audit.py", "--dry-run",
                        "--max-bytes", "--keep", "no timer",
-                       "~/.local/state/t3-bridge/audit.jsonl"):
+                       "~/.local/state/t3-bridge/audit.jsonl",
+                       "Mode 600 is intentional", "as the user that runs the bridge",
+                       "never through `sudo`"):
             self.assertIn(needle, operations)
         script = (ROOT / "scripts" / "rotate_audit.py").read_text(encoding="utf-8")
         for flag in ("--path", "--max-bytes", "--keep", "--dry-run"):
             self.assertIn(f'"{flag}"', script, f"the script must implement {flag}")
         self.assertIn("10 * 1024 * 1024", script)
         self.assertIn("DEFAULT_KEEP = 7", script)
+        # A log owned by another user must be refused, not silently re-owned: the runbook
+        # tells the operator the same thing the error message says.
+        self.assertIn("not with sudo", script)
+        self.assertIn("not the current user", script)
         # Documented, scheduled by nobody: no timer and no unit runs the rotation.
         for name in ("Makefile", ".github/workflows/check.yml"):
             self.assertNotIn("rotate_audit", (ROOT / name).read_text(encoding="utf-8"), name)

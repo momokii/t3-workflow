@@ -219,6 +219,15 @@ renamed to `audit.jsonl.YYYYMMDDTHHMMSSZ` with one atomic `os.replace` in the sa
 empty `audit.jsonl` is created with mode 600, and only then are archives beyond `--keep` (default 7)
 removed, oldest first. `--keep 0` rotates and keeps every archive; `--max-bytes 0` forces a rotation of
 any non-empty file. A same-second second rotation gets a `-1` suffix instead of overwriting the first.
+The archive a run just wrote is never pruned by that same run, even if a clock that stepped backwards
+makes its name sort oldest.
+
+Mode 600 is intentional: the audit log names every command and decision, so only the bridge user may
+read it — do not widen it to 664 to match an older file. Run the script as the user that runs the
+bridge (the owner of `audit.jsonl`), never through `sudo`: the fresh live file belongs to whoever runs
+the rotation, so a root-owned `audit.jsonl` would make every later `audit()` append fail. The script
+enforces this and refuses a log owned by another uid with `rotation failed: … is owned by uid N, not
+the current user …`.
 
 Stopping the bridge is not required and not useful: every append opens and closes the file, so a line
 written during the rename lands in the archive and is preserved — the log is never truncated. The
