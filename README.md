@@ -300,7 +300,7 @@ Full runbook — pause, rotate the board token, restore a backup, read a failure
 ## Security model
 
 - **Telegram is untrusted input.** Only chat ids in `telegram.allowChatIds` are served; everything else is logged and dropped.
-- **Board writes require a token.** Every `POST` needs `X-Board-Token`; the page receives it in a `<meta>` tag, scripts must send it. `GET` is open to the tailnet, which is the actual access boundary, except `/api/fs`, the attachment routes and all `/api/brain/*` routes, which need the token.
+- **Board writes require a token.** Every mutating `POST` needs `X-Board-Token`; the page receives it in a `<meta>` tag, scripts must send it. The only tokenless `POST` routes are the read-only aliases `POST /healthz` and `POST /api/catalog`, which write nothing. `GET` is open to the tailnet, which is the actual access boundary, except `/api/fs`, the attachment routes and all `/api/brain/*` routes, which need the token.
 - **The Second Brain view is read-only.** It proxies the brain CLI with a fixed argument vector and
   `shell=False`, never calls `brain put`, and never writes to `~/brain`; note paths are validated against
   traversal and symlinks.

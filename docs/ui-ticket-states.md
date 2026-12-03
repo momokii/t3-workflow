@@ -574,7 +574,8 @@ one interval inside the handler; pause polling when `document.hidden`; or send o
 
 `GET /api/tickets` takes **no token** — by invariant 8 the tailnet is the boundary, and the only read
 routes that need `X-Board-Token` are `GET /api/fs` and `GET /api/tickets/<id>/live` `[code]` + `[measured]`
-(the token is required on every `POST`). Adding per-thread activity therefore publishes, to anything on the tailnet, a coarse
+(the token is required on every mutating `POST`, bar the read-only `POST /healthz` and `POST /api/catalog`
+aliases). Adding per-thread activity therefore publishes, to anything on the tailnet, a coarse
 fingerprint of what this machine is doing right now: which thread is executing a command, at what
 second its last item changed, and whether a review is in flight. It does **not** publish command
 text, file names or message text — the query selects `type`, `status`, `updated_at` and a count, never

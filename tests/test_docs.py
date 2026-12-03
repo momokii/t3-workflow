@@ -148,6 +148,17 @@ class DocsTests(unittest.TestCase):
         operations = flatten((ROOT / "docs" / "operations.md").read_text(encoding="utf-8"))
         self.assertIn("text/plain; version=0.0.4; charset=utf-8", operations)
 
+    def test_the_readme_does_not_claim_every_post_needs_the_token(self) -> None:
+        readme = flatten((ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("Every mutating `POST` needs `X-Board-Token`", readme)
+        self.assertNotIn("Every `POST` needs `X-Board-Token`", readme)
+        # The read-only aliases are named where the rule is stated.
+        self.assertIn("POST /healthz", readme)
+        self.assertIn("POST /api/catalog", readme)
+        ui = flatten((ROOT / "docs" / "ui-ticket-states.md").read_text(encoding="utf-8"))
+        self.assertIn("the token is required on every mutating `POST`", ui)
+        self.assertNotIn("the token is required on every `POST`", ui)
+
     def test_the_run_anchor_row_points_to_the_implemented_check(self) -> None:
         verification = (ROOT / "docs" / "verification-assumptions.md").read_text(encoding="utf-8")
         self.assertIn("the run anchors are now compared before the verdict is parsed", verification)
