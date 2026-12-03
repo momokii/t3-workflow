@@ -115,11 +115,16 @@ rejected instead of being guessed at, so no run can snapshot its own working dir
 does not exist is skipped rather than failing the backup.
 Retention prunes each family independently to the newest 7 snapshots; `--keep 0` keeps everything.
 
-`--offsite PATH` copies the just-written snapshot to a second directory and applies the same retention
-there. It is a copy, not a move: the local snapshot stays complete, an unrelated file in either
-directory is never removed, and a failure writing the offsite copy fails the command. Point it at
-another disk or host (a mounted backup volume, or a Tailscale-reachable machine) so one disk failure
-cannot take both copies.
+`--offsite PATH` copies the just-written snapshot to a second directory and applies the same `--keep`
+policy there: the offsite directory is pruned family by family with the same count as the local one,
+while the copy just written and any unrelated file stay. It is a copy, not a move: the local snapshot
+stays complete, a file that is not a snapshot in either directory is never removed, and a failure
+writing the offsite copy fails the command. Point it at another disk or host (a mounted backup volume,
+or a Tailscale-reachable machine) so one disk failure cannot take both copies.
+
+A backup that cannot complete prints one `backup failed: …` line and exits non-zero instead of a
+traceback, so `t3-backup.service` fails loudly and `OnFailure=t3-alert@%N.service` sends a readable
+message instead of a stack trace.
 
 ## Restore
 

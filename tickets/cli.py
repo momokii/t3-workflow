@@ -20,6 +20,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from backup import (  # noqa: E402
+    DB_KEY,
+    SOURCE_KEYS,
     backup_snapshot,
     default_attachments_dir,
     default_audit_path,
@@ -110,6 +112,27 @@ def print_ticket(ticket: dict, events: list[dict] | None = None) -> None:
         print("  history :")
         for event in events:
             print(f"    - {event['at'][:19]}  {event['kind']}  {event['detail']}")
+
+
+def run_backup(store: TicketStore, args: argparse.Namespace) -> None:
+    """Write one snapshot and print its paths; `main` reports a failure."""
+    snapshot = backup_snapshot(
+        store,
+        Path(args.out),
+        reports_dir=Path(args.reports),
+        attachments_dir=Path(args.attachments),
+        audit_path=Path(args.audit),
+        keep=args.keep,
+        offsite=Path(args.offsite) if args.offsite else None,
+    )
+    print(f"backup: {snapshot[DB_KEY]}")
+    for key in SOURCE_KEYS:
+        if key in snapshot:
+            print(f"backup {key}: {snapshot[key]}")
+    if "offsite" in snapshot:
+        print(f"offsite: {snapshot['offsite']}")
+    for old in snapshot["pruned"]:
+        print(f"pruned: {old.name}")
 
 
 def main() -> int:
@@ -208,23 +231,13 @@ def main() -> int:
         elif args.command == "move":
             print_ticket(store.move(args.ticket, args.status, args.note, force=args.force))
         elif args.command == "backup":
-            snapshot = backup_snapshot(
-                store,
-                Path(args.out),
-                reports_dir=Path(args.reports),
-                attachments_dir=Path(args.attachments),
-                audit_path=Path(args.audit),
-                keep=args.keep,
-                offsite=Path(args.offsite) if args.offsite else None,
-            )
-            print(f"backup: {snapshot['db']}")
-            for key in ("reports", "attachments", "audit"):
-                if key in snapshot:
-                    print(f"backup {key}: {snapshot[key]}")
-            if "offsite" in snapshot:
-                print(f"offsite: {snapshot['offsite']}")
-            for old in snapshot["pruned"]:
-                print(f"pruned: {old.name}")
+            # Expected failures (bad path, full disk, locked database, offsite == out) are
+            # one line for the operator and the timer; a genuine bug keeps its traceback.
+            try:
+                run_backup(store, args)
+            except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
+                print(f"backup failed: {exc}", file=sys.stderr)
+                return 1
         elif args.command == "edit":
             ticket = store.update(
                 args.ticket,

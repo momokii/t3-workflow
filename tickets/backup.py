@@ -12,7 +12,8 @@ into the state directory:
 Families that do not exist are skipped. Retention prunes each family to `keep`
 newest snapshots and never removes the snapshot just written or unrelated files.
 `offsite` is a second directory that receives an independent copy of the same
-snapshot; a copy failure is raised, not swallowed.
+snapshot, pruned with the same `keep` policy; a copy failure is raised, not
+swallowed.
 """
 
 from __future__ import annotations
@@ -26,15 +27,23 @@ STATE_DIR = HOME / ".local/state/t3-workflow"
 BRIDGE_STATE_DIR = HOME / ".local/state/t3-bridge"
 DEFAULT_KEEP = 7
 
-# (glob, is_directory): one family per line, pruned independently.
+# One snapshot family per row: (key, glob, is_directory). `*` is the stamp, so the
+# snapshot name is the glob with the stamp substituted, and the same glob selects what
+# retention may prune. Adding a family is one row here plus its source in
+# `backup_snapshot`.
 FAMILIES = (
-    ("tickets-*.sqlite", False),
-    ("reports-*", True),
-    ("attachments-*", True),
-    ("audit-*.jsonl", False),
+    ("db", "tickets-*.sqlite", False),
+    ("reports", "reports-*", True),
+    ("attachments", "attachments-*", True),
+    ("audit", "audit-*.jsonl", False),
 )
 
-FAMILY_KEYS = ("reports", "attachments", "audit")
+DB_KEY = "db"
+FAMILY_KEYS = tuple(key for key, _, _ in FAMILIES)
+SOURCE_KEYS = tuple(key for key in FAMILY_KEYS if key != DB_KEY)
+
+# The database name also carries the stamp; both come from its family row.
+DB_PREFIX, DB_SUFFIX = next(glob for key, glob, _ in FAMILIES if key == DB_KEY).split("*", 1)
 
 
 def _env_path(name: str, fallback: Path) -> Path:
@@ -79,7 +88,7 @@ def _prune(directory: Path, keep: int, protect: set[Path]) -> list[Path]:
     if keep <= 0:
         return []
     removed = []
-    for pattern, is_directory in FAMILIES:
+    for _, pattern, is_directory in FAMILIES:
         check = Path.is_dir if is_directory else Path.is_file
         entries = sorted(path for path in directory.glob(pattern) if check(path))
         for old in entries[:-keep]:
@@ -114,43 +123,40 @@ def backup_snapshot(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     db = Path(store.backup(out_dir))
-    prefix, suffix = "tickets-", ".sqlite"
-    if not (db.name.startswith(prefix) and db.name.endswith(suffix)):
+    if not (db.name.startswith(DB_PREFIX) and db.name.endswith(DB_SUFFIX)):
         raise RuntimeError(f"unexpected backup name from the store: {db.name}")
-    stamp = db.name[len(prefix):-len(suffix)]
+    stamp = db.name[len(DB_PREFIX):-len(DB_SUFFIX)]
 
-    snapshot = {"stamp": stamp, "db": db}
+    snapshot = {"stamp": stamp, DB_KEY: db}
     sources = {
         "reports": Path(reports_dir).expanduser(),
         "attachments": Path(attachments_dir).expanduser(),
         "audit": Path(audit_path).expanduser(),
     }
-    for key in FAMILY_KEYS:
+    missing = [key for key in SOURCE_KEYS if key not in sources]
+    if missing:
+        raise RuntimeError(f"no source for backup families: {', '.join(missing)}")
+    for key, pattern, is_directory in FAMILIES:
+        if key == DB_KEY:
+            continue
         source = sources[key]
-        if key == "audit":
-            if not source.is_file():
-                continue
-            target = out_dir / f"audit-{stamp}.jsonl"
-        else:
-            if not source.is_dir():
-                continue
-            target = out_dir / f"{key}-{stamp}"
-        snapshot[key] = _copy_path(source, target)
+        check = Path.is_dir if is_directory else Path.is_file
+        if not check(source):
+            continue
+        snapshot[key] = _copy_path(source, out_dir / pattern.replace("*", stamp))
 
-    protect = {snapshot[key].resolve() for key in ("db", *FAMILY_KEYS) if key in snapshot}
+    protect = {snapshot[key].resolve() for key in FAMILY_KEYS if key in snapshot}
     pruned = _prune(out_dir, keep, protect)
 
     if offsite is not None:
         offsite_dir = Path(offsite).expanduser()
         offsite_dir.mkdir(parents=True, exist_ok=True)
-        copied = []
-        for key in ("db", *FAMILY_KEYS):
-            if key not in snapshot:
-                continue
-            remote = _copy_path(snapshot[key], offsite_dir / snapshot[key].name)
-            copied.append(remote)
-        protect_offsite = {path.resolve() for path in copied}
-        pruned.extend(_prune(offsite_dir, keep, protect_offsite))
+        copied = [
+            _copy_path(snapshot[key], offsite_dir / snapshot[key].name)
+            for key in FAMILY_KEYS
+            if key in snapshot
+        ]
+        pruned.extend(_prune(offsite_dir, keep, {path.resolve() for path in copied}))
         snapshot["offsite"] = offsite_dir
 
     snapshot["pruned"] = pruned

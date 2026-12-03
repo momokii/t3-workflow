@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "tickets"))
 
 from backup import (  # noqa: E402
     BRIDGE_STATE_DIR,
+    FAMILIES,
     STATE_DIR,
     backup_snapshot,
     default_attachments_dir,
@@ -238,6 +239,46 @@ class SnapshotTests(unittest.TestCase):
         self.assertTrue(unrelated.is_file())
         self.assertTrue(keep_me.is_file())
 
+    def test_the_family_table_drives_every_snapshot_name(self) -> None:
+        snap = self.snapshot()
+
+        self.assertEqual(
+            {key: snap[key].name for key, _, _ in FAMILIES},
+            {key: pattern.replace("*", snap["stamp"]) for key, pattern, _ in FAMILIES},
+        )
+
+    def test_offsite_retention_shares_the_keep_policy_and_protects_the_snapshot(self) -> None:
+        offsite = self.tmp / "offsite"
+        offsite.mkdir()
+        old = "20200101-000000"
+        for name in (f"tickets-{old}.sqlite", f"audit-{old}.jsonl"):
+            (offsite / name).write_bytes(b"old")
+        for name in (f"reports-{old}", f"attachments-{old}"):
+            (offsite / name).mkdir()
+            (offsite / name / "old.txt").write_text("old")
+        unrelated = offsite / "notes-20200101-000000.txt"
+        unrelated.write_text("keep me")
+        keep_me = offsite / "keep-me.json"
+        keep_me.write_text("{}")
+
+        snap = self.snapshot(keep=1, offsite=offsite)
+
+        # The same `keep` policy prunes the offsite copy, family by family.
+        for key, pattern, _ in FAMILIES:
+            old_path = offsite / pattern.replace("*", old)
+            with self.subTest(family=key):
+                self.assertFalse(old_path.exists(), old_path)
+                self.assertTrue((offsite / snap[key].name).exists(), key)
+        # The primary snapshot stays complete and strangers are never touched.
+        for key, _, _ in FAMILIES:
+            self.assertTrue(snap[key].exists(), key)
+        self.assertTrue(unrelated.is_file())
+        self.assertTrue(keep_me.is_file())
+        self.assertEqual(
+            sorted(path.name for path in snap["pruned"]),
+            sorted(pattern.replace("*", old) for _, pattern, _ in FAMILIES),
+        )
+
     def test_offsite_must_differ_from_the_snapshot_directory(self) -> None:
         with self.assertRaises(ValueError):
             self.snapshot(offsite=self.out)
@@ -356,7 +397,7 @@ class BackupCliTests(unittest.TestCase):
             self.assertTrue(list(out.glob(family)), family)
             self.assertTrue(list(offsite.glob(family)), family)
 
-    def test_cli_offsite_failure_is_a_hard_error(self) -> None:
+    def test_cli_offsite_failure_is_a_clean_error(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="backup-cli-fail-"))
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         config = tmp / "config.json"
@@ -378,7 +419,34 @@ class BackupCliTests(unittest.TestCase):
             capture_output=True, text=True, timeout=30, env=env,
         )
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("Traceback", proc.stderr)
+        self.assertIn("backup failed:", proc.stderr)
+        self.assertIn("not-a-directory", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+
+    def test_cli_reports_an_offsite_inside_the_snapshot_directory_cleanly(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="backup-cli-same-dir-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        config = tmp / "config.json"
+        config.write_text(json.dumps(CONFIG))
+        db = tmp / "t.sqlite"
+        TicketStore(db, config).close()
+        out = tmp / "out"
+        env = dict(
+            os.environ,
+            T3_REPORTS_DIR=str(tmp / "no-reports"),
+            T3_ATTACHMENTS_DIR=str(tmp / "no-attachments"),
+            T3_AUDIT_PATH=str(tmp / "no-audit.jsonl"),
+        )
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "tickets/cli.py"), "--db", str(db),
+             "--config", str(config), "backup", "--out", str(out),
+             "--offsite", str(out)],
+            capture_output=True, text=True, timeout=30, env=env,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("backup failed: offsite must be a different directory", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertFalse(out.exists())
 
     def test_cli_rejects_blank_source_flags_and_writes_no_snapshot(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="backup-cli-blank-flag-"))
