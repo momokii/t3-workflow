@@ -6,9 +6,9 @@ turn the board into a multi-tenant hosted service.
 
 > **Status.** Tasks 1–6 have landed on `hardening/production-readiness`; what remains is the
 > controller-only release step. "Deferred with rulings" is still the record of what is deliberately not
-> being done, and findings this work closed are marked resolved in the source research note. The history
-> rewrite stays documented in [public-release.md](public-release.md) and is not executed by an
-> implementer.
+> being done, and findings this work closed are marked resolved in the source research note. The
+> public history rewrite was executed by the owner on 2026-12-03 and is kept there as a record, not as
+> pending work; it was never an implementer action. See [public-release.md](public-release.md#execution-record).
 
 ## Global constraints
 
@@ -177,10 +177,14 @@ errors.
 
 These are intentional, recorded decisions rather than silent omissions:
 
-- **History rewrite/force-push.** The procedure is documented in `docs/public-release.md`; the actual
-  rewrite is a destructive shared-repository operation, so the controller stops for explicit owner
-  approval after the code tasks. The repository is already public; this is a follow-up operation, not
-  a code change.
+- **History rewrite/force-push — executed by the owner (2026-12-03), kept as a record.** The procedure
+  is `docs/public-release.md`; the rewrite ran on the owner's explicit authorization, outside the
+  implementer loop, so this bullet is history rather than a pending action. `origin` serves `b51c76f`
+  for `main` and `hardening/production-readiness`, both tags were rewritten, a fresh public clone
+  prints nothing for `git log -- HANDOFF.md REVIEW.md`, and the local T3 checkpoint refs keep the old
+  objects by the runbook's preferred option. Evidence and the "what this does not recall" caveat are in
+  [public-release.md](public-release.md#execution-record) and the research note §3.2. The repository is
+  already public; this was a follow-up operation, never a code change.
 - **Browser E2E in CI.** The runtime contract is stdlib-only and the vendored-browser constraint is
   explicit; adding Playwright/npm would be a new test stack. The existing browser smoke is run
   manually after UI changes. If the owner wants CI browser coverage, it is a separate, opt-in test

@@ -2,12 +2,17 @@
 
 This is the **owner's** procedure for the last release-hygiene step of
 [production-readiness-research.md](production-readiness-research.md) §3.2: the old internal
-`HANDOFF.md` and `REVIEW.md` are gone from `HEAD` but still reachable in the published history. It is a
-runbook, not an automation: **nothing here is run by CI, by the watcher, or by an implementing agent.**
-The force-push step is destructive and requires an explicit owner decision every time it is run.
+`HANDOFF.md` and `REVIEW.md` are gone from `HEAD` but were still reachable in the published history
+when this was written. It is a runbook, not an automation: **nothing here is run by CI, by the watcher,
+or by an implementing agent.** The force-push step is destructive and requires an explicit owner decision
+every time it is run.
 
-Every number below was measured in this checkout while writing this file; no command in it was
-executed against GitHub.
+The owner executed this runbook once on 2026-12-03; the evidence is in the
+[Execution record](#execution-record) at the end, because the page stays the procedure for the next
+rewrite (a new tag, or a future leak) as well as the record of that run.
+
+Every number below was measured in this checkout while writing this file; the only commands in this
+page that were ever run against GitHub are listed in the Execution record.
 
 ## 0. Gate
 
@@ -157,9 +162,11 @@ curl -s https://api.github.com/repos/momokii/t3-workflow | grep '"license"'   # 
 ## 6. T3 checkpoint refs — the local second copy
 
 Measured on this checkout: **157** refs under `refs/t3/orchestration-v2/checkpoints/…`, and **97** of
-those trees still contain `HANDOFF.md` (**98** contain `REVIEW.md`). They are local: `git ls-remote
-origin` does not list `refs/t3/*`, and a normal `git push` never sends them. But they keep the old
-blobs alive in this repository, so "the clone looks clean" is not proof that this checkout does.
+those trees still contain `HANDOFF.md` (**98** contain `REVIEW.md`). By the 2026-12-03 run the same
+checkout held **237** such refs with the same 97/98 split (see the Execution record). They are local:
+`git ls-remote origin` does not list `refs/t3/*`, and a normal `git push` never sends them. But they
+keep the old blobs alive in this repository, so "the clone looks clean" is not proof that this
+checkout does.
 
 Choose one, as the owner:
 
@@ -214,3 +221,30 @@ For one bad ref instead of everything: push that single ref back from the backup
 - [ ] Force-push done, fresh clone verified, `make check` green on the rewritten tree (step 5).
 - [ ] Collaborators told to reclone; tokens rotated if there is any doubt (step 5).
 - [ ] Decision recorded for the local T3 checkpoint refs (step 6).
+
+The checklist stays unticked on purpose: it belongs to the next run. The 2026-12-03 run ticked every
+item, with the evidence below.
+
+## Execution record
+
+One run, 2026-12-03 (UTC stamp `20261203-160549`), on the owner's explicit authorization. The steps ran
+in the order written above; nothing here was run by CI or by an implementing agent.
+
+| Item | Evidence from that run |
+|---|---|
+| Backup | `~/releases/t3-workflow-backup-<UTC stamp>/` — `public.git` and `local.git` mirrors, `public.bundle`, `SHA256SUMS`, `tags.txt`, `refs.txt`, `origin-refnames.txt`, and the filter-repo `commit-map` |
+| Rewrite | `git filter-repo --invert-paths --path HANDOFF.md --path REVIEW.md` in `rewrite.git`, a fresh mirror clone; the `commit-map` maps the old tip `fb6bbd2` to `b51c76f` |
+| Force-push | `git push --force --mirror origin` completed; `origin` now serves `b51c76f` for `main` and `hardening/production-readiness` |
+| Tags | `v0.1.0` and `v0.1.1` were rewritten and re-pushed: new tag objects (`5cd8254…`, `97e113c…`) pointing at new commits (`310e3d2…`, `167d0d1…`) instead of the pre-rewrite `365306a…`, `f48ac9c…` |
+| Fresh clone | `git clone https://github.com/momokii/t3-workflow.git` heads `b51c76f`, lists both tags, and prints nothing for `git log --all --oneline -- HANDOFF.md REVIEW.md` |
+| Local T3 refs | **Retained by design** (step 6, preferred option): 237 refs under `refs/t3/orchestration-v2/checkpoints/…`, 97 of their trees still holding `HANDOFF.md` and 98 holding `REVIEW.md`, so this checkout keeps the old objects. T3 owns them; clearing them would go through T3, not through this page |
+
+This checkout's own `refs/tags/*` still resolve to the pre-rewrite tag objects, because a normal fetch
+does not move an existing tag; `git fetch --tags --force` is what updates them. That is not the
+published state — `git ls-remote --tags origin` is the source of truth.
+
+What the record does **not** claim: GitHub may keep pre-rewrite objects reachable for a while, and
+forks, old clones, cached views and every recorded SHA keep their own copy. Collaborators still need to
+reclone, and the board token and the Telegram bot token should be rotated if either was ever captured
+in a terminal session. The rewrite removed context from the published history; it did not recall a
+secret.

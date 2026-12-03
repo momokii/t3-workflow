@@ -220,11 +220,54 @@ class DocsTests(unittest.TestCase):
             "## 7. Rollback",
         ):
             self.assertIn(needle, runbook)
+        # The run is recorded as executed, with the backup, the fresh clone and the retained T3 refs.
+        flat = flatten(runbook)
+        for needle in (
+            "## Execution record",
+            "2026-12-03",
+            "public.bundle",
+            "commit-map",
+            "**Retained by design**",
+            "git ls-remote --tags origin",
+            "does **not** claim",
+        ):
+            self.assertIn(needle, flat)
+        # No personal address is published in the release procedure.
+        self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", runbook))
         self.assertNotIn("public-release", (ROOT / "Makefile").read_text(encoding="utf-8"))
         self.assertNotIn(
             "public-release",
             (ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8"),
         )
+
+    def test_the_history_rewrite_is_recorded_as_executed(self) -> None:
+        """The rewrite ran on 2026-12-03; every doc must say so instead of asking for a decision."""
+        research = flatten((ROOT / "docs" / "production-readiness-research.md").read_text())
+        self.assertIn("resolved: rewritten 2026-12-03", research)
+        for needle in (
+            "**Resolved.** The owner authorized and ran the rewrite on **2026-12-03**",
+            "`origin` now serves `b51c76f`",
+            "rewritten from `fb6bbd2`",
+            "A fresh `git clone` of the public repository",
+            "refs/t3/orchestration-v2/checkpoints/",
+            "pre-rewrite objects reachable for a while",
+            "and forks, old clones, cached pages and pasted SHAs keep",
+            "not secret removal",
+        ):
+            self.assertIn(needle, research, needle)
+        # The old "not done yet" ask is gone; the finding stays only as measurement history.
+        self.assertNotIn("has not been done", research)
+
+        plan = flatten((ROOT / "docs" / "production-readiness-implementation-plan.md").read_text())
+        self.assertIn("executed by the owner (2026-12-03), kept as a record", plan)
+        self.assertIn("rather than a pending action", plan)
+        self.assertNotIn("The history rewrite stays documented in [public-release.md]", plan)
+
+        remediation = flatten((ROOT / "docs" / "code-review-remediation-plan.md").read_text())
+        self.assertIn("The history force-push is no longer deferred", remediation)
+        self.assertIn("**Executed, kept here as a record:**", remediation)
+        # The conditional/P3 items are still deferred; only the history item changed state.
+        self.assertIn("**Deferred, unchanged:** browser CI execution", remediation)
 
     def test_the_stale_passages_match_the_code(self) -> None:
         security = (ROOT / "docs" / "security.md").read_text(encoding="utf-8")

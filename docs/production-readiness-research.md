@@ -18,7 +18,7 @@ data-durability and public-release work, not a failing test.
 | CI | GitHub Actions API, runs for `df9d92a` | `check` completed `success` |
 | Board | `/healthz` | `{"status":"ok", ...}` |
 | Repository | GitHub API | **public**, `license: null` (measured at `df9d92a`; the MIT license was added later — see §3.1) |
-| History | `git log --all --diff-filter=D --name-only` | `HANDOFF.md` and `REVIEW.md` still reachable in history |
+| History | `git log --all --diff-filter=D --name-only` | `HANDOFF.md` and `REVIEW.md` were still reachable in history at `df9d92a`; rewritten 2026-12-03, see §3.2 |
 | Hard-coded secrets | history-wide grep for common token shapes | none found in that scoped search (not proof no secret ever existed) |
 | Browser tests in repo | `find` for `*e2e*` / `*playwright*` | none; browser checks were manual scripts outside the repo |
 
@@ -69,26 +69,44 @@ smallest option and is compatible with T3 Code and Cytoscape (both MIT); Apache-
 if an explicit patent grant matters. This is a legal choice, not an engineering one, so it should not be
 picked silently by an agent. No dependency or destructive operation is involved.
 
-### 3.2 P1 — Public history still exposes the old internal handoff and review
+### 3.2 P1 — Public history still exposes the old internal handoff and review (resolved: rewritten 2026-12-03)
 
-`HANDOFF.md` and `REVIEW.md` are deleted from `HEAD`, but both are still reachable in the public
-history. The first historical copy of `HANDOFF.md` contains real machine details such as
-`/home/kelanach`, the tailnet address `100.124.184.116` and ticket ids `T-0001`–`T-0003` (measured with
-`git show`). `REVIEW.md` contains the internal review record. The current screenshots under
-`board/static/shots/` are public too; audit them for private project names before an announcement.
+> **Resolved.** The owner authorized and ran the rewrite on **2026-12-03** with the procedure in
+> [public-release.md](public-release.md): `git filter-repo` in a fresh mirror clone, then
+> `git push --force --mirror origin`. `origin` now serves `b51c76f` for both `main` and
+> `hardening/production-readiness` (the tip was rewritten from `fb6bbd2`), and the tags `v0.1.0` and
+> `v0.1.1` were rewritten too — new tag objects, new target commits — because both carried
+> `REVIEW.md`. A fresh `git clone` of the public repository, checked at that time, heads `b51c76f`,
+> lists both tags, and prints nothing for `git log --all --oneline -- HANDOFF.md REVIEW.md`.
+>
+> What the rewrite does **not** do: the local T3 checkpoint refs
+> (`refs/t3/orchestration-v2/checkpoints/…`) were left in place — the runbook's preferred option, since
+> T3 owns them — so this checkout still holds the old objects (**237** refs, **97** trees with
+> `HANDOFF.md` and **98** with `REVIEW.md`). Its `refs/tags/*` also still resolve to the pre-rewrite tag
+> objects until a forced tag fetch updates them. And nothing here recalls a copy: GitHub can keep
+> pre-rewrite objects reachable for a while, and forks, old clones, cached pages and pasted SHAs keep
+> their own. This is context/privacy hygiene, not secret removal; rotate the board and Telegram tokens
+> if either was ever captured. The measurement below records the state at `df9d92a`.
+
+`HANDOFF.md` and `REVIEW.md` were deleted from `HEAD` but both stayed reachable in the public history.
+The first historical copy of `HANDOFF.md` contains real machine details such as `/home/kelanach`, the
+tailnet address `100.124.184.116` and ticket ids `T-0001`–`T-0003` (measured with `git show`).
+`REVIEW.md` contains the internal review record. The current screenshots under `board/static/shots/`
+are public too; audit them for private project names before an announcement.
 
 A scoped history grep found no token-shaped strings, so the immediate secret exposure is not
 demonstrated. That is not a guarantee: if the board token or a Telegram token was ever in a terminal
 paste captured in history, rotate it. The stronger finding is privacy/context exposure, not a leaked
 credential.
 
-**Smallest action:** rewrite the public history with `git filter-repo` (or GitHub's documented
-procedure), force-push all branches and tags, then tell collaborators to reclone. The repository already
-has tags `v0.1.0` and `v0.1.1`; the rewrite must cover them, and the local T3 checkpoint refs
-(`refs/t3/orchestration-v2/...`) are a second copy of the old objects that a filter operation in this
-checkout will not magically clean. GitHub's docs warn that the rewrite is irreversible and that the
-cleanup ends with `git push --force --mirror origin` `[S5]`. **This is destructive and has not been
-done**; it needs an explicit owner decision and a backup clone first.
+**Action taken:** rewrite the public history with `git filter-repo` (or GitHub's documented procedure),
+force-push all branches and tags, then tell collaborators to reclone. The rewrite had to cover the tags
+`v0.1.0` and `v0.1.1`, and the local T3 checkpoint refs (`refs/t3/orchestration-v2/...`) are a second
+copy of the old objects that a filter operation in this checkout does not clean. GitHub's docs warn
+that the rewrite is irreversible and that the cleanup ends with `git push --force --mirror origin`
+`[S5]`. The backup mirror, bundle and `commit-map` from the executed run are kept under
+`~/releases/t3-workflow-backup-<UTC stamp>/`; the evidence list is in
+[public-release.md](public-release.md#execution-record).
 
 ### 3.3 P1 — Backups omit attachments and the audit log, and live on the same disk
 
@@ -262,9 +280,11 @@ restarts. They are maintainability/UX debt, not correctness or security blockers
 
 1. ~~**Owner decision: license.** Add `LICENSE` and a README line. This is the only P0 for a public
    release and cannot be chosen by an agent.~~ **Done:** MIT is committed — see §3.1.
-2. **Owner decision: history.** Back up the checkout, rewrite `main` and tags, force-push, and handle
-   the local T3 checkpoint refs. Rotate the board token if there is any uncertainty. If the answer is
-   “keep the history private,” stop calling the repository release-complete.
+2. ~~**Owner decision: history.** Back up the checkout, rewrite `main` and tags, force-push, and handle
+   the local T3 checkpoint refs. Rotate the board token if there is any uncertainty.~~ **Done:** the
+   owner authorized and executed the rewrite on 2026-12-03; the public clone is clean and the local T3
+   checkpoint refs are retained by design — see §3.2 and
+   [public-release.md](public-release.md#execution-record).
 3. **No-regret public-release work:** add `SECURITY.md`, fix the two stale docs, add
    `permissions: contents: read` and a timeout to CI. **Done:** all four (see §3.7 and §3.9).
 4. **Durability:** add attachments + audit to backups, test a restore, and copy snapshots off the

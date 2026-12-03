@@ -20,8 +20,10 @@ Base: `035fb59` on `hardening/production-readiness`. Worktree:
 ## Rulings carried into this plan
 
 - **Historical commit atomicity/docs-in-same-commit findings are accepted, not rewritten.** The branch
-  is already pushed; fixing commit boundaries would require a destructive rewrite the owner has not
-  approved. Current `docs/api.md` will be complete; the historical fact stays in the ledger.
+  was already pushed; fixing commit boundaries would need a destructive rewrite. The owner authorized
+  one public history rewrite on 2026-12-03, but it removed `HANDOFF.md`/`REVIEW.md` only — it did not
+  re-split commit boundaries — so that reconstruction is still out of scope. Current `docs/api.md` is
+  complete; the historical fact stays in the ledger.
 - **Missing `Content-Length` remains a `400`; `Content-Length: 0` remains `{}`.** The plan contained
   both “reject a missing Content-Length” and “keep empty-body behaviour”; the security rule wins, no
   in-repo client depends on the missing header, and the docs state it. Cost if wrong: a hypothetical
@@ -33,8 +35,10 @@ Base: `035fb59` on `hardening/production-readiness`. Worktree:
 - **CSP hash, report nonce, explicit blank-path rejection, unified health payload, and the stricter
   restore are accepted as necessary security/correctness work even though the task text did not name
   them.** Each has a test and an owning doc.
-- **Conditional/P3 deferrals remain as previously ruled:** history force-push, browser E2E in CI,
-  automatic discovery approval, PDF modal, JS split, persistent rate limiter.
+- **Conditional/P3 deferrals remain as previously ruled:** browser E2E in CI, automatic discovery
+  approval, PDF modal, JS split, persistent rate limiter. The history force-push is no longer deferred:
+  the owner executed it on 2026-12-03 (`docs/public-release.md#execution-record`, research §3.2) and it
+  is recorded, not pending.
 
 ## Task 1: Close API/documentation contract gaps
 
@@ -150,8 +154,10 @@ Rulings that stay accepted rather than fixed:
   covered by `tests/test_backup.py` and documented in `docs/operations.md`.
 - **Historical commits are not re-split.** `docs/api.md` was completed in a later commit than the code it
   describes, and the branch is already pushed; correcting commit boundaries would need a destructive
-  rewrite the owner has not approved. `docs/public-release.md` keeps that decision owner-gated, and the
-  current documentation is complete and guarded by `tests/test_docs.py`.
+  rewrite. The owner did authorize the public history rewrite on 2026-12-03, but it removed the two
+  private files and left the commit boundaries as they were, so this ruling stands.
+  `docs/public-release.md` records that run and keeps the procedure owner-gated, and the current
+  documentation is complete and guarded by `tests/test_docs.py`.
 - **Conditional/P3 items remain deferred.** Browser E2E in CI, automatic-discovery approval, the PDF
   modal, the JS split and a persistent rate limiter each need new product state, a dependency or a wider
   deployment change; they are listed under *Deferred, unchanged* below and none is required for the
@@ -159,6 +165,7 @@ Rulings that stay accepted rather than fixed:
 
 ## Deferred, unchanged
 
-History rewrite/force-push, browser CI execution, automatic discovery approval, PDF modal, JS split,
-persistent rate limiter. The first is owner-gated by `docs/public-release.md`; the rest are P3 or need
-new product state/dependencies.
+**Executed, kept here as a record:** the history rewrite/force-push (owner-authorized, 2026-12-03; see
+`docs/public-release.md#execution-record`). **Deferred, unchanged:** browser CI execution, automatic
+discovery approval, PDF modal, JS split, persistent rate limiter — each is P3 or needs new product
+state/dependencies.
