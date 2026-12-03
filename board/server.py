@@ -1034,7 +1034,13 @@ class Handler(BaseHTTPRequestHandler):
                     store.close()
                 return
             try:
-                text = store.report_html(ticket_id) if as_html else store.report(ticket_id)
+                # A live `?format=html` request is opened as a standalone page as often as it is
+                # fed to the board's dialog, so it is a full document: its own `<head>`, favicon
+                # and `<style>` (nonced by `_nonced_html`). The dialog parses out its `<main>`.
+                text = (
+                    store.report_html(ticket_id, document=True) if as_html
+                    else store.report(ticket_id)
+                )
             except TicketError as exc:
                 # A deleted ticket keeps its report: the file is the evidence that outlives
                 # the row, and the delete path writes it before removing anything.

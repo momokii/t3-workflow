@@ -342,7 +342,11 @@ Returns `text/markdown`: status, project, profile, thread, test command, descrip
 
 `?format=json` returns the named sections the board's tabs render: `{"sections": [{"id", "title",
 "lead", "html"}]}` (Summary, Test command, What was asked, Evidence, Independent review, History).
-`?format=html` returns the same report as an HTML fragment, built by the server with every ticket field escaped. The board inserts it into the report dialog; the release also writes a standalone `T-xxxx.html` page next to the markdown, and that page is what Telegram receives as the report document.
+`?format=html` returns the same report as a standalone HTML **document**: its own `<head>` with the
+board's `/static/favicon.svg`, plus one `<style>` the board tags with the response nonce. Every
+ticket field is escaped. A browser can open the URL directly; the board's report dialog parses out
+the document's `<main>` for its single-panel fallback. The release writes the same document as a
+`T-xxxx.html` page next to the markdown, and that page is what Telegram receives.
 
 ```bash
 curl -s http://127.0.0.1:8787/api/report/T-0001 | head -20

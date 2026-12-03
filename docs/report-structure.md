@@ -32,7 +32,8 @@ without a verdict has no Independent review section. The report is still the fin
 
 - **Board**: the card's **report** action opens `dlg-report`, with one tab per section. It opens on
   **Summary**; click **Independent review** only when you want the reviewer's verdict and findings.
-- **Full page**: `GET /api/report/T-xxxx?format=html` renders the same sections as a standalone page.
+- **Full page**: `GET /api/report/T-xxxx?format=html` serves that same document, with the response
+  nonce on its `<style>`, so the URL can be opened directly in a browser and looks like the saved page.
 - **Raw markdown**: `GET /api/report/T-xxxx`; the dialog's **Open raw markdown** link points here.
 - **JSON sections**: `GET /api/report/T-xxxx?format=json` returns `{sections: [...]}` for tooling.
 - **Telegram**: on `done`, the bridge sends the HTML page as a document.

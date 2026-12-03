@@ -743,6 +743,13 @@ class BoardApiTests(unittest.TestCase):
         response, raw = self.request("GET", "/api/report/T-0001?format=html")
         self.assertEqual(response.status, 200)
         self.assertIn("text/html", response.headers.get("Content-Type", ""))
+        # A live request is a full document, exactly like the archived page: a head, the board's
+        # own favicon and one nonced `<style>` (the CSP is nonce-only, so an unnonced page is
+        # unstyled and the browser asks for a /favicon.ico the board does not serve).
+        self.assertTrue(raw.startswith("<!doctype html>"), raw[:40])
+        self.assertIn('<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">', raw)
+        self.assertIn("<main>", raw)
+        self.assertRegex(raw, r'<style nonce="[^"]+">')
         self.assertIn("Independent review", raw)
         self.assertIn("Started", raw)   # the two renderers share one fact list
         self.assertIn("&lt;script&gt;", raw)
@@ -767,7 +774,7 @@ class BoardApiTests(unittest.TestCase):
         self.assertIn("href=\"/static/favicon.svg\"", raw)
 
     def test_report_pages_carry_the_response_nonce_on_their_style(self) -> None:
-        """An HTML report body is nonced per response; the archived page keeps its `<style>`."""
+        """Live and archived report pages both carry the response nonce on their `<style>`."""
         store = TicketStore(self.db, self.config)
         store.attach_verifier("T-0001", "rev-1", "run-1", "pi", "m", "baseline")
         store.close()
@@ -779,20 +786,29 @@ class BoardApiTests(unittest.TestCase):
             csp = response.headers.get("Content-Security-Policy", "")
             self.assertNotIn("unsafe-inline", csp, stage)
             # Only `_nonced_html` sets the response nonce, so a nonce in the header proves this
-            # HTML body went through it — the live body is a fragment with no `<style>` yet.
+            # HTML body went through it — both the live document and the archived page carry a
+            # `<style>` of their own, and it must declare that nonce.
             match = re.search(r"'nonce-([^']+)'", csp)
             self.assertIsNotNone(match, stage)
-            for attrs in re.findall(r"<style([^>]*)>", raw):
+            styles = re.findall(r"<style([^>]*)>", raw)
+            self.assertTrue(styles, stage)
+            for attrs in styles:
                 self.assertIn(f'nonce="{match.group(1)}"', attrs, stage)
             return match.group(1), raw
 
-        html_page("live")
+        _, live = html_page("live")
+        # The live page is a document, not the dialog's fragment: the head is what lets a browser
+        # opened straight at this route find the favicon and apply the nonced stylesheet.
+        self.assertTrue(live.startswith("<!doctype html>"), live[:40])
+        self.assertIn('<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">', live)
+        self.assertLess(live.index('<link rel="icon"'), live.index("</head>"))
+
         store = TicketStore(self.db, self.config)
         store.delete("T-0001")           # writes the archived page before removing the row
         store.close()
         nonce, raw = html_page("deleted")
-        # The archived report is a full document: un-nonced, `style-src 'self' 'nonce-…'`
-        # drops its `<style>` block and the page renders unstyled.
+        # The archived report is a full document, un-nonced until `_nonced_html` tags it:
+        # `style-src 'self' 'nonce-…'` drops an unnonced `<style>` and the page renders unstyled.
         styles = re.findall(r"<style([^>]*)>", raw)
         self.assertTrue(styles)
         for attrs in styles:

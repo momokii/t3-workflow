@@ -1707,10 +1707,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
         const response = await track(fetch(`/api/report/${ticket.id}?format=html`, { cache: 'no-store' }));
         if (!response.ok) throw err;
         const page = await response.text();
+        // The route serves a full document, so parse it and take only its <main>: the standalone
+        // page's head, favicon and body styles must not leak into the board.
         const parsed = new DOMParser().parseFromString(page, 'text/html');
         const main = parsed.querySelector('main');
-        // Only the <main> content: the standalone page's body/main styles must not leak into the board.
-        // Only our own generated page, and only its <main>: its styles cannot reach the board.
         document.getElementById('report-body').innerHTML = main ? main.innerHTML : page;
         setStatus(document.getElementById('report-status'),
           'Showing the saved report: the ticket row is gone, so the tabbed sections are not available.');

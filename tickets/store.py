@@ -996,7 +996,7 @@ class TicketStore:
 
     def report_html(self, ticket_id: str, document: bool = False, ticket: dict | None = None,
                     events: list[dict] | None = None) -> str:
-        """The report as one page: a fragment for the board, a document for disk and Telegram."""
+        """The report as one page: a fragment, or a full document for every served page."""
         ticket = ticket or self.get(ticket_id)
         esc = escape
         sections = self.report_sections(ticket_id, ticket=ticket, events=events)

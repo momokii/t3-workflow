@@ -566,6 +566,11 @@ class HtmlReportTests(unittest.TestCase):
         self.assertTrue(page.startswith("<!doctype html>"))
         self.assertIn("<main>", page)
         self.assertIn("readable", page)
+        # The document is exactly the fragment inside a head and a main, so the dialog's
+        # `querySelector('main')` sees the same sections it always did.
+        fragment = self.store.report_html(ticket["id"])
+        self.assertIn(fragment, page)
+        self.assertLess(page.index("<main>"), page.index(fragment))
 
     def test_the_standalone_page_links_the_board_favicon(self) -> None:
         ticket = self.store.add("readable", "/tmp/p", model_profile="fast")
