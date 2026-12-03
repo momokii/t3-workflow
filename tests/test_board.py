@@ -764,6 +764,7 @@ class BoardApiTests(unittest.TestCase):
         response, raw = self.request("GET", "/api/report/T-0001?format=html")
         self.assertEqual(response.status, 200)
         self.assertIn("T-0001", raw)
+        self.assertIn("href=\"/static/favicon.svg\"", raw)
 
     def test_report_pages_carry_the_response_nonce_on_their_style(self) -> None:
         """An HTML report body is nonced per response; the archived page keeps its `<style>`."""

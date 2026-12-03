@@ -1022,6 +1022,10 @@ class TicketStore:
         return (
             "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+            # The standalone page is served by the board too, so it names the board's own
+            # favicon instead of leaving the browser to ask for a missing /favicon.ico.
+            # Saved as a file the link is inert, which costs nothing and breaks nothing.
+            "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/static/favicon.svg\">\n"
             f"<title>{esc(ticket['id'])} · {esc(ticket['title'])}</title>\n"
             f"<style>{self.REPORT_STYLE}</style>\n</head>\n<body>\n<main>\n"
             f"{fragment}\n</main>\n</body>\n</html>\n"

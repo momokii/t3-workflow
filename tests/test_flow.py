@@ -567,6 +567,18 @@ class HtmlReportTests(unittest.TestCase):
         self.assertIn("<main>", page)
         self.assertIn("readable", page)
 
+    def test_the_standalone_page_links_the_board_favicon(self) -> None:
+        ticket = self.store.add("readable", "/tmp/p", model_profile="fast")
+        page = self.store.report_html(ticket["id"], document=True)
+        self.assertIn('<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">', page)
+        self.assertLess(page.index("<link rel=\"icon\""), page.index("</head>"))
+
+    def test_the_fragment_carries_no_document_head(self) -> None:
+        ticket = self.store.add("readable", "/tmp/p", model_profile="fast")
+        fragment = self.store.report_html(ticket["id"])
+        self.assertNotIn("<head>", fragment)
+        self.assertNotIn("favicon.svg", fragment)
+
 
 class ReviewLabelTests(unittest.TestCase):
     def setUp(self) -> None:
