@@ -266,8 +266,8 @@ Both ages are `null` when their source is missing: no watcher heartbeat has been
 and from the snapshot's UTC filename stamp — so a host in another timezone cannot skew them. A null
 backup age means "no backup", not "a fresh one".
 
-`GET /metrics` serves the same aggregates as Prometheus text (`text/plain; version=0.0.4`), so a
-tailnet scraper needs no extra service or exporter:
+`GET /metrics` serves the same aggregates as Prometheus text
+(`text/plain; version=0.0.4; charset=utf-8`), so a tailnet scraper needs no extra service or exporter:
 
 ```bash
 curl -fsS "http://$BOARD_HOST:8787/metrics"

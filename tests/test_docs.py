@@ -14,6 +14,11 @@ DOCS = ["README.md", "SECURITY.md", "AGENTS.md", "RESEARCH.md", "CHANGELOG.md"] 
 ]
 
 
+def flatten(text: str) -> str:
+    """Collapse every run of whitespace so prose assertions survive rewrapping."""
+    return " ".join(text.split())
+
+
 class DocsTests(unittest.TestCase):
     def test_relative_links_resolve(self) -> None:
         broken = []
@@ -123,22 +128,25 @@ class DocsTests(unittest.TestCase):
         self.assertNotIn("documented but not implemented", verification)
 
     def test_api_doc_documents_the_body_handling(self) -> None:
-        api = (ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+        api = flatten((ROOT / "docs" / "api.md").read_text(encoding="utf-8"))
         for needle in (
             "1 000 000 bytes",
             "a watcher run is already active",
-            "missing, negative or",
-            "`Content-Length: 0` is not",
+            "a length that is missing, negative or not an integer is `400`",
+            "`Content-Length: 0` is accepted",
             "parses as `{}`",
             "| `413` |",
         ):
             self.assertIn(needle, api)
 
     def test_api_doc_documents_the_health_alias_and_the_metrics_content_type(self) -> None:
-        api = (ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+        api = flatten((ROOT / "docs" / "api.md").read_text(encoding="utf-8"))
         self.assertIn("POST /healthz", api)
         self.assertIn("tokenless legacy alias", api)
+        self.assertIn("POST /api/catalog", api)
         self.assertIn("text/plain; version=0.0.4; charset=utf-8", api)
+        operations = flatten((ROOT / "docs" / "operations.md").read_text(encoding="utf-8"))
+        self.assertIn("text/plain; version=0.0.4; charset=utf-8", operations)
 
     def test_the_run_anchor_row_points_to_the_implemented_check(self) -> None:
         verification = (ROOT / "docs" / "verification-assumptions.md").read_text(encoding="utf-8")

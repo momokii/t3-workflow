@@ -1,6 +1,6 @@
 # Board HTTP API
 
-The board is a single Python file (`board/server.py`) serving one page and a small JSON API. It binds the Tailscale interface by default; `GET` is open to anyone on the tailnet, and every mutating `POST` requires the token (`POST /healthz`, a legacy read-only probe alias, is the one exception).
+The board is a single Python file (`board/server.py`) serving one page and a small JSON API. It binds the Tailscale interface by default; `GET` is open to anyone on the tailnet, and every mutating `POST` requires the token; the two read-only `POST` aliases, `POST /healthz` and `POST /api/catalog`, are the exceptions and write nothing.
 
 ```
 POST /api/tickets                      create a ticket
@@ -12,6 +12,7 @@ POST /api/projects                     register a T3 project
 POST /api/projects/<id>/remove         remove a project and all of its threads (confirm = title)
 POST /api/threads/<thread>/adopt       adopt a T3 thread as a ticket
 POST /healthz                          legacy alias for GET /healthz: same JSON, no token
+POST /api/catalog                      legacy alias for GET /api/catalog: same JSON, no token
 
 GET  /                                 the board page
 GET  /guide                            how it works: lifecycle, test command, models, limits
@@ -40,20 +41,22 @@ from this machine — on both attachment routes, and on every `/api/brain/*` rou
 and uploaded files are private. The token comes from `--token`, or
 `T3_BOARD_TOKEN` in the environment (the systemd unit reads it from
 `~/.config/t3-workflow/board.env`). A missing or wrong token returns `401 {"error": "invalid token"}`.
-`POST /healthz` is the one tokenless `POST`: it is a read-only legacy probe alias and writes nothing
-(see [GET /healthz and POST /healthz](#get-healthz-post-healthz-and-get-metrics)).
+Two `POST` routes are tokenless: `POST /healthz` and `POST /api/catalog` are read-only legacy aliases
+that answer with the same JSON as their `GET` counterpart and write nothing (see
+[GET /healthz and POST /healthz](#get-healthz-post-healthz-and-get-metrics) and the `GET /api/catalog`
+section below).
 The brain routes refuse every request when no token is configured, even if the rest of the board runs
 in its tokenless development mode. Attachment routes follow the normal board rule: the token is required
 when one is configured; a deliberately tokenless development board is open like its other routes.
 
 JSON bodies are bounded **before** they are read. Every `POST` that takes a JSON object requires a
-`Content-Length` and caps it at 1 000 000 bytes (`Handler.max_json_bytes`): a missing, negative or
-non-integer length is `400` and an over-cap length is `413`, both answered without reading the body, so
-an advertised megabyte never gets allocated (`tests/test_board.py`). A request without a
-`Content-Length` is refused; one with `Content-Length: 0` is not — an empty body parses as `{}`, which
-each route then validates like any other payload (`POST /api/tickets/<id>/delete` without a body answers
-`400` for its missing `confirm`, not for its length). The attachment upload is the exception — it takes
-raw bytes with its own 20 MB cap. A body that is not UTF-8 JSON is `400`.
+`Content-Length` and caps it at 1 000 000 bytes (`Handler.max_json_bytes`): a length that is missing,
+negative or not an integer is `400`, and an over-cap length is `413` — both answered without reading the
+body, so an advertised megabyte never gets allocated (`tests/test_board.py`). A request without a
+`Content-Length` header is refused, but one that sends `Content-Length: 0` is accepted: the empty body
+parses as `{}`, which each route then validates like any other payload (`POST /api/tickets/<id>/delete`
+without a body answers `400` for its missing `confirm`, not for its length). The attachment upload is the
+exception — it takes raw bytes with its own 20 MB cap. A body that is not UTF-8 JSON is `400`.
 
 Start it:
 
@@ -79,8 +82,9 @@ Both `GET` routes are open on the tailnet boundary and expose only aggregate num
 titles, attachment names or tokens. `POST /healthz` is a **tokenless legacy alias** kept for an older
 probe that posts: it does not read a body, needs no `X-Board-Token`, and answers `200` with exactly the
 payload `GET /healthz` returns — both call the same builder, so the two cannot drift
-(`tests/test_board.py::test_healthz_post_returns_the_same_payload_as_get`). It is the only `POST` on the
-board without the token, and it mutates nothing. `/healthz` adds three fields to the container healthcheck:
+(`tests/test_board.py::test_healthz_post_returns_the_same_payload_as_get`). `POST /api/catalog` is the
+other tokenless `POST`, under the same read-only rule; neither mutates anything. `/healthz` adds three
+fields to the container healthcheck:
 
 ```json
 {
@@ -175,6 +179,9 @@ board can render `2/2` without guessing. Use `GET /api/report/<id>` or the CLI t
 ## GET /api/catalog
 
 Everything the model pickers need, read from `~/.t3/caches/<instanceId>.json`.
+
+`POST /api/catalog` is a **tokenless legacy alias** for this route: it reads no body, answers `200` with
+the same snapshot, and writes nothing. It exists so a caller that already posts can keep doing so.
 
 ```bash
 curl -s http://127.0.0.1:8787/api/catalog | python3 -m json.tool | head -30
