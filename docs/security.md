@@ -64,9 +64,36 @@ attachments, and run a test command on this machine.
    requests as authorized, including attachments. Never expose a tokenless board on a tailnet/LAN.
 2. **Read routes are tailnet-readable.** Do not put the board on a public interface. Tailscale is the
    access boundary; the token is not an authentication system for reads.
-3. **Test commands are shell execution by design.** `test_cmd` and automatic discovery can run arbitrary
-   shell in the project directory as this user. Only use trusted projects/agents, keep the board token
-   private, and use approval gates for sensitive work.
+3. **Test commands are shell execution by design, with host-wide reach.** `test_cmd` and automatic
+   discovery (the `TEST COMMAND:` line a dev thread returns) run through `shell=True` in the project
+   directory as the user that owns `t3-watcher`, with no sandbox, no privilege drop and no namespace.
+   Concretely, a ticket's test command can:
+   - **touch any file that user can**: not just the project, but SSH keys, `board.env`, the ticket
+     database, the vault and the other checkouts;
+   - **reach every process that user owns**: the command is a child of the watcher, so it can signal or
+     replace the board and the bridge. The 1800 s `TEST_TIMEOUT` bounds wall time and kills the shell,
+     not necessarily its grandchildren;
+   - **consume the whole host**: CPU, memory, `/tmp` and the uplink are shared with the board and the
+     watcher, so one runaway test can make the control plane unresponsive or the disk full. Nothing
+     limits its size;
+   - **read the watcher's environment**, so any secret exported into that unit is visible to it.
+   Treat `test_cmd` exactly like `ssh` access as this user. Only use trusted projects and agents, keep
+   the board token private, and use approval gates for sensitive work.
+
+   **Optional resource limits — documented, not implemented.** The watcher applies no resource limit and
+   nothing in this repository wraps `test_cmd`; the command runs as written. If you want a ceiling, put
+   it in the ticket's own command as a transient scope:
+
+   ```bash
+   systemd-run --user --scope -p MemoryMax=4G -p CPUQuota=200% -p TasksMax=512 -- make test
+   ```
+
+   `--scope` matters: the command runs in a transient unit but stays in the caller's process tree, so
+   `subprocess.run` still sees the real exit code and the test stage keeps deciding from exit codes. A
+   transient *service* (`systemd-run` without `--scope`) returns as soon as the job is queued, which
+   would make every test look like a pass. `MemoryMax` kills the scope at the limit (exit 137, so the
+   ticket blocks instead of passing), `CPUQuota` only throttles, and `TasksMax` caps forks. This is a
+   guard rail against accidents, not a sandbox: the command still runs as your user with your files.
 4. **Rate limits are per process and per client address.** They are a guard rail, not a shared store.
    A token holder can still trigger expensive work; do not share the token. Stop automation if the
    host is compromised.

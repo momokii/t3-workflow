@@ -100,6 +100,47 @@ class DocsTests(unittest.TestCase):
         lowered = workflow.lower()
         for forbidden in ("contents: write", "pull_request_target", "node", "npm", "playwright"):
             self.assertNotIn(forbidden, lowered)
+        # Every action is pinned to a full commit SHA, so a moved or retagged release cannot
+        # change what CI runs; the release the SHA belongs to is named beside it.
+        refs = re.findall(r"uses:\s*(\S+)", workflow)
+        self.assertTrue(refs, "the workflow must use at least one action")
+        for ref in refs:
+            name, _, pin = ref.partition("@")
+            self.assertRegex(pin, r"^[0-9a-f]{40}$", f"{name or ref} must be pinned to a commit SHA")
+            self.assertRegex(
+                workflow, rf"(?m){re.escape(ref)}[ \t]+#[ \t]*v\d+\.\d+\.\d+[ \t]*$",
+                f"{name} must name its release in a trailing comment",
+            )
+
+    def test_the_audit_rotation_runbook_matches_the_script(self) -> None:
+        operations = flatten((ROOT / "docs" / "operations.md").read_text(encoding="utf-8"))
+        for needle in ("## Rotate the audit log", "scripts/rotate_audit.py", "--dry-run",
+                       "--max-bytes", "--keep", "no timer",
+                       "~/.local/state/t3-bridge/audit.jsonl"):
+            self.assertIn(needle, operations)
+        script = (ROOT / "scripts" / "rotate_audit.py").read_text(encoding="utf-8")
+        for flag in ("--path", "--max-bytes", "--keep", "--dry-run"):
+            self.assertIn(f'"{flag}"', script, f"the script must implement {flag}")
+        self.assertIn("10 * 1024 * 1024", script)
+        self.assertIn("DEFAULT_KEEP = 7", script)
+        # Documented, scheduled by nobody: no timer and no unit runs the rotation.
+        for name in ("Makefile", ".github/workflows/check.yml"):
+            self.assertNotIn("rotate_audit", (ROOT / name).read_text(encoding="utf-8"), name)
+        deploy = " ".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((ROOT / "deploy").rglob("*"))
+            if path.is_file()
+        ) if (ROOT / "deploy").is_dir() else ""
+        self.assertNotIn("rotate_audit", deploy)
+
+    def test_the_test_command_resource_limits_are_documented_as_optional(self) -> None:
+        security = flatten((ROOT / "docs" / "security.md").read_text(encoding="utf-8"))
+        for needle in ("systemd-run --user --scope", "MemoryMax", "CPUQuota", "exit 137",
+                       "documented, not implemented", "The watcher applies no resource limit",
+                       "TEST_TIMEOUT"):
+            self.assertIn(needle, security)
+        # The doc must not claim the limit is applied by this repository.
+        self.assertNotIn("the watcher runs test commands in a scope", security.lower())
 
     def test_production_readiness_notes_are_repository_docs(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")

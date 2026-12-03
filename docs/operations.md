@@ -200,6 +200,42 @@ copies for that older snapshot.
 
 Verification that the restore worked: `tickets/cli.py list` shows the tickets from that snapshot, `pending_approvals()` is consistent (no orphan `approval_id`), the attachment check prints an empty list, and the board loads with the same counts.
 
+## Rotate the audit log
+
+The bridge appends one JSON line per command and decision to
+`~/.local/state/t3-bridge/audit.jsonl` and never truncates it, so the file grows for the life of the
+install. Rotation is bounded and manual:
+
+```bash
+python3 scripts/rotate_audit.py --dry-run                        # report, change nothing
+python3 scripts/rotate_audit.py                                 # rotate above 10 MiB, keep 7
+python3 scripts/rotate_audit.py --max-bytes 1048576 --keep 14   # tighter threshold, longer history
+python3 scripts/rotate_audit.py --path /tmp/audit.jsonl --keep 0 # another log, keep every rotation
+```
+
+A run that finds the file at or under `--max-bytes` (default 10 MiB) does nothing at all: nothing is
+rotated and nothing is deleted, so no unrotated line is ever lost. Above the threshold the live file is
+renamed to `audit.jsonl.YYYYMMDDTHHMMSSZ` with one atomic `os.replace` in the same directory, a fresh
+empty `audit.jsonl` is created with mode 600, and only then are archives beyond `--keep` (default 7)
+removed, oldest first. `--keep 0` rotates and keeps every archive; `--max-bytes 0` forces a rotation of
+any non-empty file. A same-second second rotation gets a `-1` suffix instead of overwriting the first.
+
+Stopping the bridge is not required and not useful: every append opens and closes the file, so a line
+written during the rename lands in the archive and is preserved — the log is never truncated. The
+archives are plain JSONL, one per rotation, and sort oldest first:
+
+```bash
+ls -1 ~/.local/state/t3-bridge/audit.jsonl.*                    # archives, oldest first
+tail -n 50 "$(ls -1t ~/.local/state/t3-bridge/audit.jsonl.* | head -1)"  # the newest archive
+```
+
+Nothing schedules this: there is no timer, the script is not wired into `make check`, and
+`t3-backup.timer` snapshots the live file exactly as it is. Run the command by hand when the log is
+large, or write your own trigger if you want one. Failures (a missing file, a directory, an
+unreadable parent, a negative limit) print one `rotation failed: …` line and exit non-zero. A failure
+before the rename leaves the live file untouched; a failure after it leaves every line in the archive
+it was moved to, and the next append recreates the live file.
+
 ## Incidents
 
 | Symptom | Likely cause | Fix |
@@ -231,7 +267,7 @@ Verification that the restore worked: `tickets/cli.py list` shows the tickets fr
 | `~/.local/state/t3-workflow/attachments/` | uploaded ticket files, token-guarded; not inside SQLite | with uploads |
 | `~/.local/state/t3-workflow/reports/` | `T-xxxx.md`, `T-xxxx.html`, `T-xxxx.pr.md` | markdown report, the readable page sent to Telegram, and the PR body — per finished ticket |
 | `~/.local/state/t3-workflow/backups/` | snapshots | daily, pruned to 7 per family |
-| `~/.local/state/t3-bridge/audit.jsonl` | every bridge command and decision | append-only; rotate by hand if it matters |
+| `~/.local/state/t3-bridge/audit.jsonl` | every bridge command and decision | append-only; rotate with `scripts/rotate_audit.py` (keep 7) |
 | `~/.config/t3-workflow/config.json` | profiles, limits, release policy | rarely |
 | `~/.config/t3-workflow/board.env` | board token | on rotation |
 
@@ -245,6 +281,9 @@ tail -n 100 ~/.local/state/t3-bridge/audit.jsonl
 ```
 
 Watcher output is one line per step (`22:49:14 no ticket is ready`). Bridge output is one line per state change and per error. Neither logs the Telegram token.
+
+Older audit lines live in the rotated `audit.jsonl.*` files next to the live log; see
+[Rotate the audit log](#rotate-the-audit-log) for the command and the retention default.
 
 ## Health and metrics
 
