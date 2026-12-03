@@ -510,14 +510,21 @@ class BoardApiTests(unittest.TestCase):
         source = (board.STATIC / "index.html").read_text(encoding="utf-8")
         for selector in (".board-note {", ".dialog-note {", ".chip.approvals {"):
             self.assertIn(selector, source, selector)
+
+        def classes(tag: str) -> set[str]:
+            """The `class` tokens of one tag, independent of attribute order or quoting."""
+            match = re.search(r"class\s*=\s*([\"'])(.*?)\1", tag)
+            return set(match.group(2).split()) if match else set()
+
         # `board-note` is a modifier on the hint paragraph; no element carries it alone.
-        hinted = [tag for tag in re.findall(r"<p\b[^>]*>", source) if "board-note" in tag]
+        hinted = [tag for tag in re.findall(r"<p\b[^>]*>", source) if "board-note" in classes(tag)]
         self.assertTrue(hinted, "board-note must style at least one paragraph")
         for tag in hinted:
-            self.assertIn('class="hint board-note"', tag)
+            self.assertTrue({"hint", "board-note"} <= classes(tag), tag)
         # The explanatory note is dialog copy: every use must sit inside a `<dialog>` block,
         # however many notes the markup grows.
-        notes = [match.start() for match in re.finditer(r'<p class="dialog-note">', source)]
+        notes = [match.start() for match in re.finditer(r"<p\b[^>]*>", source)
+                 if "dialog-note" in classes(match.group(0))]
         self.assertTrue(notes, "dialog-note must style at least one paragraph")
         dialogs = [(match.start(), source.find("</dialog>", match.start()))
                    for match in re.finditer(r"<dialog\b", source)]
@@ -526,7 +533,11 @@ class BoardApiTests(unittest.TestCase):
                 any(start < offset < end for start, end in dialogs),
                 "a dialog-note paragraph must sit inside a <dialog>",
             )
-        self.assertIn('<span class="chip approvals">', source)
+        chips = [tag for tag in re.findall(r"<span\b[^>]*>", source)
+                 if "approvals" in classes(tag)]
+        self.assertTrue(chips, "the approvals chip must be a span carrying `approvals`")
+        for tag in chips:
+            self.assertIn("chip", classes(tag), tag)
 
     def test_home_page_links_to_the_guide(self) -> None:
         response, raw = self.request("GET", "/")

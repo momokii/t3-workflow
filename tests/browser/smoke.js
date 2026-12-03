@@ -71,6 +71,17 @@ async function boardSurface(page) {
   return `${columns} columns, ${cards} cards, Second Brain link wired`;
 }
 
+/** `''` when the current document fits, else the measured horizontal overflow. */
+async function horizontalOverflow(page) {
+  const { scroll, viewport } = await page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    viewport: window.innerWidth,
+  }));
+  return scroll > viewport + 1
+    ? `horizontal overflow: ${scroll}px wide in a ${viewport}px viewport`
+    : '';
+}
+
 function reportSurface(ticket) {
   return async (page, response) => {
     if (!response || response.status() !== 200) {
@@ -78,6 +89,9 @@ function reportSurface(ticket) {
     }
     const characters = await page.evaluate(() => document.body.innerText.trim().length);
     if (characters < 40) throw new Error(`the report page rendered ${characters} characters`);
+    // Measured here, on the standalone page: the hash navigation below replaces it with the board.
+    const overflow = await horizontalOverflow(page);
+    if (overflow) throw new Error(`the standalone report page has ${overflow}`);
     // The board's report dialog reads the same server-rendered sections.
     await page.goto(`${BASE_URL}/#report-${encodeURIComponent(ticket)}`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#dlg-report[open]');
@@ -152,13 +166,8 @@ async function runSurface(browser, width, surface, url, check) {
     ));
     const response = await page.goto(url, { waitUntil: 'domcontentloaded' });
     detail = await check(page, response);
-    const overflow = await page.evaluate(() => ({
-      scroll: document.documentElement.scrollWidth,
-      viewport: window.innerWidth,
-    }));
-    if (overflow.scroll > overflow.viewport + 1) {
-      problems.push(`horizontal overflow: ${overflow.scroll}px wide in a ${overflow.viewport}px viewport`);
-    }
+    const overflow = await horizontalOverflow(page);
+    if (overflow) problems.push(overflow);
   } catch (error) {
     problems.push(`failed: ${String(error.message || error).split('\n')[0]}`);
   } finally {
@@ -190,7 +199,16 @@ async function main() {
     console.error(`could not look for a report ticket: ${String(error.message || error).split('\n')[0]}`);
   }
   console.log(`board ${BASE_URL} · widths ${widths.join(', ')} · surfaces ${SURFACES.join(', ')}`);
-  const browser = await chromium.launch({ headless: process.env.T3_SMOKE_HEADED !== '1' });
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: process.env.T3_SMOKE_HEADED !== '1' });
+  } catch (error) {
+    console.error('Chromium could not be launched, so nothing was checked.');
+    console.error(`  launch failed: ${String(error.message || error).split('\n')[0]}`);
+    console.error('  Install the browser build Playwright expects, then rerun:');
+    console.error('    "$HOME/.cache/t3-smoke/node_modules/.bin/playwright" install chromium');
+    process.exit(2);
+  }
   try {
     for (const width of widths) {
       await runSurface(browser, width, 'board', `${BASE_URL}/`, boardSurface);

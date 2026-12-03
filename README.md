@@ -327,9 +327,11 @@ make snapshot # write STATE.md: a measured snapshot for handoffs and reviews
 | `tests/` | ticket store, transitions, approvals, proofs, watcher stages, release against a temporary bare remote, board HTTP API, limits, backups |
 | `bridge/tests/` | command parsing, allowlist, thread resolution, ticket commands, polling loop against a fake Telegram server |
 
-Rules the suites keep: no network, no real Telegram call, no real T3 call, no browser, and the report,
-backup and attachment directories always point at a temporary directory that is restored when the
-test ends, so a test run cannot touch production data. One integration suite is skipped by default:
+Rules the suites keep: no network, no real Telegram call, no real T3 call, no browser, and every suite
+that overrides the report, backup or attachment directory points it at a temporary directory, so a test
+run cannot touch production data. `tests.test_board` and `tests.test_backup` restore the overrides
+they set when a test ends; the other suites set `T3_REPORTS_DIR` for the process and leave it set. One
+integration suite is skipped by default:
 
 ```bash
 T3_INTEGRATION=1 python3 -m unittest tests.test_integration_t3 -v

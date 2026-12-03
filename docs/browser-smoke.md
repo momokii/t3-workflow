@@ -19,7 +19,8 @@ evidence beyond the Python API tests.
 2. **Node.js 18 or newer** (`node --version`). Only the script uses Node; nothing else in this
    repository does.
 3. **Playwright and its Chromium build**, installed outside the repository. They are not
-   dependencies of this project and are never vendored.
+   dependencies of this project and are never vendored. A missing Chromium build stops the run
+   before the first check and exits `2`.
 4. **A vault for the Second Brain surface** and a CLI that implements the contract in
    [docs/second-brain.md](second-brain.md). A board without one fails that surface by design.
 5. **A `done` ticket with a saved report** for the report surface, or set `T3_REPORT_TICKET`
@@ -63,7 +64,7 @@ this repository and creates none.
 | Surface | URL | Assertions |
 |---|---|---|
 | `board` | `/` | six or more status columns rendered, the card count is reported, the Second Brain link points at `#brain` |
-| `report` | `/api/report/<id>?format=html`, then `/#report-<id>` | the saved report page answers `200` with real text; the board's report dialog opens and its body and tabs render |
+| `report` | `/api/report/<id>?format=html`, then `/#report-<id>` | the saved report page answers `200` with real text and no horizontal overflow; the board's report dialog opens and its body and tabs render |
 | `brain` | `/#brain` | the vault loads, a note opens in the note dialog with preview text, the graph pane renders with a canvas and the `Note graph with N notes and M links` label |
 
 Every surface, at every width, also asserts:
@@ -90,7 +91,7 @@ Exit codes:
 |---|---|
 | `0` | every check passed (a `SKIP` line is not a failure) |
 | `1` | at least one surface failed; the offending console/CSP/overflow detail is printed |
-| `2` | the prerequisites are missing: no `T3_BASE_URL`, Node older than 18, or Playwright not resolvable |
+| `2` | the prerequisites are missing: no `T3_BASE_URL`, Node older than 18, Playwright not resolvable, or its Chromium build missing or failing to launch |
 
 ## What it does not cover
 

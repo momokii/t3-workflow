@@ -108,12 +108,13 @@ class DocsTests(unittest.TestCase):
             "docs/production-readiness-implementation-plan.md",
             "docs/public-release.md",
         )
+        for name in names:
+            self.assertTrue((ROOT / name).is_file(), f"{name} must exist")
+            self.assertIn(f"({name})", readme, f"{name} must be in the README docs table")
         if not git_available():
             self.skipTest("git is unavailable, so `git ls-files` cannot prove the notes are committed")
         for name in names:
-            self.assertTrue((ROOT / name).is_file(), f"{name} must exist")
             self.assertTrue(git_tracks(name), f"{name} must be committed, not just present on disk")
-            self.assertIn(f"({name})", readme, f"{name} must be in the README docs table")
 
     def test_the_browser_smoke_artifacts_exist_and_stay_optional(self) -> None:
         guide = (ROOT / "docs" / "browser-smoke.md").read_text(encoding="utf-8")
@@ -128,9 +129,12 @@ class DocsTests(unittest.TestCase):
         for name in ("Makefile", ".github/workflows/check.yml"):
             text = (ROOT / name).read_text(encoding="utf-8").lower()
             self.assertNotIn("tests/browser", text, f"{name} must not run the browser smoke test")
-        if git_available():
-            self.assertTrue(git_tracks("docs/browser-smoke.md"))
-            self.assertTrue(git_tracks("tests/browser/smoke.js"))
+        if not git_available():
+            self.skipTest(
+                "git is unavailable, so `git ls-files` cannot prove the smoke artifacts are committed",
+            )
+        self.assertTrue(git_tracks("docs/browser-smoke.md"))
+        self.assertTrue(git_tracks("tests/browser/smoke.js"))
 
     def test_the_research_note_records_that_the_license_is_present(self) -> None:
         research = (ROOT / "docs" / "production-readiness-research.md").read_text(encoding="utf-8")
