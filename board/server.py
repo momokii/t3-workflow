@@ -638,6 +638,7 @@ class Handler(BaseHTTPRequestHandler):
         self._security_headers()
         self.end_headers()
         self.wfile.write(body)
+        self._csp_nonce = ""  # a nonce belongs to one response: never advertise it again
 
     def _thread_log(self, thread_id: str) -> dict:
         return thread_log(Path(self.t3_db_path), thread_id)

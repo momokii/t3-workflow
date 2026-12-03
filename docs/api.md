@@ -44,7 +44,8 @@ and uploaded files are private. The token comes from `--token`, or
 Two `POST` routes are tokenless: `POST /healthz` and `POST /api/catalog` are read-only legacy aliases
 that answer with the same JSON as their `GET` counterpart and write nothing (see
 [GET /healthz and POST /healthz](#get-healthz-post-healthz-and-get-metrics) and the `GET /api/catalog`
-section below).
+section below). Send **no body** to either: the server never reads one on these two routes, so an
+unexpected body would be left in the connection and could desynchronise the next request on it.
 The brain routes refuse every request when no token is configured, even if the rest of the board runs
 in its tokenless development mode. Attachment routes follow the normal board rule: the token is required
 when one is configured; a deliberately tokenless development board is open like its other routes.
@@ -82,9 +83,10 @@ Both `GET` routes are open on the tailnet boundary and expose only aggregate num
 titles, attachment names or tokens. `POST /healthz` is a **tokenless legacy alias** kept for an older
 probe that posts: it does not read a body, needs no `X-Board-Token`, and answers `200` with exactly the
 payload `GET /healthz` returns — both call the same builder, so the two cannot drift
-(`tests/test_board.py::test_healthz_post_returns_the_same_payload_as_get`). `POST /api/catalog` is the
-other tokenless `POST`, under the same read-only rule; neither mutates anything. `/healthz` adds three
-fields to the container healthcheck:
+(`tests/test_board.py::test_healthz_post_returns_the_same_payload_as_get`). Send it no body: that is the
+documented usage, and the server does not drain one, so an unexpected body would sit in the connection.
+`POST /api/catalog` is the other tokenless `POST`, under the same read-only and empty-body rule; neither
+mutates anything. `/healthz` adds three fields to the container healthcheck:
 
 ```json
 {
@@ -181,7 +183,8 @@ board can render `2/2` without guessing. Use `GET /api/report/<id>` or the CLI t
 Everything the model pickers need, read from `~/.t3/caches/<instanceId>.json`.
 
 `POST /api/catalog` is a **tokenless legacy alias** for this route: it reads no body, answers `200` with
-the same snapshot, and writes nothing. It exists so a caller that already posts can keep doing so.
+the same snapshot, and writes nothing. It exists so a caller that already posts can keep doing so; send
+it no body, because the server never drains one.
 
 ```bash
 curl -s http://127.0.0.1:8787/api/catalog | python3 -m json.tool | head -30
@@ -247,39 +250,6 @@ explicit provider/model left out of the request are filled from them. **`test_cm
 from project defaults**: the board starts in automatic discovery, and the detected/project command is
 only a suggestion when the custom field is enabled. `GET /api/tickets` returns the map as
 `projectDefaults` so the dialog can show that suggestion.
-
-## GET /api/catalog
-
-Everything the model pickers need, read from `~/.t3/caches/<instanceId>.json`.
-
-```bash
-curl -s http://127.0.0.1:8787/api/catalog | python3 -m json.tool | head -30
-```
-
-```json
-{
-  "providers": [
-    {
-      "instanceId": "pi", "displayName": "Pi", "driver": "pi",
-      "enabled": true, "installed": true, "status": "ready",
-      "checkedAt": "2026-11-26T16:34:25.065Z",
-      "models": [
-        { "slug": "opencode-go/deepseek-v4.1-flash", "name": "DeepSeek V4.1 Flash 1017",
-          "subProvider": "opencode-go", "isDefault": false,
-          "options": [ { "id": "thinking", "label": "Thinking",
-                         "values": [ { "id": "low", "label": "Low" }, { "id": "high", "label": "High" } ] } ] }
-      ]
-    }
-  ],
-  "presets": [ { "name": "fast", "provider": "pi", "model": "opencode-go/deepseek-v4.1-flash" } ],
-  "defaultProfile": "fast",
-  "source": "/home/you/.t3/caches",
-  "loadedAt": "2026-11-26T…"
-}
-```
-
-Providers that T3 reports as `enabled: false` are still listed (with their models) so the API can
-explain why a pick fails; the board only offers the enabled ones.
 
 ## POST /api/tickets/<id>/edit
 

@@ -10,8 +10,8 @@ All notable changes to this project are documented here. The format follows [Kee
   `actions/setup-python` to exact commit SHAs with the version in a comment, and the new
   `scripts/rotate_audit.py` rotates `~/.local/state/t3-bridge/audit.jsonl` by hand above 10 MiB, keeping
   7 archives, refusing a log owned by another user and never pruning the archive it just wrote. Nothing
-  schedules it. This closes the review-remediation batch as well (header/token hardening, hermetic board
-  tests, data-driven backup snapshot families).
+  schedules it. This closes the review-remediation batch as well (API docs, data-driven backup snapshot
+  families, hermetic board tests and the optional browser smoke artifact).
 - **Hardening follow-up.** Inline board scripts now run under a per-response CSP nonce,
   expensive mutations have per-process rate limits (`429`), and image/text attachments open in an
   in-app preview dialog instead of a new tab. See `docs/security-hardening-plan.md`.

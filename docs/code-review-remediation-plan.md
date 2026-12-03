@@ -126,6 +126,37 @@ Base: `035fb59` on `hardening/production-readiness`. Worktree:
 - Browser smoke artifact at 390/768/1440 against a temp board; no CSP/console errors.
 - Confirm clean tree, no live-state writes, and all review findings either fixed or ledger-ruled.
 
+## Verification evidence and rulings
+
+Measured on this worktree (`9d5d11c` plus this commit) at the end of the batch:
+
+| Check | Command | Output |
+|---|---|---|
+| Focused | `python3 -m unittest tests.test_docs` | `Ran 20 tests … OK` |
+| Focused | `python3 -m unittest tests.test_board` | `Ran 109 tests in … OK` |
+| Full suite | `make check` | `Ran 313 tests in … OK (skipped=2)`; bridge `Ran 27 tests in … OK` |
+| Fresh clone | `git clone` of `9d5d11c`, `git apply` this commit's diff, `make check` in the clone | `Ran 313 tests … OK (skipped=2)`; bridge `Ran 27 tests … OK` |
+| Browser smoke | `T3_BASE_URL=http://127.0.0.1:8799 T3_CHROME=/home/kelanach/.cache/puppeteer/chrome/linux-157.0.8103.78/chrome-linux64/chrome NODE_PATH=… node tests/browser/smoke.js`, board started from this worktree on a temporary state, report and vault | `OK: 9 checks passed.` at 390, 768 and 1440 px; `board` 7 columns / 2 cards, `report` 959 characters and 5 dialog tabs, `brain` note dialog and graph |
+
+The suite numbered 311 tests at `9d5d11c`; the two guards this commit adds (nonce reset, duplicate
+section heading) bring it to 313. The smoke run is against a board this worktree serves, so the CSP
+nonce reset is exercised by a real browser: no console error, page error or `securitypolicyviolation`
+was reported at any of the three widths.
+
+Rulings that stay accepted rather than fixed:
+
+- **Stamp knowledge stays as it is.** `tickets/backup.py` reads a snapshot stamp from the filename in
+  three short read-only expressions; a stamp type would add an abstraction with one consumer. It is
+  covered by `tests/test_backup.py` and documented in `docs/operations.md`.
+- **Historical commits are not re-split.** `docs/api.md` was completed in a later commit than the code it
+  describes, and the branch is already pushed; correcting commit boundaries would need a destructive
+  rewrite the owner has not approved. `docs/public-release.md` keeps that decision owner-gated, and the
+  current documentation is complete and guarded by `tests/test_docs.py`.
+- **Conditional/P3 items remain deferred.** Browser E2E in CI, automatic-discovery approval, the PDF
+  modal, the JS split and a persistent rate limiter each need new product state, a dependency or a wider
+  deployment change; they are listed under *Deferred, unchanged* below and none is required for the
+  findings closed here.
+
 ## Deferred, unchanged
 
 History rewrite/force-push, browser CI execution, automatic discovery approval, PDF modal, JS split,

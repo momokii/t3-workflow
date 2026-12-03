@@ -6,6 +6,7 @@ from __future__ import annotations
 import http.client
 import importlib.util
 import datetime
+import io
 import json
 import re
 import os
@@ -461,6 +462,27 @@ class BoardApiTests(unittest.TestCase):
         response, _ = self.request("GET", "/metrics")
         self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
         self.assertIn("frame-ancestors 'none'", response.headers.get("Content-Security-Policy", ""))
+
+    def test_a_sent_response_does_not_leave_its_nonce_behind(self) -> None:
+        """A nonce belongs to one response: a later JSON/metrics answer must not reuse it.
+
+        A unit seam, because the server speaks HTTP/1.0 and closes the connection after every
+        response, so a real keep-alive sequence cannot be produced here.
+        """
+        handler = object.__new__(board.Handler)
+        headers: dict = {}
+        handler.wfile = io.BytesIO()
+        handler.send_response = lambda status: None
+        handler.send_header = lambda name, value: headers.setdefault(name, value)
+        handler.end_headers = lambda: None
+        body = board.tag_with_nonce(b"<script></script>", handler._new_csp_nonce())
+        handler._send(200, body, "text/html; charset=utf-8")
+        self.assertIn("'nonce-", headers["Content-Security-Policy"])
+        self.assertEqual(handler._csp_nonce, "", "an HTML response must not leave its nonce behind")
+        # The next answer on a connection advertises no nonce at all.
+        headers.clear()
+        handler._send(200, b"{}", "application/json; charset=utf-8")
+        self.assertNotIn("'nonce-", headers["Content-Security-Policy"])
 
     def test_csp_drops_the_inline_style_exception(self) -> None:
         """Styles are nonce-only: `style-src` must not accept inline attributes."""

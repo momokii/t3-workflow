@@ -49,6 +49,19 @@ class DocsTests(unittest.TestCase):
                     broken.append(f"{name} -> {target}")
         self.assertEqual(broken, [])
 
+    def test_no_doc_repeats_a_level_two_heading(self) -> None:
+        """One route or topic, one section: a duplicate `## ` heading is a stale copy left behind."""
+        for name in DOCS:
+            if name == "CHANGELOG.md":
+                # Release notes repeat `## [Unreleased]` per released version block by design
+                # of the file's history; a topic heading inside a chapter doc has no such excuse.
+                continue
+            headings = re.findall(
+                r"(?m)^## (.+?)\s*$", (ROOT / name).read_text(encoding="utf-8")
+            )
+            duplicated = sorted({heading for heading in headings if headings.count(heading) > 1})
+            self.assertEqual(duplicated, [], f"{name} repeats a `## ` heading")
+
     def test_public_install_path_names_the_required_t3_layer(self) -> None:
         install = (ROOT / "docs" / "installation.md").read_text()
         for needle in ("**T3 Code is required.**", "t3.codes/install.sh", "t3 project add",
