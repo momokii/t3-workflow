@@ -1,0 +1,133 @@
+# Code-review remediation plan
+
+Source reviews: Standards axis and Spec axis over `df9d92a..035fb59`. This plan closes the actionable
+findings and records rulings for historical/process/conditional findings that cannot be fixed without
+a destructive history rewrite or a new product state.
+
+Base: `035fb59` on `hardening/production-readiness`. Worktree:
+`/home/kelanach/Public/main-linux-kelanach/code-berkah-titipan-tuhan/code/personal_prjct/t3-workflow-hardening`.
+
+## Global constraints
+
+- Python 3.12 standard library only; no new runtime dependencies; no frontend build step.
+- Preserve the board's existing security headers, nonce CSP, Tailscale binding and token rules.
+- Tests hermetic; no live state writes; `make check` green before every commit.
+- Documentation English; conventional commits; one logical change per commit.
+- Do not rewrite history, force-push, merge to `main`, or publish.
+- Every review finding is either fixed here or explicitly ruled in the ledger. No silent drops.
+- Run focused tests during work and the full suite before commit.
+
+## Rulings carried into this plan
+
+- **Historical commit atomicity/docs-in-same-commit findings are accepted, not rewritten.** The branch
+  is already pushed; fixing commit boundaries would require a destructive rewrite the owner has not
+  approved. Current `docs/api.md` will be complete; the historical fact stays in the ledger.
+- **Missing `Content-Length` remains a `400`; `Content-Length: 0` remains `{}`.** The plan contained
+  both “reject a missing Content-Length” and “keep empty-body behaviour”; the security rule wins, no
+  in-repo client depends on the missing header, and the docs state it. Cost if wrong: a hypothetical
+  client that sends no length must add one.
+- **Offsite snapshots are intentionally pruned to the same retention.** The offsite directory is a
+  backup destination, not an unmanaged archive; the current snapshot is protected and unrelated files
+  are untouched. Document and test it. Cost if wrong: an operator who wants an eternal archive must use
+  a separate archive path.
+- **CSP hash, report nonce, explicit blank-path rejection, unified health payload, and the stricter
+  restore are accepted as necessary security/correctness work even though the task text did not name
+  them.** Each has a test and an owning doc.
+- **Conditional/P3 deferrals remain as previously ruled:** history force-push, browser E2E in CI,
+  automatic discovery approval, PDF modal, JS split, persistent rate limiter.
+
+## Task 1: Close API/documentation contract gaps
+
+**Files:** `docs/api.md`, `docs/verification-assumptions.md`, `tests/test_docs.py`,
+`docs/code-review-remediation-plan.md`.
+
+- `docs/api.md`:
+  - document `POST /healthz` as the tokenless legacy alias that returns the same payload as GET;
+  - document `/metrics` content type exactly as `text/plain; version=0.0.4; charset=utf-8`;
+  - ensure the body cap (`1 000 000` bytes / `413`), `Content-Length: 0 → {}`, missing/negative/
+    non-integer `Content-Length → 400`, and watcher `409` remain accurate.
+- `docs/verification-assumptions.md` §3.1/row 8: remove the remaining “reads none / real gap” prose
+  that contradicts the implemented run-id comparison; keep the measurement history and point to the
+  implemented check.
+- `tests/test_docs.py`: assert `POST /healthz`, the metrics charset, and the resolved run-id wording
+  are present; keep the docs link check.
+- Commit this plan file with the docs change.
+- Tests: `python3 -m unittest tests.test_docs -v`, `make check`.
+- Commit: `docs: close code-review API contract gaps`.
+
+## Task 2: Make backup families data-driven and errors clean
+
+**Files:** `tickets/backup.py`, `tickets/cli.py`, `tests/test_backup.py`, `docs/operations.md`.
+
+- Refactor `tickets/backup.py` to one `(key, glob, is_directory)` table; derive the source keys and
+  protect sets from it, so adding a family is one row. Preserve names, retention and all current tests.
+- Wrap the CLI `backup` command so `OSError`/`ValueError`/unexpected backup errors print a concise
+  `backup failed: …` line and exit non-zero; no traceback for expected failures.
+- Make offsite retention explicit: test that an old offsite family is pruned while the just-written
+  snapshot, unrelated files and the primary snapshot are protected; document that `--offsite` shares
+  the retention policy.
+- Remove the test assertion that expects a raw `Traceback`; assert the clean error instead.
+- Tests: focused backup tests, then `make check`.
+- Commit: `refactor(backup): make snapshot families data-driven and errors clean`.
+
+## Task 3: Test hygiene and a real browser-smoke artifact
+
+**Files:** `tests/test_board.py`, `tests/test_docs.py`,
+`tests/browser/smoke.js` (new), `docs/browser-smoke.md` (new), `README.md`.
+
+- `tests/test_board.py`: restore `T3_BACKUPS_DIR` in `setUp`/cleanup so it cannot leak into later
+  tests. Replace the brittle “exact count of class strings” assertion with behavior/source assertions
+  that do not change on an unrelated CSS edit.
+- `tests/test_docs.py`: assert the research/plan files are tracked with
+  `git ls-files --error-unmatch` (skip with a clear reason only when git is unavailable), not just
+  `is_file()`.
+- Add a committed optional browser smoke artifact (`tests/browser/smoke.js`) that accepts a base URL
+  from an environment variable, exercises board, report, Second Brain graph/note and 390/768/1440
+  widths, and fails on CSP/console errors. Add `docs/browser-smoke.md` with the exact command and
+  prerequisites; do not add it to CI or to runtime dependencies.
+- Tests: focused `tests.test_board`, `tests.test_docs`, `make check`; do not require Node for the Python
+  suite.
+- Commit: `test: make board tests hermetic and add browser smoke artifact`.
+
+## Task 4: Pin CI actions and add bounded audit rotation
+
+**Files:** `.github/workflows/check.yml`, `scripts/rotate_audit.py` (new),
+`tests/test_rotate_audit.py` (new), `docs/operations.md`, `docs/security.md`.
+
+- Pin `actions/checkout` and `actions/setup-python` to exact commit SHAs, with the version in a
+  comment. Keep `permissions: contents: read`, `timeout-minutes: 15`, and `make check`.
+- Add `scripts/rotate_audit.py`: stdlib-only, rotate
+  `~/.local/state/t3-bridge/audit.jsonl` when it exceeds a byte threshold (default 10 MiB), keep a
+  default 7 rotated files, support `--path`, `--max-bytes`, `--keep`, `--dry-run`; atomic rename;
+  never delete unrotated data; exit non-zero on errors. Add a hermetic test with temp files.
+- Document the rotation command and the fact that the bridge keeps appending; do not wire a timer.
+- Document the host-wide impact of `test_cmd` and the optional `systemd-run --scope` resource limits
+  (`MemoryMax`, `CPUQuota`) in `docs/security.md`; no code change.
+- Tests: rotation tests, `tests.test_docs`, `make check`.
+- Commit: `chore(ci): pin actions and add bounded audit rotation`.
+
+## Task 5: De-duplicate health/metrics and clarify the nonce helper
+
+**Files:** `board/server.py`, `tests/test_board.py`.
+
+- Extract one aggregate snapshot helper (`status`, `tickets`, `summary`, heartbeat age, pending
+  approvals, backup age) used by both `health_payload` and `metrics_text`, so the endpoint pair cannot
+  drift. Keep the exact JSON/Prometheus shapes and privacy properties.
+- Rename/refactor `_with_nonce` into explicit nonce creation + HTML tagging so the mutation of
+  `self._csp_nonce` is intentional and documented; avoid double-tagging a tag that already has a
+  nonce. Keep the current page/guide/report behavior.
+- Tests: health/metrics parity, nonce tags, existing full suite; `make check`.
+- Commit: `refactor(board): share health aggregates and clarify HTML nonce tagging`.
+
+## Verification
+
+- `make check` on the branch and from a fresh clone.
+- Focused tests per task, plus `tests/test_docs`, `tests/test_backup`, `tests/test_board`.
+- Browser smoke artifact at 390/768/1440 against a temp board; no CSP/console errors.
+- Confirm clean tree, no live-state writes, and all review findings either fixed or ledger-ruled.
+
+## Deferred, unchanged
+
+History rewrite/force-push, browser CI execution, automatic discovery approval, PDF modal, JS split,
+persistent rate limiter. The first is owner-gated by `docs/public-release.md`; the rest are P3 or need
+new product state/dependencies.

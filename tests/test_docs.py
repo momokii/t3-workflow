@@ -128,9 +128,25 @@ class DocsTests(unittest.TestCase):
             "1 000 000 bytes",
             "a watcher run is already active",
             "missing, negative or",
+            "`Content-Length: 0` is not",
+            "parses as `{}`",
             "| `413` |",
         ):
             self.assertIn(needle, api)
+
+    def test_api_doc_documents_the_health_alias_and_the_metrics_content_type(self) -> None:
+        api = (ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+        self.assertIn("POST /healthz", api)
+        self.assertIn("tokenless legacy alias", api)
+        self.assertIn("text/plain; version=0.0.4; charset=utf-8", api)
+
+    def test_the_run_anchor_row_points_to_the_implemented_check(self) -> None:
+        verification = (ROOT / "docs" / "verification-assumptions.md").read_text(encoding="utf-8")
+        self.assertIn("the run anchors are now compared before the verdict is parsed", verification)
+        self.assertIn("block when `latestRunId` differs from `verify_run_id`", verification)
+        # The measured history stays, but the "unused field" verdict does not.
+        self.assertNotIn("**real gap**", verification)
+        self.assertNotIn("reads none of them", verification)
 
     def test_config_example_is_valid_and_safe(self) -> None:
         data = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
