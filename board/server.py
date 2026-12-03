@@ -21,6 +21,7 @@ import secrets
 import json
 import mimetypes
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -29,6 +30,7 @@ import time
 import uuid
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
@@ -57,6 +59,39 @@ STATIC = Path(__file__).resolve().parent / "static"
 # Hash of `.__________cytoscape_container { position: relative; }` from
 # board/static/vendor/cytoscape.min.js — regenerate if the vendored file is ever replaced.
 CYTOSCAPE_STYLESHEET_HASH = "'sha256-pgvDUBa4IjFA2yuSJ2cqcyxmNYJMborsd0ORcRv9vw8='"
+
+# The opening of an inline-able tag, and the CSP `nonce` attribute on its own (not
+# `data-nonce=`). Matched as bytes: report bodies are whatever the store rendered.
+_HTML_TAG_OPEN = re.compile(rb"<(?:script|style)")
+_HTML_NONCE_ATTRIBUTE = re.compile(rb"(?<![\w-])nonce\s*=")
+
+
+def tag_with_nonce(raw: bytes, nonce: str) -> bytes:
+    """Insert `nonce="..."` into every `<script>` and `<style>` tag of an HTML body.
+
+    Styles and scripts are nonce-only in the CSP, so each such tag needs the nonce of the
+    response that carries it. A tag that already declares a `nonce` is left alone: a second
+    attribute of the same name is a duplicate the browser drops, taking the element's other
+    attributes with it, and would not match the nonce in the header either.
+    """
+    attribute = f' nonce="{nonce}"'.encode()
+    insertions = []
+    for match in _HTML_TAG_OPEN.finditer(raw):
+        end = raw.find(b">", match.end())
+        # A cut-off tag has no closing `>`, so it cannot already carry the attribute.
+        if end != -1 and _HTML_NONCE_ATTRIBUTE.search(raw[match.end():end]):
+            continue
+        insertions.append(match.end())
+    if not insertions:
+        return raw
+    parts, cursor = [], 0
+    for position in insertions:
+        parts.append(raw[cursor:position])
+        parts.append(attribute)
+        cursor = position
+    parts.append(raw[cursor:])
+    return b"".join(parts)
+
 
 # Names only, token-guarded, and never these trees: virtual filesystems and the
 # directories whose listing is nobody's business on a tailnet page.
@@ -370,20 +405,50 @@ def last_backup_age_seconds(directory: Path) -> int | None:
     return max(0, int((datetime.now(timezone.utc) - newest).total_seconds()))
 
 
+@dataclass(frozen=True)
+class BoardSnapshot:
+    """One read of every aggregate `/healthz` and `/metrics` publish.
+
+    Both endpoints render this same snapshot, so a number cannot reach one and go missing
+    or stale in the other. Aggregates only: no path, title, prose or token.
+    """
+
+    status: str
+    tickets: int
+    summary: dict[str, int]
+    heartbeat_age_seconds: int | None
+    pending_approvals: int
+    last_backup_age_seconds: int | None
+
+
+def board_snapshot(store: TicketStore, store_path: Path, backup_dir: Path) -> BoardSnapshot:
+    """The single aggregate read shared by `health_payload` and `metrics_text`."""
+    summary = store.summary()
+    return BoardSnapshot(
+        status="ok",
+        tickets=sum(int(count) for count in summary.values()),
+        summary=summary,
+        heartbeat_age_seconds=heartbeat_age_seconds(store_path),
+        pending_approvals=len(store.pending_approvals()),
+        last_backup_age_seconds=last_backup_age_seconds(backup_dir),
+    )
+
+
 def health_payload(store: TicketStore, store_path: Path, backup_dir: Path) -> dict:
     """The `/healthz` body, shared by GET and POST.
 
     Aggregate numbers only: the tailnet can read this route, so no path, title or
-    token ever appears here.
+    token ever appears here. The key order is the documented JSON shape, so it is
+    spelled out here rather than derived from the snapshot.
     """
-    summary = store.summary()
+    snapshot = board_snapshot(store, store_path, backup_dir)
     return {
-        "status": "ok",
-        "tickets": sum(int(count) for count in summary.values()),
-        "summary": summary,
-        "heartbeat_age_seconds": heartbeat_age_seconds(store_path),
-        "pending_approvals": len(store.pending_approvals()),
-        "last_backup_age_seconds": last_backup_age_seconds(backup_dir),
+        "status": snapshot.status,
+        "tickets": snapshot.tickets,
+        "summary": snapshot.summary,
+        "heartbeat_age_seconds": snapshot.heartbeat_age_seconds,
+        "pending_approvals": snapshot.pending_approvals,
+        "last_backup_age_seconds": snapshot.last_backup_age_seconds,
     }
 
 
@@ -392,8 +457,12 @@ def _metric_label(value: str) -> str:
 
 
 def metrics_text(store: TicketStore, store_path: Path, backup_dir: Path) -> str:
-    """Prometheus exposition text: aggregate numbers only, never a path or a title."""
-    summary = store.summary()
+    """Prometheus exposition text: aggregate numbers only, never a path or a title.
+
+    Same snapshot as `/healthz`, so the two routes cannot drift apart.
+    """
+    snapshot = board_snapshot(store, store_path, backup_dir)
+    summary = snapshot.summary
     lines = [
         "# HELP t3_board_tickets Tickets in each lifecycle status.",
         "# TYPE t3_board_tickets gauge",
@@ -404,7 +473,7 @@ def metrics_text(store: TicketStore, store_path: Path, backup_dir: Path) -> str:
         )
     for status in sorted(set(summary) - set(STATUSES)):
         lines.append(f't3_board_tickets{{status="{_metric_label(status)}"}} {int(summary[status])}')
-    heartbeat = heartbeat_age_seconds(store_path)
+    heartbeat = snapshot.heartbeat_age_seconds
     lines.extend((
         "# HELP t3_board_heartbeat_age_seconds Seconds since the watcher last wrote a heartbeat.",
         "# TYPE t3_board_heartbeat_age_seconds gauge",
@@ -414,9 +483,9 @@ def metrics_text(store: TicketStore, store_path: Path, backup_dir: Path) -> str:
     lines.extend((
         "# HELP t3_board_pending_approvals Approvals still waiting for a decision.",
         "# TYPE t3_board_pending_approvals gauge",
-        f"t3_board_pending_approvals {len(store.pending_approvals())}",
+        f"t3_board_pending_approvals {snapshot.pending_approvals}",
     ))
-    backup = last_backup_age_seconds(backup_dir)
+    backup = snapshot.last_backup_age_seconds
     lines.extend((
         "# HELP t3_board_last_backup_age_seconds Seconds since the newest ticket snapshot.",
         "# TYPE t3_board_last_backup_age_seconds gauge",
@@ -547,11 +616,19 @@ class Handler(BaseHTTPRequestHandler):
             "connect-src 'self'; frame-src 'none'",
         )
 
-    def _with_nonce(self, raw: bytes) -> bytes:
-        """Tag every `<script>` and `<style>` in an HTML body with this response's nonce."""
+    def _new_csp_nonce(self) -> str:
+        """Create this response's nonce and remember it for the CSP header.
+
+        Storing it on the handler is deliberate: the body is tagged before `_send`, whose
+        headers are written by `_security_headers`, so the nonce has to travel on the
+        instance. Call it once per HTML response, and only from `_nonced_html`.
+        """
         self._csp_nonce = secrets.token_urlsafe(16)
-        attrs = f' nonce="{self._csp_nonce}"'.encode()
-        return raw.replace(b"<script", b"<script" + attrs).replace(b"<style", b"<style" + attrs)
+        return self._csp_nonce
+
+    def _nonced_html(self, raw: bytes) -> bytes:
+        """Tag an HTML body with a fresh nonce, ready for `_send` as an HTML response."""
+        return tag_with_nonce(raw, self._new_csp_nonce())
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
@@ -619,7 +696,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         body = target.read_bytes()
         if name.endswith(".html"):
-            body = self._with_nonce(body)
+            body = self._nonced_html(body)
         self._send(200, body, kind)
 
     def _send_attachment(self, raw: str) -> None:
@@ -730,7 +807,7 @@ class Handler(BaseHTTPRequestHandler):
         Access control here is tailnet membership: only a device on the tailnet can
         load this page. The token keeps scripts and stray POSTs honest.
         """
-        raw = self._with_nonce((STATIC / "index.html").read_bytes())
+        raw = self._nonced_html((STATIC / "index.html").read_bytes())
         metas = []
         vault_name = Path(self.brain_vault).name or "brain"
         metas.append(f'<meta name="brain-vault" content="{html.escape(vault_name, quote=True)}">')
@@ -969,14 +1046,14 @@ class Handler(BaseHTTPRequestHandler):
                     body = fallback.read_bytes()
                     # The archived page is a full document with its own `<style>`: styles are
                     # nonce-only, so a page served without one renders unstyled.
-                    self._send(200, self._with_nonce(body) if as_html else body, kind)
+                    self._send(200, self._nonced_html(body) if as_html else body, kind)
                 else:
                     self._json(404, {"error": str(exc)})
                 return
             finally:
                 store.close()
             body = text.encode()
-            self._send(200, self._with_nonce(body) if as_html else body, kind)
+            self._send(200, self._nonced_html(body) if as_html else body, kind)
             return
         if path.startswith("/api/tickets/") and path.endswith("/events"):
             ticket_id = path.split("/")[3]

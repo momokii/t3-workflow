@@ -485,6 +485,47 @@ class BoardApiTests(unittest.TestCase):
             for attrs in re.findall(r"<script([^>]*)>", raw):
                 self.assertIn(f'nonce="{nonce}"', attrs, path)
 
+    def test_each_html_response_tags_its_elements_exactly_once(self) -> None:
+        """Every tag carries one nonce, and it is the one in that response's header."""
+        for path in ("/", "/guide", "/static/index.html"):
+            nonces = []
+            for stage in ("first", "second"):
+                response, raw = self.request("GET", path)
+                self.assertEqual(response.status, 200, (path, stage))
+                csp = response.headers.get("Content-Security-Policy", "")
+                nonce = re.search(r"'nonce-([^']+)'", csp).group(1)
+                nonces.append(nonce)
+                tags = re.findall(r"<(?:script|style)([^>]*)>", raw)
+                self.assertTrue(tags, path)
+                for attrs in tags:
+                    self.assertEqual(attrs.count("nonce="), 1, (path, stage, attrs))
+                    self.assertIn(f'nonce="{nonce}"', attrs, (path, stage))
+            # A nonce is per response: reusing one across responses defeats its purpose.
+            self.assertNotEqual(nonces[0], nonces[1], path)
+
+    def test_nonce_tagging_leaves_an_already_tagged_element_alone(self) -> None:
+        """Tagging twice must not produce a duplicate attribute the browser would drop."""
+        body = b'<script nonce="abc" src="/x.js"></script><style nonce="abc">b</style>'
+        self.assertEqual(board.tag_with_nonce(body, "abc"), body)
+        self.assertEqual(board.tag_with_nonce(body, "other"), body)
+
+    def test_nonce_tagging_ignores_attributes_that_merely_end_in_nonce(self) -> None:
+        body = b'<script data-nonce="x"></script>'
+        self.assertEqual(
+            board.tag_with_nonce(body, "abc"),
+            b'<script nonce="abc" data-nonce="x"></script>',
+        )
+
+    def test_nonce_tagging_covers_every_script_and_style_open_tag(self) -> None:
+        body = (
+            b'<script src="a.js"></script>\n<style>\nb {}\n</style>\n'
+            b'<script type="module">x()</script>'
+        )
+        tagged = board.tag_with_nonce(body, "n1")
+        self.assertEqual(tagged.count(b'nonce="n1"'), 3)
+        for attrs in re.findall(r"<(?:script|style)([^>]*)>", tagged.decode()):
+            self.assertIn('nonce="n1"', attrs)
+
     def test_csp_allows_the_cytoscape_stylesheet_by_hash(self) -> None:
         """Cytoscape injects an unnonceable `<style>`; only its exact hash is allowed."""
         response, _ = self.request("GET", "/")
@@ -736,7 +777,7 @@ class BoardApiTests(unittest.TestCase):
             self.assertIn("text/html", response.headers.get("Content-Type", ""), stage)
             csp = response.headers.get("Content-Security-Policy", "")
             self.assertNotIn("unsafe-inline", csp, stage)
-            # Only `_with_nonce` sets the response nonce, so a nonce in the header proves this
+            # Only `_nonced_html` sets the response nonce, so a nonce in the header proves this
             # HTML body went through it — the live body is a fragment with no `<style>` yet.
             match = re.search(r"'nonce-([^']+)'", csp)
             self.assertIsNotNone(match, stage)
@@ -1323,6 +1364,42 @@ class BoardApiTests(unittest.TestCase):
                 response, raw = self.request("GET", "/metrics")
                 self.assertEqual(response.status, 200)
                 self.assertNotIn("t3_board_heartbeat_age_seconds", self.metric_samples(raw))
+
+    def test_health_and_metrics_publish_one_shared_snapshot(self) -> None:
+        """Both routes render one aggregate read, so their numbers cannot drift apart."""
+        store = TicketStore(self.db, self.config)
+        store.request_approval("T-0001", "start?")
+        store.close()
+        self.write_heartbeat(45)
+        self.write_backup(300)
+        calls = []
+        original = board.board_snapshot
+
+        def spy(store, store_path, backup_dir):
+            calls.append(store_path)
+            return original(store, store_path, backup_dir)
+
+        board.board_snapshot = spy
+        try:
+            health_response, health_raw = self.request("GET", "/healthz")
+            _, metrics_raw = self.request("GET", "/metrics")
+        finally:
+            board.board_snapshot = original
+        self.assertEqual(len(calls), 2, "one snapshot per endpoint")
+        # Neither route is HTML, so neither may acquire a nonce on the way.
+        self.assertNotIn("nonce-", health_response.headers.get("Content-Security-Policy", ""))
+        health = json.loads(health_raw)
+        samples = self.metric_samples(metrics_raw)
+        per_status = {key: value for key, value in samples.items()
+                     if key.startswith("t3_board_tickets{")}
+        self.assertEqual(int(sum(per_status.values())), health["tickets"])
+        for status, count in health["summary"].items():
+            self.assertEqual(int(per_status[f't3_board_tickets{{status="{status}"}}']), int(count))
+        self.assertEqual(samples["t3_board_pending_approvals"], health["pending_approvals"])
+        self.assertAlmostEqual(samples["t3_board_heartbeat_age_seconds"],
+                               health["heartbeat_age_seconds"], delta=2)
+        self.assertAlmostEqual(samples["t3_board_last_backup_age_seconds"],
+                               health["last_backup_age_seconds"], delta=2)
 
     def test_metrics_export_aggregates_as_prometheus_text(self) -> None:
         self.write_heartbeat(120)
