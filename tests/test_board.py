@@ -45,9 +45,11 @@ class BoardApiTests(unittest.TestCase):
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
 
     def setUp(self) -> None:
-        os.environ["T3_REPORTS_DIR"] = str(Path(tempfile.mkdtemp(prefix="reports-")) / "reports")
         """A fresh database per test so test order cannot interfere."""
+        for name in ("T3_REPORTS_DIR", "T3_BACKUPS_DIR", "T3_ATTACHMENTS_DIR"):
+            self.keep_env(name)
         self.tmp = Path(tempfile.mkdtemp(prefix="board-"))
+        os.environ["T3_REPORTS_DIR"] = str(self.tmp / "reports")
         os.environ["T3_BACKUPS_DIR"] = str(self.tmp / "backups")
         self.config = self.tmp / "config.json"
         self.fake_cli = self.tmp / "fake-t3"
@@ -112,11 +114,6 @@ class BoardApiTests(unittest.TestCase):
             "models": [{"slug": "claude-opus-5-5", "name": "Opus"}],
         }))
         board.Handler.catalog_dir = self.catalog_dir
-        previous_attachments = os.environ.get("T3_ATTACHMENTS_DIR")
-        self.addCleanup(
-            lambda: os.environ.__setitem__("T3_ATTACHMENTS_DIR", previous_attachments)
-            if previous_attachments is not None else os.environ.pop("T3_ATTACHMENTS_DIR", None)
-        )
 
         # Second Brain fixtures: a small vault, a fake brain CLI and fixed JSON documents.
         # Tests must not depend on the live ~/brain vault.
@@ -203,6 +200,23 @@ class BoardApiTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.server.shutdown()
         cls.server.server_close()
+
+    def keep_env(self, name: str) -> None:
+        """Restore `name` after the test, even when it was unset before it ran.
+
+        The board reads `T3_BACKUPS_DIR` per request and the store reads `T3_REPORTS_DIR`,
+        so an override left behind would point every later test (and every later suite)
+        at this test's temporary directory instead of its own fixture.
+        """
+        previous = os.environ.get(name)
+
+        def restore() -> None:
+            if previous is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = previous
+
+        self.addCleanup(restore)
 
     def request(self, method: str, path: str, body: dict | None = None, token: str | None = None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
@@ -492,12 +506,27 @@ class BoardApiTests(unittest.TestCase):
             self.assertEqual(offenders, [], path)
 
     def test_former_inline_styles_are_named_classes(self) -> None:
+        """The former inline styles are classes: styled in the sheet and used by the markup."""
         source = (board.STATIC / "index.html").read_text(encoding="utf-8")
-        self.assertIn("class=\"hint board-note\"", source)
-        self.assertEqual(source.count('class="dialog-note"'), 2)
-        self.assertIn('<span class="chip approvals">', source)
         for selector in (".board-note {", ".dialog-note {", ".chip.approvals {"):
             self.assertIn(selector, source, selector)
+        # `board-note` is a modifier on the hint paragraph; no element carries it alone.
+        hinted = [tag for tag in re.findall(r"<p\b[^>]*>", source) if "board-note" in tag]
+        self.assertTrue(hinted, "board-note must style at least one paragraph")
+        for tag in hinted:
+            self.assertIn('class="hint board-note"', tag)
+        # The explanatory note is dialog copy: every use must sit inside a `<dialog>` block,
+        # however many notes the markup grows.
+        notes = [match.start() for match in re.finditer(r'<p class="dialog-note">', source)]
+        self.assertTrue(notes, "dialog-note must style at least one paragraph")
+        dialogs = [(match.start(), source.find("</dialog>", match.start()))
+                   for match in re.finditer(r"<dialog\b", source)]
+        for offset in notes:
+            self.assertTrue(
+                any(start < offset < end for start, end in dialogs),
+                "a dialog-note paragraph must sit inside a <dialog>",
+            )
+        self.assertIn('<span class="chip approvals">', source)
 
     def test_home_page_links_to_the_guide(self) -> None:
         response, raw = self.request("GET", "/")

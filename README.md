@@ -327,11 +327,18 @@ make snapshot # write STATE.md: a measured snapshot for handoffs and reviews
 | `tests/` | ticket store, transitions, approvals, proofs, watcher stages, release against a temporary bare remote, board HTTP API, limits, backups |
 | `bridge/tests/` | command parsing, allowlist, thread resolution, ticket commands, polling loop against a fake Telegram server |
 
-Rules the suites keep: no network, no real Telegram call, no real T3 call, and `T3_REPORTS_DIR` always points at a temporary directory so a test run cannot touch production data. One integration suite is skipped by default:
+Rules the suites keep: no network, no real Telegram call, no real T3 call, no browser, and the report,
+backup and attachment directories always point at a temporary directory that is restored when the
+test ends, so a test run cannot touch production data. One integration suite is skipped by default:
 
 ```bash
 T3_INTEGRATION=1 python3 -m unittest tests.test_integration_t3 -v
 ```
+
+A real-browser check is optional and deliberately outside `make check` and CI: `tests/browser/smoke.js`
+drives Chromium through Playwright over a running board (board, report and Second Brain at 390, 768 and
+1440 px) and fails on console errors, CSP violations or horizontal overflow. Prerequisites and the exact
+command are in [docs/browser-smoke.md](docs/browser-smoke.md); nothing is installed by this repository.
 
 ## Repository layout
 
@@ -367,6 +374,7 @@ docs/           architecture, API, operations
 | [docs/handoff-template.md](docs/handoff-template.md) | how to hand work to another thread without losing state |
 | [docs/api.md](docs/api.md) | board HTTP API with payloads and curl examples |
 | [docs/second-brain.md](docs/second-brain.md) | the read-only vault view: setup, data seam, path validation, graph behaviour, limits |
+| [docs/browser-smoke.md](docs/browser-smoke.md) | the optional Playwright smoke test for the board UI: prerequisites, command, what it asserts |
 | [docs/backlink-ux-research.md](docs/backlink-ux-research.md) | sourced research for backlink filtering and safe attachment opening |
 | [docs/operations.md](docs/operations.md) | runbook: services, backup/restore, incidents, troubleshooting |
 | [docs/docker.md](docs/docker.md) | container deployment: mounts, host networking, verification, troubleshooting |

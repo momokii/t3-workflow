@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -17,6 +18,23 @@ DOCS = ["README.md", "SECURITY.md", "AGENTS.md", "RESEARCH.md", "CHANGELOG.md"] 
 def flatten(text: str) -> str:
     """Collapse every run of whitespace so prose assertions survive rewrapping."""
     return " ".join(text.split())
+
+
+def git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False)
+
+
+def git_available() -> bool:
+    """Whether a git binary can read this checkout (not true for an exported tree)."""
+    try:
+        return git("rev-parse", "--git-dir").returncode == 0
+    except OSError:  # no git binary on PATH
+        return False
+
+
+def git_tracks(path: str) -> bool:
+    """Whether `path` is in the index, so a clone or a CI checkout gets it too."""
+    return git("ls-files", "--error-unmatch", "--", path).returncode == 0
 
 
 class DocsTests(unittest.TestCase):
@@ -85,13 +103,34 @@ class DocsTests(unittest.TestCase):
 
     def test_production_readiness_notes_are_repository_docs(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        for name in (
+        names = (
             "docs/production-readiness-research.md",
             "docs/production-readiness-implementation-plan.md",
             "docs/public-release.md",
-        ):
-            self.assertTrue((ROOT / name).is_file(), f"{name} must be committed, not untracked")
+        )
+        if not git_available():
+            self.skipTest("git is unavailable, so `git ls-files` cannot prove the notes are committed")
+        for name in names:
+            self.assertTrue((ROOT / name).is_file(), f"{name} must exist")
+            self.assertTrue(git_tracks(name), f"{name} must be committed, not just present on disk")
             self.assertIn(f"({name})", readme, f"{name} must be in the README docs table")
+
+    def test_the_browser_smoke_artifacts_exist_and_stay_optional(self) -> None:
+        guide = (ROOT / "docs" / "browser-smoke.md").read_text(encoding="utf-8")
+        script = ROOT / "tests" / "browser" / "smoke.js"
+        self.assertTrue(script.is_file(), "tests/browser/smoke.js must be committed")
+        for needle in ("T3_BASE_URL", "T3_REPORT_TICKET", "tests/browser/smoke.js", "NODE_PATH",
+                       "Playwright", "not in CI"):
+            self.assertIn(needle, guide, needle)
+        self.assertIn("chromium.launch", script.read_text())
+        self.assertIn("(docs/browser-smoke.md)", (ROOT / "README.md").read_text(encoding="utf-8"))
+        # Optional tooling: neither the local check nor CI may depend on Node or a browser.
+        for name in ("Makefile", ".github/workflows/check.yml"):
+            text = (ROOT / name).read_text(encoding="utf-8").lower()
+            self.assertNotIn("tests/browser", text, f"{name} must not run the browser smoke test")
+        if git_available():
+            self.assertTrue(git_tracks("docs/browser-smoke.md"))
+            self.assertTrue(git_tracks("tests/browser/smoke.js"))
 
     def test_the_research_note_records_that_the_license_is_present(self) -> None:
         research = (ROOT / "docs" / "production-readiness-research.md").read_text(encoding="utf-8")
