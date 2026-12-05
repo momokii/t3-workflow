@@ -88,7 +88,9 @@ activity.
 ## Environment overrides
 
 The services are configured by files first; these variables exist for alternate layouts and tests.
-Put board variables in `board.env`, not in a shell profile, so the systemd unit sees them.
+Put board-specific variables in `board.env`, not in a shell profile, so the systemd board unit sees
+them. The watcher reads its config file; the bridge reads its own config (or `T3_BRIDGE_CONFIG` in a
+unit override).
 
 | Variable | Read by | Meaning |
 |---|---|---|
@@ -101,7 +103,7 @@ Put board variables in `board.env`, not in a shell profile, so the systemd unit 
 | `T3_REPORTS_DIR` | board/backup | report directory; default `~/.local/state/t3-workflow/reports` |
 | `T3_ATTACHMENTS_DIR` | board/backup | attachment directory; default `~/.local/state/t3-workflow/attachments` |
 | `T3_AUDIT_PATH` | backup | audit source; default `~/.local/state/t3-bridge/audit.jsonl` (the bridge itself has no override) |
-| `T3_BACKUPS_DIR` | board metrics | where `/metrics` looks for the latest snapshot; default `~/.local/state/t3-workflow/backups` |
+| `T3_BACKUPS_DIR` | board health/metrics | where `/healthz` and `/metrics` look for the latest snapshot; default `~/.local/state/t3-workflow/backups` |
 
 `T3_DB` is the board's internal constant, not an environment override; use `--t3-db` for the board.
 The watcher's T3 database is selected by the `--t3-db` argument, not by an environment variable.

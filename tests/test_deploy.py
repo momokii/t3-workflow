@@ -52,8 +52,8 @@ class DeployTests(unittest.TestCase):
         compose = (ROOT / "docker-compose.yml").read_text()
         self.assertIn("libatomic1", dockerfile)          # t3 CLI needs it
         self.assertIn("git", dockerfile)                 # release stage needs it
-        self.assertIn('--host", "127.0.0.1"', dockerfile)
-        self.assertNotIn('--host", "0.0.0.0"', dockerfile)
+        self.assertRegex(dockerfile, r'--host",\s*"127\.0\.0\.1"')
+        self.assertNotRegex(dockerfile, r'--host",\s*"0\.0\.0\.0"')
         self.assertIn("profiles: [\"automation\"]", compose)
         self.assertIn("network_mode: host", compose)
         self.assertIn("/healthz", compose)

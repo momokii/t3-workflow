@@ -27,12 +27,12 @@ started, no image built.
 | Doc claim | Evidence | Verdict |
 |---|---|---|
 | `cp deploy/docker/.env.example .env`, one image serves three services, host networking, identical paths | `deploy/docker/.env.example`, `docker-compose.yml:11-64`; `docker compose config` renders 3 services with `network_mode: host` | accurate |
-| Seven mounts are exactly the ones listed (`docs/docker.md:36-46`) | `docker-compose.yml:22-29` — same seven, same modes | accurate |
-| The `automation` profile runs the bridge with its documented config | `docker-compose.yml:22-29` has no `~/.config/t3-bridge` and no `~/.local/state/t3-bridge`; `bridge/t3_bridge.py:53,57` reads exactly those | stale |
+| The mounts are exactly the ones listed (`docs/docker.md:36-46`) | at audit time seven; the fix adds bridge config/state, so the current table and compose both list nine | fixed |
+| The `automation` profile runs the bridge with its documented config | fixed: `docker-compose.yml` mounts `~/.config/t3-bridge` (ro) and `~/.local/state/t3-bridge` (rw); `bridge/t3_bridge.py:53,57` reads exactly those | fixed |
 | `deploy/docker/smoke.sh` verifies health, endpoints and token enforcement | ran it: 6/6 `ok` on `100.124.184.116:8787`; on `127.0.0.1:8787` all five reads `FAIL` because the systemd board binds the tailnet IP, and a failed curl prints `000000` (`deploy/docker/smoke.sh:16`) | accurate, brittle |
 | Image is `python:3.12-slim` + `git`, `openssh-client`, `libatomic1` | `Dockerfile:3-8` | accurate |
-| The board must never bind `0.0.0.0` (`README.md:131`, `docs/security.md:24`, `docs/installation.md:195`) | `Dockerfile:22` `CMD … --host 0.0.0.0`; compose overrides it, a bare `docker run` does not | overclaimed |
-| Docker hosts keep state and recover the same way as systemd | `docs/docker.md:93-108` covers logs/rebuild only; there is no backup service, timer or `OnFailure` path in the image, and `README.md` presents `t3-backup.timer` as the backup | missing |
+| The board must never bind `0.0.0.0` (`README.md:131`, `docs/security.md:24`, `docs/installation.md:195`) | fixed: `Dockerfile` defaults to `--host 127.0.0.1`; compose passes the explicit host | fixed |
+| Docker hosts keep state and recover the same way as systemd | fixed docs: compose backup command/host timer, image rollback tag, and the absence of `OnFailure` are documented | fixed |
 
 ### Connection to T3 Code
 
@@ -53,7 +53,7 @@ started, no image built.
 | A second decision on one approval is rejected, not applied | `bridge/t3_bridge.py` + test output `approval 1 is already approved — second answer ignored` during `make check` | accurate |
 | The finished report is sent as a markdown document | `bridge/t3_bridge.py:184-212,693-694` | accurate |
 | `scripts/alert.py` reads credentials from `~/.config/t3-wa-notify/config.json` | `README.md:237`, `scripts/alert.py:17,25-30`; the path is named but no step creates the file and its schema (`{"telegram":{"botToken","chatId"}}`) is never shown | missing |
-| "Leave `bridge.allowWrites` off until you have tested read commands" | `docs/installation.md:270` vs `bridge/t3_bridge.py:71` (default `true`) and `bridge/config.example.json:12` (`true`) | stale |
+| "Leave `bridge.allowWrites` off until you have tested read commands" | fixed wording: example is `true`; docs say set it to `false` while testing | fixed |
 | Write routes need `X-Board-Token`; only `POST /healthz` and `POST /api/catalog` are tokenless | live: both POSTs `200`, `POST /api/watcher/run` `401`, `GET /api/fs` `401`, `GET /api/brain/notes` `401`; `board/server.py:784-802,1272-1284` | accurate |
 | Every response carries the security headers and a nonce CSP | live `curl -D -`: `nosniff`, `DENY`, `no-referrer`, `Permissions-Policy`, `style-src … 'sha256-pgvDUBa4IjFA2yuSJ2cqcyxmNYJMborsd0ORcRv9vw8='` matching `board/server.py:61` | accurate |
 
@@ -89,7 +89,7 @@ source of truth.
 
 ## 2. Gaps
 
-**G1 — Critical. The Docker bridge cannot see its own config or state.**
+**G1 — Fixed. The Docker bridge could not see its own config or state.**
 `docker-compose.yml:22-29` mounts `~/.config/t3-workflow` and `~/.config/t3-wa-notify`, never
 `~/.config/t3-bridge` or `~/.local/state/t3-bridge`, while `bridge/t3_bridge.py:53-57` reads
 `~/.config/t3-bridge/config.json` and appends to `~/.local/state/t3-bridge/audit.jsonl`. The container
@@ -101,14 +101,14 @@ omits both paths from the mount table.
 `docker-compose.yml`, two rows in `docs/docker.md:36-46`, one sentence in `docs/docker.md:93-108` that the
 bridge audit lives on the host mount.
 
-**G2 — Important. The shipped image binds `0.0.0.0` by default.**
+**G2 — Fixed. The shipped image bound `0.0.0.0` by default.**
 `Dockerfile:22` (`CMD … --host 0.0.0.0 --port 8787`) contradicts the "never `0.0.0.0`" rule repeated in
 `README.md:131`, `docs/installation.md:195`, `docs/security.md:24` and `docs/agent-setup.md:22`; compose
 hides it, `docker run t3-workflow:local` does not. No doc test covers it.
 *Smallest fix:* `CMD … --host 127.0.0.1`, and one sentence in `docs/docker.md` "Troubleshooting" for
 people who need the tailnet address.
 
-**G3 — Important. `alert.py` has no install step and no documented schema.**
+**G3 — Fixed. `alert.py` had no install step or documented schema.**
 `README.md:237` and `docs/docker.md:44` name `~/.config/t3-wa-notify/config.json`, but no page creates it;
 `scripts/alert.py:22-30` exits `1` when it is missing, which is exactly how the live
 `t3-alert@brain-sync.service` sits in `failed`. Installation §8 teaches only the bridge config, so a
@@ -117,7 +117,7 @@ user who follows it gets a working bridge and silent `OnFailure` alerts.
 `{"telegram":{"botToken","chatId"}}`, plus a troubleshooting row "no alert arrived → check
 `~/.config/t3-wa-notify/config.json`".
 
-**G4 — Important. Docker has no backup, no crash alert and no rollback story.**
+**G4 — Fixed. Docker had no backup, crash alert or rollback story.**
 `README.md` and `docs/operations.md:88` present `t3-backup.timer` as *the* backup; inside compose nothing
 schedules `tickets/cli.py backup`, `restart: unless-stopped` replaces `OnFailure=`, and
 `docs/docker.md:93-108` covers only logs/rebuild. `docs/operations.md:369` refuses downgrades and the
@@ -126,29 +126,28 @@ image tag is mutable, so a bad rebuild has no documented way back.
 `docker compose run --rm board python3 tickets/cli.py backup`, the missing `OnFailure` equivalent, and
 "tag the image before `build` (`docker tag t3-workflow:local t3-workflow:prev`) to roll back".
 
-**G5 — Important. `docs/installation.md:226` says "the units" read `board.env`.**
+**G5 — Fixed. `docs/installation.md` said "the units" read `board.env`.**
 Only `deploy/t3-board.service.in:8` does; the bridge's config path cannot be moved from a unit at all,
 which is why G1 has no env-var workaround.
 *Smallest fix:* "The board unit reads … from `board.env`" and add `EnvironmentFile=-%h/.config/t3-workflow/board.env`
 to `deploy/t3-bridge.service.in` (or document `T3_BRIDGE_CONFIG` in `docs/operations.md`).
 
-**G6 — Minor. `bridge.allowWrites` advice contradicts the shipped default.**
+**G6 — Fixed. `bridge.allowWrites` advice contradicted the shipped default.**
 `docs/installation.md:270` says leave it off; `bridge/t3_bridge.py:71` and `bridge/config.example.json:12`
 set `true`, so "leave it" is a no-op.
 *Smallest fix:* "the example sets `allowWrites: true`; set it to `false` while you test read commands".
 
-**G7 — Minor. `deploy/docker/smoke.sh:16` prints `000000` on failure and assumes `127.0.0.1`.**
+**G7 — Fixed. `deploy/docker/smoke.sh` printed `000000` on failure and assumed `127.0.0.1`.**
 Measured: five `FAIL … 000000` lines when the board binds the tailnet IP, while `docs/docker.md:74-80`
 hard-codes `127.0.0.1:8787` and `.env.example` recommends the tailnet address.
 *Smallest fix:* `code=$(curl … || true)` then print `${code:-000}`, and `docs/docker.md:79` use
 `T3_BOARD_HOST=… deploy/docker/smoke.sh`.
 
-**G8 — Minor. `T3_BRIDGE_CONFIG`, `T3_DB`, `T3_DB_PATH`, `T3_TICKETS_DB` are read by the code and named in
-no doc** (`bridge/t3_bridge.py:53`; env scan of `store.py`/`cli.py`). `T3_REPORTS_DIR`,
+**G8 — Fixed. Environment aliases were unnamed in the docs.** (`bridge/t3_bridge.py:53`; env scan of `store.py`/`cli.py`). `T3_REPORTS_DIR`,
 `T3_ATTACHMENTS_DIR`, `T3_AUDIT_PATH`, `T3_BACKUPS_DIR` and `T3_WORKFLOW_CONFIG` are documented.
 *Smallest fix:* one "Environment overrides" table in `docs/operations.md`, or delete the aliases.
 
-**G9 — Minor. `tests/test_docs.py` cannot catch G1/G2/G3.** It checks prose needles and links, not compose
+**G9 — Fixed. The docs tests could not catch G1/G2/G3.** It checks prose needles and links, not compose
 mounts, the Dockerfile default host, or the notifier config. The three defects above are exactly what it
 would need to assert.
 *Smallest fix:* add an assertion that `docker-compose.yml` mounts every path its table names, and one that

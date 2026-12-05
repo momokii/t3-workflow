@@ -274,18 +274,9 @@ Telegram is untrusted input: keep the bot token private, keep the allowlist shor
 `bridge.allowWrites` to `false` while you test read commands (the shipped example sets `true`). The
 bridge never answers a T3 approval request by itself.
 
-The systemd `OnFailure` alert uses a separate notifier config. Create it once with the same bot token
-and the chat id that should receive alerts:
-
-```bash
-install -d -m 700 "$HOME/.config/t3-wa-notify"
-printf '%s\n' '{"telegram":{"botToken":"<BOT_TOKEN>","chatId":"<CHAT_ID>"}}' \
-  > "$HOME/.config/t3-wa-notify/config.json"
-chmod 600 "$HOME/.config/t3-wa-notify/config.json"
-```
-
-Without this file `t3-alert@…` exits non-zero and no failure alert is sent; see
-[notifications.md](notifications.md#unit-failure-alerts).
+The systemd `OnFailure` alert uses a separate notifier config; create it from the schema in
+[notifications.md](notifications.md#unit-failure-alerts). Without it, `t3-alert@…` exits non-zero and no
+failure alert is sent.
 
 ## 9. Optional: Second Brain
 

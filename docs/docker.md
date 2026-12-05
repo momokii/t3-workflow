@@ -59,7 +59,8 @@ matching the host user.
 - T3 Code installed on the host for the `automation` profile, with `t3` on `~/.local/bin`.
 - A board token in `~/.config/t3-workflow/board.env` (`T3_BOARD_TOKEN=<hex>`), mode 600.
 - The image defaults to `--host 127.0.0.1`. The compose file passes `T3_BOARD_HOST` explicitly; a bare
-  `docker run` stays loopback-only unless you override the command.
+  `docker run` with the default command is loopback-only (use compose or intentionally override the
+  host inside a controlled network).
 
 ## Setup
 
@@ -80,8 +81,10 @@ the Tailscale address (`tailscale ip -4`) to reach it from other devices.
 
 ```bash
 docker compose ps                                  # board should be Up (healthy)
-curl -s http://127.0.0.1:8787/healthz              # {"status":"ok",...}
-T3_BOARD_HOST="${T3_BOARD_HOST:-127.0.0.1}" deploy/docker/smoke.sh  # core reads + token enforcement
+BOARD_HOST=$(sed -n 's/^T3_BOARD_HOST=//p' .env); BOARD_HOST=${BOARD_HOST:-127.0.0.1}
+BOARD_PORT=$(sed -n 's/^T3_BOARD_PORT=//p' .env); BOARD_PORT=${BOARD_PORT:-8787}
+curl -fsS "http://$BOARD_HOST:$BOARD_PORT/healthz"   # {"status":"ok",...}
+T3_BOARD_HOST="$BOARD_HOST" T3_BOARD_PORT="$BOARD_PORT" deploy/docker/smoke.sh
 ```
 
 `deploy/docker/smoke.sh` checks `/healthz`, `/api/tickets`, `/api/projects`, `/api/threads`,
@@ -177,12 +180,19 @@ docker tag t3-workflow:local t3-workflow:prev
 docker compose build board
 ```
 
-Schedule the backup from the host (cron or a systemd timer) rather than from a container; the mounted
-state and audit paths are the same files the systemd deployment uses. Compose restarts a failed
-container but does **not** send a Telegram `OnFailure` message. Run the systemd deployment instead if
-you need that alert, or add a host monitor that calls `scripts/alert.py`. To roll back an image, restore
-the previous tag (`docker tag t3-workflow:prev t3-workflow:local`) and `docker compose up -d`; the
-database migrations are forward-only, so restore a backup if the schema changed.
+Schedule the backup from the host rather than from a container; the mounted state and audit paths are
+the same files the systemd deployment uses. The shipped `t3-backup.timer` is one option; a host cron
+entry is equivalent:
+
+```cron
+20 3 * * * cd /path/to/t3-workflow && python3 tickets/cli.py backup --offsite /mnt/backup
+```
+
+Compose restarts a failed container but does **not** send a Telegram `OnFailure` message. Run the
+systemd deployment instead if you need that alert, or add a host monitor that calls `scripts/alert.py`.
+To roll back an image, restore the previous tag (`docker tag t3-workflow:prev t3-workflow:local`) and
+`docker compose up -d`; the database migrations are forward-only, so restore a backup if the schema
+changed.
 
 ## Notifications
 

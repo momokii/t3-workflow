@@ -8,7 +8,7 @@ bridge is optional; the systemd alert is part of the unit installation.
 
 The bridge is the two-way channel to the ticket queue. It uses long polling, so it needs no public
 webhook, and it accepts only chat ids in `telegram.allowChatIds`
-(`bridge/t3_bridge.py:54-112`, `docs/installation.md#8-optional-telegram-bridge`).
+(`bridge/t3_bridge.py:485`, `:569`, `docs/installation.md#8-optional-telegram-bridge`).
 
 Configuration:
 
@@ -16,7 +16,7 @@ Configuration:
   `bridge/config.example.json`;
 - **failure-alert notifier**: `~/.config/t3-wa-notify/config.json` with
   `{"telegram":{"botToken":"…","chatId":"…"}}`; the bridge can fall back to this file when its own
-  token is empty, and `scripts/alert.py` always reads it. Create it with mode `600`:
+  token is empty, and `scripts/alert.py` always reads it. The same file is the bridge fallback. Create it with mode `600`:
   ```bash
   install -d -m 700 "$HOME/.config/t3-wa-notify"
   printf '%s\n' '{"telegram":{"botToken":"<BOT_TOKEN>","chatId":"<CHAT_ID>"}}' \
@@ -25,7 +25,6 @@ Configuration:
   ```
 - fallback credentials: `~/.config/t3-wa-notify/config.json`, read only when the bridge config has no
   bot token (`bridge/t3_bridge.py:95-108`);
-- the same fallback is what `scripts/alert.py` uses, so one credential file can serve both.
 
 What it sends:
 
@@ -58,8 +57,7 @@ template runs `scripts/alert.py <unit>`, which reads the bot token and chat id f
 ⚠️ <unit> failed. Check: journalctl --user -u <unit> -n 50
 ```
 
-`OnFailure` must be in `[Unit]`; systemd ignores it under `[Service]`. The backup service and timer
-carry the same alert, so a failed snapshot is visible too.
+`OnFailure` must be in `[Unit]`; systemd ignores it under `[Service]`. The backup **service** carries the same alert, so a failed snapshot is visible; the timer is only the schedule.
 
 Verify the wiring without waiting for a crash:
 
