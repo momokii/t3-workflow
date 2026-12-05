@@ -1,6 +1,7 @@
 # Preset visibility in the New ticket dialog
 
-Research note, 2026-12-03. Scope: the board's **New ticket** dialog, not the adopt/edit dialogs.
+Research note, 2026-12-03. Scope: the board's **New ticket** dialog and the shared edit-dialog path;
+the adopt dialog has no harness/model pickers.
 
 ## Question
 
@@ -37,6 +38,9 @@ with the report shows exactly that: preset on **— manual —**, Harness and Mo
    group, because the ticket's explicit pair overrides the preset; do not silently overwrite it.
 5. **Project default preset**: applying it follows the named-preset rule; it does not leave a hidden
    manual field with an invalid empty value.
+6. **Unavailable preset**: if the preset names a disabled harness or a missing model, show the manual
+   group, clear the fallback pair, and require a manual choice; never submit a fallback pair that would
+   override the preset server-side.
 
 ## Implementation
 

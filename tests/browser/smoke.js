@@ -92,18 +92,24 @@ async function checkPresetFields(page) {
     hidden: document.getElementById('manual-model-fields').hidden,
     provider: document.querySelector('#form-ticket [name="provider"]').value,
     model: document.querySelector('#form-ticket [name="model"]').value,
+    providerRequired: document.querySelector('#form-ticket [name="provider"]').required,
+    modelRequired: document.querySelector('#form-ticket [name="model"]').required,
   }));
+  const waitHidden = (hidden) => page.waitForFunction(
+    (want) => document.getElementById('manual-model-fields').hidden === want, hidden);
   const manual = await read();
   if (manual.profile !== '' || manual.hidden) throw new Error('manual preset must show harness/model');
+  if (!manual.providerRequired || !manual.modelRequired) throw new Error('manual fields must be required');
   const preset = await page.locator('#form-ticket [name="profile"] option').nth(1).getAttribute('value');
   await page.selectOption('#form-ticket [name="profile"]', preset);
-  await page.waitForTimeout(100);
+  await waitHidden(true);
   const selected = await read();
   if (!selected.hidden) throw new Error('a named preset must hide harness/model');
   if (!selected.provider || !selected.model) throw new Error('a named preset must fill harness/model');
+  if (selected.providerRequired || selected.modelRequired) throw new Error('hidden fields must not be required');
   await page.selectOption('#form-ticket [name="profile"]', '');
-  await page.waitForTimeout(100);
-  if ((await read()).hidden) throw new Error('manual must show harness/model again');
+  await waitHidden(false);
+  if (!(await read()).providerRequired) throw new Error('manual fields must be required again');
   await page.keyboard.press('Escape');
   return 'preset toggle checked';
 }

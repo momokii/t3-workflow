@@ -1424,22 +1424,35 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     const fields = document.getElementById('manual-model-fields');
     const hint = document.getElementById('preset-hint');
     if (applyPreset && preset) {
-      form.provider.value = preset.provider;
-      fillModels(form, preset.model);
+      const provider = enabledProviders().find(p => p.instanceId === preset.provider);
+      const available = Boolean(provider) &&
+        (provider.models || []).some(model => model.slug === preset.model);
+      if (available) {
+        form.provider.value = preset.provider;
+        fillModels(form, preset.model);
+      } else {
+        // Never submit a fallback pair that would outrank the preset server-side.
+        form.provider.value = '';
+        form.model.innerHTML = '<option value="">(choose a harness)</option>';
+        form.model.value = '';
+      }
     }
-    // A ticket can carry an explicit provider/model that overrides its recorded preset.
-    const overridden = Boolean(preset) &&
-      (form.provider.value !== preset.provider || form.model.value !== preset.model);
-    const show = !preset || overridden;
+    const hasPair = Boolean(form.provider.value && form.model.value);
+    const matches = Boolean(preset) &&
+      form.provider.value === preset.provider && form.model.value === preset.model;
+    const overridden = Boolean(preset) && hasPair && !matches;
+    const show = !preset || !matches;
     fields.hidden = !show;
     form.provider.required = show;
     form.model.required = show;
-    if (show) {
-      hint.textContent = preset
-        ? 'This ticket has an explicit harness/model override. Choose — manual — to edit it.'
-        : 'A preset fills the harness and model at once. Leave it empty to choose manually below.';
-    } else {
+    if (!show) {
       hint.textContent = 'This preset supplies the harness and model; choose — manual — to override them.';
+    } else if (!preset) {
+      hint.textContent = 'A preset fills the harness and model at once. Leave it empty to choose manually below.';
+    } else if (overridden) {
+      hint.textContent = 'This ticket has an explicit harness/model override. Choose — manual — to edit it.';
+    } else {
+      hint.textContent = 'This preset’s harness/model is unavailable. Choose a harness and model, or select — manual —.';
     }
   }
 
@@ -1572,7 +1585,6 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       fillModels(form, preferred ? preferred.model : '');
       if (projectSel.value) form.project.value = projectSel.value;
       applyProjectDefaults(form);
-      syncPresetFields(form);
       updateTestWarning();
       ready = enabledProviders().length > 0 && titles.length > 0;
       note.textContent = ready
