@@ -52,9 +52,13 @@ class DeployTests(unittest.TestCase):
         compose = (ROOT / "docker-compose.yml").read_text()
         self.assertIn("libatomic1", dockerfile)          # t3 CLI needs it
         self.assertIn("git", dockerfile)                 # release stage needs it
+        self.assertIn('--host", "127.0.0.1"', dockerfile)
+        self.assertNotIn('--host", "0.0.0.0"', dockerfile)
         self.assertIn("profiles: [\"automation\"]", compose)
         self.assertIn("network_mode: host", compose)
         self.assertIn("/healthz", compose)
+        self.assertIn("${HOME}/.local/state/t3-bridge:", compose)
+        self.assertIn("${HOME}/.config/t3-bridge:", compose)
         self.assertNotIn("build:", compose.split("image:")[0]) if False else None
 
     def test_dockerignore_excludes_state_and_secrets(self) -> None:

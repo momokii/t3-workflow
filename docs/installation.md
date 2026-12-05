@@ -223,8 +223,10 @@ systemctl --user daemon-reload
 systemctl --user enable --now t3-board t3-watcher t3-backup.timer
 ```
 
-The units read the token and optional brain settings from
-`~/.config/t3-workflow/board.env`. `deploy/install.sh` writes files only; it does not enable anything.
+The **board unit** reads the token and optional brain settings from
+`~/.config/t3-workflow/board.env`; the watcher reads `~/.config/t3-workflow/config.json`, and the bridge
+reads its own `~/.config/t3-bridge/config.json` (or `T3_BRIDGE_CONFIG` in a unit override).
+`deploy/install.sh` writes files only; it does not enable anything.
 
 Allow the user services to start after logout or boot:
 
@@ -268,9 +270,22 @@ systemctl --user enable --now t3-bridge
 journalctl --user -u t3-bridge -n 20
 ```
 
-Telegram is untrusted input: keep the bot token private, keep the allowlist short, and leave
-`bridge.allowWrites` off until you have tested read commands. The bridge never answers a T3 approval
-request by itself.
+Telegram is untrusted input: keep the bot token private, keep the allowlist short, and set
+`bridge.allowWrites` to `false` while you test read commands (the shipped example sets `true`). The
+bridge never answers a T3 approval request by itself.
+
+The systemd `OnFailure` alert uses a separate notifier config. Create it once with the same bot token
+and the chat id that should receive alerts:
+
+```bash
+install -d -m 700 "$HOME/.config/t3-wa-notify"
+printf '%s\n' '{"telegram":{"botToken":"<BOT_TOKEN>","chatId":"<CHAT_ID>"}}' \
+  > "$HOME/.config/t3-wa-notify/config.json"
+chmod 600 "$HOME/.config/t3-wa-notify/config.json"
+```
+
+Without this file `t3-alert@…` exits non-zero and no failure alert is sent; see
+[notifications.md](notifications.md#unit-failure-alerts).
 
 ## 9. Optional: Second Brain
 
@@ -306,7 +321,8 @@ the board token.
 The compose file runs the board and, under the `automation` profile, the bridge and watcher. It uses
 host networking because T3 identifies projects by their real path and the CLI talks to the T3 server on
 loopback. Read [docker.md](docker.md) before using it; do not run the compose watcher and the systemd
-watcher at the same time.
+watcher at the same time. Notifications differ from systemd: compose restarts containers but does not
+send `OnFailure` alerts; see [notifications.md](notifications.md#docker).
 
 ## Another VM
 

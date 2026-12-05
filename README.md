@@ -102,10 +102,11 @@ docker compose --profile automation up -d --build   # + bridge + watcher
 deploy/docker/smoke.sh                 # health, endpoints, token enforcement
 ```
 
-The containers use the host network and mount the host's T3 data and project paths, because T3
-identifies a project by its absolute path and the CLI reaches its server on loopback. Read
-[docs/docker.md](docs/docker.md) before switching: run either the compose services or the systemd
-units, not both.
+The containers use the host network and mount the host's T3 data, project, bridge-config and bridge-state
+paths, because T3 identifies a project by its absolute path and the CLI reaches its server on loopback.
+Read [docs/docker.md](docs/docker.md) before switching: run either the compose services or the systemd
+units, not both. Docker restarts containers but does not provide systemd `OnFailure` alerts; see
+[docs/notifications.md](docs/notifications.md).
 
 ## Services
 
@@ -378,6 +379,8 @@ docs/           architecture, API, operations
 | [docs/api.md](docs/api.md) | board HTTP API with payloads and curl examples |
 | [docs/second-brain.md](docs/second-brain.md) | the read-only vault view: setup, data seam, path validation, graph behaviour, limits |
 | [docs/browser-smoke.md](docs/browser-smoke.md) | the optional Playwright smoke test for the board UI: prerequisites, command, what it asserts |
+| [docs/notifications.md](docs/notifications.md) | Telegram bridge, ticket approvals, reports, systemd failure alerts and the Docker caveat |
+| [docs/documentation-audit-research.md](docs/documentation-audit-research.md) | source-backed audit of the deployment, T3, notification, Second Brain and E2E documentation |
 | [docs/preset-field-visibility-research.md](docs/preset-field-visibility-research.md) | the New ticket preset/manual harness-model visibility contract and evidence |
 | [docs/backlink-ux-research.md](docs/backlink-ux-research.md) | sourced research for backlink filtering and safe attachment opening |
 | [docs/operations.md](docs/operations.md) | runbook: services, backup/restore, incidents, troubleshooting |

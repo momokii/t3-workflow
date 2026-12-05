@@ -72,6 +72,24 @@ class DocsTests(unittest.TestCase):
                        "Never print secrets"):
             self.assertIn(needle, agent)
 
+    def test_notifications_and_the_docker_caveat_are_documented(self) -> None:
+        notes = (ROOT / "docs" / "notifications.md").read_text(encoding="utf-8")
+        for needle in ("Telegram bridge", "OnFailure", "ticket approvals", "Docker",
+                       "does **not** run systemd `OnFailure`", "audit.jsonl"):
+            self.assertIn(needle, notes)
+        docker = (ROOT / "docs" / "docker.md").read_text(encoding="utf-8")
+        for needle in ("## Notifications", "does **not** run systemd `OnFailure`",
+                       "${HOME}/.config/t3-bridge", "${HOME}/.local/state/t3-bridge"):
+            self.assertIn(needle, docker)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("[docs/notifications.md](docs/notifications.md)", readme)
+        self.assertIn("t3-wa-notify/config.json", notes)
+        self.assertIn("Backup, alerts and rollback", docker)
+        self.assertIn("docker tag t3-workflow:local t3-workflow:prev", docker)
+        install = (ROOT / "docs" / "installation.md").read_text(encoding="utf-8")
+        self.assertIn("The **board unit** reads", install)
+        self.assertIn("bridge.allowWrites` to `false`", install)
+
     def test_second_brain_setup_is_documented(self) -> None:
         brain = (ROOT / "docs" / "second-brain.md").read_text()
         for needle in ("## Setup", "t3-brain", "00 Inbox", "BRAIN_VAULT", "brain list --json",

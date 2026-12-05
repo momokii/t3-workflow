@@ -1,7 +1,8 @@
 # Deploying with Docker
 
-The board and both workers ship as one image, driven by `docker-compose.yml`. Everything was built
-and exercised on the machine this repository was written on; the commands below are the ones that ran.
+The board and both workers ship as one image, driven by `docker-compose.yml`. The compose file is
+validated with `docker compose config`; the build/up commands below are the deployment path. A full
+image build is a host operation, not part of `make check`.
 
 ```
 docker compose up -d --build board                       # board only
@@ -40,7 +41,9 @@ the compose file mounts the directories explicitly instead of the whole home dir
 | `${HOME}/.t3` | read-write | the CLI's runtime and its `statev2.sqlite`; the CLI writes caches here |
 | `${HOME}/.local/bin` | read-only | the `t3` symlink the configuration points at |
 | `${HOME}/.local/state/t3-workflow` | read-write | tickets, reports, backups |
+| `${HOME}/.local/state/t3-bridge` | read-write | bridge state, log and append-only audit evidence |
 | `${HOME}/.config/t3-workflow` | read-only | profiles, limits, release policy, token file |
+| `${HOME}/.config/t3-bridge` | read-only | bridge bot token and allowlist |
 | `${HOME}/.config/t3-wa-notify` | read-only | Telegram credentials shared with `alert.py` |
 | `${PROJECTS_ROOT}` | read-write | the git checkouts the watcher tests and releases |
 | `${HOME}/.ssh` | read-only | credentials for `git push` in the release stage |
@@ -55,6 +58,8 @@ matching the host user.
   there, but the CLI-based services cannot reach the host T3 server.
 - T3 Code installed on the host for the `automation` profile, with `t3` on `~/.local/bin`.
 - A board token in `~/.config/t3-workflow/board.env` (`T3_BOARD_TOKEN=<hex>`), mode 600.
+- The image defaults to `--host 127.0.0.1`. The compose file passes `T3_BOARD_HOST` explicitly; a bare
+  `docker run` stays loopback-only unless you override the command.
 
 ## Setup
 
@@ -76,7 +81,7 @@ the Tailscale address (`tailscale ip -4`) to reach it from other devices.
 ```bash
 docker compose ps                                  # board should be Up (healthy)
 curl -s http://127.0.0.1:8787/healthz              # {"status":"ok",...}
-T3_BOARD_HOST=127.0.0.1 deploy/docker/smoke.sh     # core read endpoints + token enforcement
+T3_BOARD_HOST="${T3_BOARD_HOST:-127.0.0.1}" deploy/docker/smoke.sh  # core reads + token enforcement
 ```
 
 `deploy/docker/smoke.sh` checks `/healthz`, `/api/tickets`, `/api/projects`, `/api/threads`,
@@ -156,6 +161,39 @@ The CLI must be executable inside the container and be able to read the vault. T
 Python 3.12 and `git`; `t3-brain` itself has no extra package requirements. A `503` means the mount,
 the executable bit or `BRAIN_VAULT` is wrong. The container is read-only for this feature: never mount
 the vault read-write just to make the viewer work.
+
+## Backup, alerts and rollback
+
+Compose does not ship the systemd timer or `OnFailure` unit. Keep the host as the owner of durability
+and crash handling:
+
+```bash
+# on-demand snapshot into the mounted state; run this on the host if /mnt/backup is not mounted
+docker compose run --rm --no-deps board python3 tickets/cli.py backup
+python3 tickets/cli.py backup --offsite /mnt/backup   # host-side offsite copy
+
+# before rebuilding, keep the previous local image for a rollback
+docker tag t3-workflow:local t3-workflow:prev
+docker compose build board
+```
+
+Schedule the backup from the host (cron or a systemd timer) rather than from a container; the mounted
+state and audit paths are the same files the systemd deployment uses. Compose restarts a failed
+container but does **not** send a Telegram `OnFailure` message. Run the systemd deployment instead if
+you need that alert, or add a host monitor that calls `scripts/alert.py`. To roll back an image, restore
+the previous tag (`docker tag t3-workflow:prev t3-workflow:local`) and `docker compose up -d`; the
+database migrations are forward-only, so restore a backup if the schema changed.
+
+## Notifications
+
+The bridge running under the `automation` profile sends ticket approvals, state changes and reports.
+Its config and state directories are mounted, so `/approve`, the audit log and the backup command see
+the host data.
+
+Compose does **not** run systemd `OnFailure`. A crashed container is restarted by
+`restart: unless-stopped`, but no Telegram alert is sent. For crash alerts, run the systemd deployment
+or add a host monitor that checks `docker compose ps` and calls `scripts/alert.py`. The full channel
+map is in [notifications.md](notifications.md).
 
 ## Troubleshooting
 

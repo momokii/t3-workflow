@@ -19,4 +19,4 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
 EXPOSE 8787
-CMD ["python3", "board/server.py", "--host", "0.0.0.0", "--port", "8787"]
+CMD ["python3", "board/server.py", "--host", "127.0.0.1", "--port", "8787"]

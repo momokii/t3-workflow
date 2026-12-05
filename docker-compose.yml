@@ -23,7 +23,9 @@ x-common: &common
     - ${HOME}/.t3:${HOME}/.t3
     - ${HOME}/.local/bin:${HOME}/.local/bin:ro
     - ${HOME}/.local/state/t3-workflow:${HOME}/.local/state/t3-workflow
+    - ${HOME}/.local/state/t3-bridge:${HOME}/.local/state/t3-bridge
     - ${HOME}/.config/t3-workflow:${HOME}/.config/t3-workflow:ro
+    - ${HOME}/.config/t3-bridge:${HOME}/.config/t3-bridge:ro
     - ${HOME}/.config/t3-wa-notify:${HOME}/.config/t3-wa-notify:ro
     - ${PROJECTS_ROOT:-${HOME}/Public}:${PROJECTS_ROOT:-${HOME}/Public}
     - ${HOME}/.ssh:${HOME}/.ssh:ro

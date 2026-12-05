@@ -17,7 +17,7 @@ systemctl --user list-timers t3-backup.timer
 | `t3-board` | the board URL does not load | `ss -ltn \| grep 8787` |
 | `t3-backup.timer` | no new file in `backups/` | `journalctl --user -u t3-backup -n 20` |
 
-Every long-running unit carries `OnFailure=t3-alert@%N.service` in `[Unit]`, so a crash sends one Telegram message through `scripts/alert.py`.
+Every long-running unit carries `OnFailure=t3-alert@%N.service` in `[Unit]`, so a crash sends one Telegram message through `scripts/alert.py`. The bridge, approvals, report delivery and Docker caveat are documented in [notifications.md](notifications.md).
 
 ## Start, stop, restart
 
@@ -84,6 +84,27 @@ as text. The CLI receives a small allowlist (`PATH`, `HOME`, locale/timezone, Py
 XDG config/cache and `BRAIN_VAULT`), not the board's `T3_BOARD_TOKEN` or the rest of the service
 environment. Verify after an upgrade with `git -C ~/brain status`; it must stay clean with respect to board
 activity.
+
+## Environment overrides
+
+The services are configured by files first; these variables exist for alternate layouts and tests.
+Put board variables in `board.env`, not in a shell profile, so the systemd unit sees them.
+
+| Variable | Read by | Meaning |
+|---|---|---|
+| `T3_BOARD_TOKEN` | board | required token for mutating routes, `/api/fs`, attachments and brain routes |
+| `BRAIN_VAULT`, `BRAIN_BIN` | board | optional vault path and brain CLI; defaults `~/brain` and `~/brain/bin/brain` |
+| `T3_TICKETS_DB` | store/CLI | ticket database; default `~/.local/state/t3-workflow/tickets.sqlite` |
+| `T3_WORKFLOW_CONFIG` | store/CLI | workflow config; default `~/.config/t3-workflow/config.json` |
+| `T3_DB_PATH` | `tickets/cli.py` | T3 `statev2.sqlite` used by CLI helpers; default `~/.t3/userdata/statev2.sqlite` |
+| `T3_BRIDGE_CONFIG` | bridge | bridge config; default `~/.config/t3-bridge/config.json` |
+| `T3_REPORTS_DIR` | board/backup | report directory; default `~/.local/state/t3-workflow/reports` |
+| `T3_ATTACHMENTS_DIR` | board/backup | attachment directory; default `~/.local/state/t3-workflow/attachments` |
+| `T3_AUDIT_PATH` | backup | audit source; default `~/.local/state/t3-bridge/audit.jsonl` (the bridge itself has no override) |
+| `T3_BACKUPS_DIR` | board metrics | where `/metrics` looks for the latest snapshot; default `~/.local/state/t3-workflow/backups` |
+
+`T3_DB` is the board's internal constant, not an environment override; use `--t3-db` for the board.
+The watcher's T3 database is selected by the `--t3-db` argument, not by an environment variable.
 
 ## Backup
 
