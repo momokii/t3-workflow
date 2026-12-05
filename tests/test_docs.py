@@ -84,6 +84,8 @@ class DocsTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("[docs/notifications.md](docs/notifications.md)", readme)
         self.assertIn("t3-wa-notify/config.json", notes)
+        self.assertIn('"telegram":{"botToken"', notes)
+        self.assertIn("chmod 600", notes)
         self.assertIn("Backup, alerts and rollback", docker)
         self.assertIn("docker tag t3-workflow:local t3-workflow:prev", docker)
         install = (ROOT / "docs" / "installation.md").read_text(encoding="utf-8")

@@ -100,15 +100,15 @@ unit override).
 | `T3_WORKFLOW_CONFIG` | store/CLI | workflow config; default `~/.config/t3-workflow/config.json` |
 | `T3_DB_PATH` | `tickets/cli.py` | T3 `statev2.sqlite` used by CLI helpers; default `~/.t3/userdata/statev2.sqlite` |
 | `T3_BRIDGE_CONFIG` | bridge | bridge config; default `~/.config/t3-bridge/config.json` |
-| `T3_REPORTS_DIR` | board/backup | report directory; default `~/.local/state/t3-workflow/reports` |
+| `T3_REPORTS_DIR` | store/board/backup | report directory; default `~/.local/state/t3-workflow/reports` |
 | `T3_ATTACHMENTS_DIR` | board/backup | attachment directory; default `~/.local/state/t3-workflow/attachments` |
 | `T3_AUDIT_PATH` | backup | audit source; default `~/.local/state/t3-bridge/audit.jsonl` (the bridge itself has no override) |
 | `T3_BACKUPS_DIR` | board health/metrics | where `/healthz` and `/metrics` look for the latest snapshot; default `~/.local/state/t3-workflow/backups` |
 
 `T3_DB` is the board's internal constant, not an environment override; use `--t3-db` for the board.
 The watcher's T3 database is selected by the `--t3-db` argument, not by an environment variable.
-`T3_TICKETS_DB` and `T3_WORKFLOW_CONFIG` are read by the store module in **every** process; setting them
-only in `board.env` changes the board and leaves the watcher/bridge on the defaults. Put a shared
+`T3_TICKETS_DB`, `T3_WORKFLOW_CONFIG` and `T3_REPORTS_DIR` are read by the store module in **every**
+process; setting them only in `board.env` changes the board and leaves the watcher/bridge on the defaults. Put a shared
 override in each service's environment, or change the service config/arguments instead.
 
 ## Backup

@@ -52,7 +52,7 @@ started, no image built.
 | Every command in the Telegram table exists, plus `/start` | `bridge/t3_bridge.py:500-543` (all eleven plus `start`); live `t3-alert@brain-sync.service` shows the template is shared | accurate |
 | A second decision on one approval is rejected, not applied | `bridge/t3_bridge.py` + test output `approval 1 is already approved — second answer ignored` during `make check` | accurate |
 | The finished report is sent as a markdown document | `bridge/t3_bridge.py:184-212,693-694` | accurate |
-| `scripts/alert.py` reads credentials from `~/.config/t3-wa-notify/config.json` | fixed: installation/notifications create the file and show the `{"telegram":{"botToken","chatId"}}` schema | fixed |
+| `scripts/alert.py` reads credentials from `~/.config/t3-wa-notify/config.json` | fixed: notifications documents the creation command and `{"telegram":{"botToken","chatId"}}` schema; installation links to it | fixed |
 | "Leave `bridge.allowWrites` off until you have tested read commands" | fixed wording: example is `true`; docs say set it to `false` while testing | fixed |
 | Write routes need `X-Board-Token`; only `POST /healthz` and `POST /api/catalog` are tokenless | live: both POSTs `200`, `POST /api/watcher/run` `401`, `GET /api/fs` `401`, `GET /api/brain/notes` `401`; `board/server.py:784-802,1272-1284` | accurate |
 | Every response carries the security headers and a nonce CSP | live `curl -D -`: `nosniff`, `DENY`, `no-referrer`, `Permissions-Policy`, `style-src … 'sha256-pgvDUBa4IjFA2yuSJ2cqcyxmNYJMborsd0ORcRv9vw8='` matching `board/server.py:61` | accurate |
@@ -133,7 +133,7 @@ which is why G1 has no env-var workaround.
 to `deploy/t3-bridge.service.in` (or document `T3_BRIDGE_CONFIG` in `docs/operations.md`).
 
 **G6 — Fixed. `bridge.allowWrites` advice contradicted the shipped default.**
-`docs/installation.md:274` says leave it off; `bridge/t3_bridge.py:71` and `bridge/config.example.json:12`
+The pre-fix wording at old `docs/installation.md:270` said leave it off; the current line `:274` says set it to `false` while testing; `bridge/t3_bridge.py:71` and `bridge/config.example.json:12`
 set `true`, so "leave it" is a no-op.
 *Smallest fix:* "the example sets `allowWrites: true`; set it to `false` while you test read commands".
 
