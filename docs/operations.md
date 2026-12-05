@@ -107,6 +107,9 @@ unit override).
 
 `T3_DB` is the board's internal constant, not an environment override; use `--t3-db` for the board.
 The watcher's T3 database is selected by the `--t3-db` argument, not by an environment variable.
+`T3_TICKETS_DB` and `T3_WORKFLOW_CONFIG` are read by the store module in **every** process; setting them
+only in `board.env` changes the board and leaves the watcher/bridge on the defaults. Put a shared
+override in each service's environment, or change the service config/arguments instead.
 
 ## Backup
 

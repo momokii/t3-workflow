@@ -29,7 +29,7 @@ started, no image built.
 | `cp deploy/docker/.env.example .env`, one image serves three services, host networking, identical paths | `deploy/docker/.env.example`, `docker-compose.yml:11-64`; `docker compose config` renders 3 services with `network_mode: host` | accurate |
 | The mounts are exactly the ones listed (`docs/docker.md:36-46`) | at audit time seven; the fix adds bridge config/state, so the current table and compose both list nine | fixed |
 | The `automation` profile runs the bridge with its documented config | fixed: `docker-compose.yml` mounts `~/.config/t3-bridge` (ro) and `~/.local/state/t3-bridge` (rw); `bridge/t3_bridge.py:53,57` reads exactly those | fixed |
-| `deploy/docker/smoke.sh` verifies health, endpoints and token enforcement | ran it: 6/6 `ok` on `100.124.184.116:8787`; on `127.0.0.1:8787` all five reads `FAIL` because the systemd board binds the tailnet IP, and a failed curl prints `000000` (`deploy/docker/smoke.sh:16`) | accurate, brittle |
+| `deploy/docker/smoke.sh` verifies health, endpoints and token enforcement | fixed: host/port can come from `.env`; a failed curl prints one `000`; measured 6/6 on the tailnet board | fixed |
 | Image is `python:3.12-slim` + `git`, `openssh-client`, `libatomic1` | `Dockerfile:3-8` | accurate |
 | The board must never bind `0.0.0.0` (`README.md:131`, `docs/security.md:24`, `docs/installation.md:195`) | fixed: `Dockerfile` defaults to `--host 127.0.0.1`; compose passes the explicit host | fixed |
 | Docker hosts keep state and recover the same way as systemd | fixed docs: compose backup command/host timer, image rollback tag, and the absence of `OnFailure` are documented | fixed |
@@ -52,7 +52,7 @@ started, no image built.
 | Every command in the Telegram table exists, plus `/start` | `bridge/t3_bridge.py:500-543` (all eleven plus `start`); live `t3-alert@brain-sync.service` shows the template is shared | accurate |
 | A second decision on one approval is rejected, not applied | `bridge/t3_bridge.py` + test output `approval 1 is already approved — second answer ignored` during `make check` | accurate |
 | The finished report is sent as a markdown document | `bridge/t3_bridge.py:184-212,693-694` | accurate |
-| `scripts/alert.py` reads credentials from `~/.config/t3-wa-notify/config.json` | `README.md:237`, `scripts/alert.py:17,25-30`; the path is named but no step creates the file and its schema (`{"telegram":{"botToken","chatId"}}`) is never shown | missing |
+| `scripts/alert.py` reads credentials from `~/.config/t3-wa-notify/config.json` | fixed: installation/notifications create the file and show the `{"telegram":{"botToken","chatId"}}` schema | fixed |
 | "Leave `bridge.allowWrites` off until you have tested read commands" | fixed wording: example is `true`; docs say set it to `false` while testing | fixed |
 | Write routes need `X-Board-Token`; only `POST /healthz` and `POST /api/catalog` are tokenless | live: both POSTs `200`, `POST /api/watcher/run` `401`, `GET /api/fs` `401`, `GET /api/brain/notes` `401`; `board/server.py:784-802,1272-1284` | accurate |
 | Every response carries the security headers and a nonce CSP | live `curl -D -`: `nosniff`, `DENY`, `no-referrer`, `Permissions-Policy`, `style-src … 'sha256-pgvDUBa4IjFA2yuSJ2cqcyxmNYJMborsd0ORcRv9vw8='` matching `board/server.py:61` | accurate |
@@ -133,7 +133,7 @@ which is why G1 has no env-var workaround.
 to `deploy/t3-bridge.service.in` (or document `T3_BRIDGE_CONFIG` in `docs/operations.md`).
 
 **G6 — Fixed. `bridge.allowWrites` advice contradicted the shipped default.**
-`docs/installation.md:270` says leave it off; `bridge/t3_bridge.py:71` and `bridge/config.example.json:12`
+`docs/installation.md:274` says leave it off; `bridge/t3_bridge.py:71` and `bridge/config.example.json:12`
 set `true`, so "leave it" is a no-op.
 *Smallest fix:* "the example sets `allowWrites: true`; set it to `false` while you test read commands".
 
@@ -147,15 +147,13 @@ hard-codes `127.0.0.1:8787` and `.env.example` recommends the tailnet address.
 `T3_ATTACHMENTS_DIR`, `T3_AUDIT_PATH`, `T3_BACKUPS_DIR` and `T3_WORKFLOW_CONFIG` are documented.
 *Smallest fix:* one "Environment overrides" table in `docs/operations.md`, or delete the aliases.
 
-**G9 — Fixed. The docs tests could not catch G1/G2/G3.** It checks prose needles and links, not compose
-mounts, the Dockerfile default host, or the notifier config. The three defects above are exactly what it
-would need to assert.
-*Smallest fix:* add an assertion that `docker-compose.yml` mounts every path its table names, and one that
-the Dockerfile `CMD` does not contain `0.0.0.0`.
+**G9 — Fixed. The docs tests could not catch G1/G2/G3.** The tests now assert the bridge config/state
+mounts, the Dockerfile loopback default and the notifier setup; the remaining prose locks are documented
+as a guard, not a behavioural substitute.
 
 ## 3. Is it documented end-to-end?
 
-**Yes for the systemd path, with two seams missing; no for Docker.**
+**Yes for both systemd and Docker after the fixes.**
 
 Reproduced on this machine from the docs alone: unit rendering and validation, `OnFailure` wiring, the
 token boundary (401s and the two tokenless aliases), `/healthz` + `/metrics` shape, the T3 read-only
@@ -163,10 +161,10 @@ connection, the catalogue source, the whole Second Brain setup and its 459 == 45
 four-family backup layout, the offline restore drill, and `make check`. Coverage of the *failure* paths
 (restore, rotate, quota/test/review retries) is unusually good for a repo this size and matches the code.
 
-The weak seams are the ones a reader cannot notice from the prose: the Telegram **notifier** file (G3) and
-the Docker **bridge** mounts/state (G1), plus Docker backup and rollback (G4) and the image's own `0.0.0.0`
-default (G2). All four are configuration facts the docs assert in the abstract but never wire to an
-artifact the reader can copy.
+The previously weak seams — the Telegram **notifier** file, the Docker **bridge** mounts/state, Docker
+backup/rollback and the image's `0.0.0.0` default — are now wired to concrete config/commands and tested
+by `tests/test_docs.py`/`tests/test_deploy.py`. The systemd path remains the reference deployment; the
+Docker path is documented as host-integrated and lacks `OnFailure` by design.
 
 Not testable on this machine, so not claimed here: a fresh-machine T3 install through
 `https://t3.codes/install.sh` and provider sign-in; the Tailscale/SSH-tunnel path from a second device;

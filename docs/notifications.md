@@ -16,15 +16,13 @@ Configuration:
   `bridge/config.example.json`;
 - **failure-alert notifier**: `~/.config/t3-wa-notify/config.json` with
   `{"telegram":{"botToken":"…","chatId":"…"}}`; the bridge can fall back to this file when its own
-  token is empty, and `scripts/alert.py` always reads it. The same file is the bridge fallback. Create it with mode `600`:
+  token is empty, and `scripts/alert.py` always reads it. Create it with mode `600`:
   ```bash
   install -d -m 700 "$HOME/.config/t3-wa-notify"
   printf '%s\n' '{"telegram":{"botToken":"<BOT_TOKEN>","chatId":"<CHAT_ID>"}}' \
     > "$HOME/.config/t3-wa-notify/config.json"
   chmod 600 "$HOME/.config/t3-wa-notify/config.json"
   ```
-- fallback credentials: `~/.config/t3-wa-notify/config.json`, read only when the bridge config has no
-  bot token (`bridge/t3_bridge.py:95-108`);
 
 What it sends:
 
