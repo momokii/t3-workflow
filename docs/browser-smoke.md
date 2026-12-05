@@ -84,7 +84,7 @@ and uses Playwright's own Chromium. This repository adds no Node dependency for 
 
 | Surface | URL | Assertions |
 |---|---|---|
-| `board` | `/` | six or more status columns rendered, the card count is reported, the Second Brain link points at `#brain` |
+| `board` | `/` | six or more status columns rendered, the card count is reported, the Second Brain link points at `#brain`; when the catalogue has a preset, **New ticket** shows Harness/Model on *manual*, hides them and fills both values on the preset, and shows them again on *manual* |
 | `report` | `/api/report/<id>?format=html`, then `/#report-<id>` | the saved report page answers `200` with real text and no horizontal overflow; the board's report dialog opens and its body and tabs render |
 | `brain` | `/#brain` | the vault loads, a note opens in the note dialog with preview text, the graph pane renders with a canvas and the `Note graph with N notes and M links` label |
 

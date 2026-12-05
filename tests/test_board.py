@@ -1078,6 +1078,13 @@ class BoardApiTests(unittest.TestCase):
             board.Handler.rate_limiter.clear()
         self.assertEqual(results, [200, 429])
 
+    def test_new_ticket_hides_manual_model_fields_for_a_preset(self) -> None:
+        _, raw = self.request("GET", "/")
+        for needle in ('id="manual-model-fields"', 'aria-controls="manual-model-fields"',
+                       'id="preset-hint"', 'function syncPresetFields',
+                       'fields.hidden = !show'):
+            self.assertIn(needle, raw)
+
     def test_the_board_has_confirm_dialogs_and_a_drop_zone(self) -> None:
         _, raw = self.request("GET", "/")
         for needle in ('id="dlg-confirm"', 'id="attachment-drop"', 'id="watcher"',

@@ -378,6 +378,7 @@ docs/           architecture, API, operations
 | [docs/api.md](docs/api.md) | board HTTP API with payloads and curl examples |
 | [docs/second-brain.md](docs/second-brain.md) | the read-only vault view: setup, data seam, path validation, graph behaviour, limits |
 | [docs/browser-smoke.md](docs/browser-smoke.md) | the optional Playwright smoke test for the board UI: prerequisites, command, what it asserts |
+| [docs/preset-field-visibility-research.md](docs/preset-field-visibility-research.md) | the New ticket preset/manual harness-model visibility contract and evidence |
 | [docs/backlink-ux-research.md](docs/backlink-ux-research.md) | sourced research for backlink filtering and safe attachment opening |
 | [docs/operations.md](docs/operations.md) | runbook: services, backup/restore, incidents, troubleshooting |
 | [docs/docker.md](docs/docker.md) | container deployment: mounts, host networking, verification, troubleshooting |

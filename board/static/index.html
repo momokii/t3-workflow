@@ -671,12 +671,14 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     <label>Title <span class="req" aria-hidden="true">*</span> <input name="title" required autocomplete="off"></label>
     <label>Project <span class="req" aria-hidden="true">*</span> <select name="project" required></select></label>
     <p class="hint">Where the agent works and where the test command runs. Register a new folder with <strong>Register project</strong>.</p>
-    <label>Preset (optional) <select name="profile"></select></label>
-    <p class="hint">A preset fills the harness and model at once. Leave it empty to choose manually below.</p>
-    <label>Harness <span class="req" aria-hidden="true">*</span> <select name="provider" required></select></label>
-    <p class="hint">The T3 harness that runs the thread. Only harnesses T3 reports as enabled are listed.</p>
-    <label>Model <span class="req" aria-hidden="true">*</span> <select name="model" required></select></label>
-    <p class="hint" id="model-hint">This list comes from the T3 cache — only enabled harnesses can be chosen.</p>
+    <label>Preset (optional) <select name="profile" aria-controls="manual-model-fields" aria-describedby="preset-hint"></select></label>
+    <p class="hint" id="preset-hint">A preset fills the harness and model at once. Leave it empty to choose manually below.</p>
+    <div id="manual-model-fields">
+      <label>Harness <span class="req" aria-hidden="true">*</span> <select name="provider" required></select></label>
+      <p class="hint">The T3 harness that runs the thread. Only harnesses T3 reports as enabled are listed.</p>
+      <label>Model <span class="req" aria-hidden="true">*</span> <select name="model" required></select></label>
+      <p class="hint" id="model-hint">This list comes from the T3 cache — only enabled harnesses can be chosen.</p>
+    </div>
     <label>Context / specification <textarea name="body" placeholder="Context, acceptance criteria, links, or important notes…"></textarea></label>
     <label>Attachment paths (optional) <input name="attachment_path" placeholder="/home/you/docs/spec.pdf" autocomplete="off"></label>
     <div class="picker"><button class="btn" type="button" id="attachment-add-path">Add path</button><span class="hint">or upload one or more files below</span></div>
@@ -1412,6 +1414,35 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       presets.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)} — ${escapeHtml(p.provider)} · ${escapeHtml(p.model)}</option>`).join('');
   }
 
+  function presetFor(form) {
+    const presets = (state.catalog && state.catalog.presets) || [];
+    return presets.find(p => p.name === form.profile.value) || null;
+  }
+
+  function syncPresetFields(form, applyPreset = false) {
+    const preset = presetFor(form);
+    const fields = document.getElementById('manual-model-fields');
+    const hint = document.getElementById('preset-hint');
+    if (applyPreset && preset) {
+      form.provider.value = preset.provider;
+      fillModels(form, preset.model);
+    }
+    // A ticket can carry an explicit provider/model that overrides its recorded preset.
+    const overridden = Boolean(preset) &&
+      (form.provider.value !== preset.provider || form.model.value !== preset.model);
+    const show = !preset || overridden;
+    fields.hidden = !show;
+    form.provider.required = show;
+    form.model.required = show;
+    if (show) {
+      hint.textContent = preset
+        ? 'This ticket has an explicit harness/model override. Choose — manual — to edit it.'
+        : 'A preset fills the harness and model at once. Leave it empty to choose manually below.';
+    } else {
+      hint.textContent = 'This preset supplies the harness and model; choose — manual — to override them.';
+    }
+  }
+
   function fillHarness(select) {
     const providers = enabledProviders();
     select.innerHTML = providers
@@ -1490,6 +1521,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       form.profile.value = defaults.profile;
       form.profile.dispatchEvent(new Event('change'));
     }
+    syncPresetFields(form);
   }
 
   function fillProfiles(select) {
@@ -1540,6 +1572,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       fillModels(form, preferred ? preferred.model : '');
       if (projectSel.value) form.project.value = projectSel.value;
       applyProjectDefaults(form);
+      syncPresetFields(form);
       updateTestWarning();
       ready = enabledProviders().length > 0 && titles.length > 0;
       note.textContent = ready
@@ -2226,6 +2259,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       } else {
         fillModels(form, '');
       }
+      syncPresetFields(form);
       note.textContent = '';
     } catch (err) {
       note.textContent = 'Could not load the pickers: ' + (err.message || err);
@@ -2565,12 +2599,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     openAdoptDialog().catch(err => say(err.message, true)));
   const ticketForm = document.getElementById('form-ticket');
   ticketForm.project.addEventListener('change', () => { applyProjectDefaults(ticketForm); updateTestWarning(); });
-  ticketForm.profile.addEventListener('change', () => {
-    const preset = ((state.catalog && state.catalog.presets) || []).find(p => p.name === ticketForm.profile.value);
-    if (!preset) return;
-    ticketForm.provider.value = preset.provider;
-    fillModels(ticketForm, preset.model);
-  });
+  ticketForm.profile.addEventListener('change', () => syncPresetFields(ticketForm, true));
   ticketForm.provider.addEventListener('change', () => fillModels(ticketForm));
   ticketForm.model.addEventListener('change', describeModel);
 

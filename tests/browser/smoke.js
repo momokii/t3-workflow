@@ -77,6 +77,37 @@ async function findReportTicket() {
   return '';
 }
 
+async function checkPresetFields(page) {
+  const presets = await page.evaluate(async () => {
+    const response = await fetch('/api/catalog');
+    const data = response.ok ? await response.json() : {};
+    return Array.isArray(data.presets) ? data.presets.length : 0;
+  });
+  if (!presets) return '';
+  await page.click('#new-ticket');
+  await page.waitForSelector('#dlg-ticket[open]');
+  await page.waitForFunction(() => document.querySelectorAll('#form-ticket [name="profile"] option').length > 1);
+  const read = () => page.evaluate(() => ({
+    profile: document.querySelector('#form-ticket [name="profile"]').value,
+    hidden: document.getElementById('manual-model-fields').hidden,
+    provider: document.querySelector('#form-ticket [name="provider"]').value,
+    model: document.querySelector('#form-ticket [name="model"]').value,
+  }));
+  const manual = await read();
+  if (manual.profile !== '' || manual.hidden) throw new Error('manual preset must show harness/model');
+  const preset = await page.locator('#form-ticket [name="profile"] option').nth(1).getAttribute('value');
+  await page.selectOption('#form-ticket [name="profile"]', preset);
+  await page.waitForTimeout(100);
+  const selected = await read();
+  if (!selected.hidden) throw new Error('a named preset must hide harness/model');
+  if (!selected.provider || !selected.model) throw new Error('a named preset must fill harness/model');
+  await page.selectOption('#form-ticket [name="profile"]', '');
+  await page.waitForTimeout(100);
+  if ((await read()).hidden) throw new Error('manual must show harness/model again');
+  await page.keyboard.press('Escape');
+  return 'preset toggle checked';
+}
+
 async function boardSurface(page) {
   await page.waitForSelector('#board section.col');
   const columns = await page.locator('#board section.col').count();
@@ -84,7 +115,8 @@ async function boardSurface(page) {
   const cards = await page.locator('#board article.card').count();
   const brainHref = await page.locator('#nav-brain').getAttribute('href');
   if (brainHref !== '#brain') throw new Error(`the Second Brain link points at ${brainHref}`);
-  return `${columns} columns, ${cards} cards, Second Brain link wired`;
+  const preset = await checkPresetFields(page);
+  return `${columns} columns, ${cards} cards, Second Brain link wired${preset ? `, ${preset}` : ''}`;
 }
 
 /** `''` when the current document fits, else the measured horizontal overflow. */

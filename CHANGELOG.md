@@ -65,6 +65,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- **New ticket hides the manual harness/model pickers when a preset is selected.** Choosing a preset
+  fills both values and hides the redundant controls; switching back to *manual* shows them again,
+  while an existing ticket with an explicit override keeps them visible.
 - **The note list no longer waits for the graph, or disappears with it.** It renders as soon as
   `/api/brain/notes` returns, and a `503`/malformed `/api/brain/graph` leaves the list usable with a
   graph-specific retry.

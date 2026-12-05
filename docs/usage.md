@@ -164,7 +164,8 @@ There are two ways to choose:
 1. **Harness + model** — pick the harness (`pi`, `opencode`, …) and then a model from that harness.
    This is stored on the ticket as `provider` + `model` and wins over everything else.
 2. **Preset** — a named pair from `~/.config/t3-workflow/config.json`. Choosing a preset fills the
-   harness and model for you; leaving it on *manual* keeps whatever you selected.
+   harness and model for you and hides those two pickers; leaving it on *manual* shows them again and
+   keeps whatever you selected.
 
 Resolution order, from strongest to weakest: **ticket `provider`/`model` → ticket preset →
 `defaults.profile`**. A half-filled choice (a provider without a model) is rejected, and so is a
