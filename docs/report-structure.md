@@ -18,11 +18,11 @@ cannot disagree.
 
 | Tab | What it contains | Why it exists |
 |---|---|---|
-| **Summary** | Status, project, model profile, priority, timestamps, thread id, branch, changed-file count, attachments, compare/PR link | The identifying facts and where the work is |
+| **Summary** | Status, project, model profile, priority, timestamps, thread id, live-thread link, branch, changed-file totals, attachments, compare/PR link | The identifying facts and where the work is |
 | **Test command** | The command the host ran after the thread finished | Shows what “done” was tested with |
 | **What was asked** | The ticket body/context | The original request, verbatim |
-| **Result** | The final assistant message of every dev run, in run order, labelled as agent prose | The research conclusion, recommendations and later review fixes; not host proof |
-| **Deliverables** | Branch, compare/PR link, release commit, changed files and diffstat | The files and branch produced by the release stage |
+| **Result** | The final assistant message of every dev run, in run order, labelled as agent prose, with a total-size cap and a live-thread link | The research conclusion, recommendations and later review fixes; not host proof |
+| **Deliverables** | Branch, compare/PR link (or an explicit “no compare URL” line), release commit, changed files and diffstat | The files and branch produced by the release stage |
 | **Evidence** | Host note, approval state, test output/proof | Independent proof, not agent prose |
 | **Independent review** | Reviewer model, review thread, verdict, attempt, start/end, findings | The second thread's judgement; one section, not the whole report |
 | **History** | Every state change and stage event in order | The audit trail |
@@ -30,7 +30,9 @@ cannot disagree.
 Sections are conditional: a ticket without a test command has no Test command section; a ticket
 without a verdict has no Independent review section. Result and Deliverables are always present, with
 explicit empty states when no dev outcome or release change was captured (a research ticket can have
-prose with no release commit). The report is still the final report.
+prose with no release commit). “No files changed” means a recorded empty release; “no release change
+set was recorded” means the store has no captured change set, including a never-released ticket. The
+report is still the final report.
 
 ## Where to see it
 

@@ -813,7 +813,10 @@ class TicketStore:
             text = str(outcome.get("text") or "")
             if len(text) > remaining:
                 notice = "\n… truncated (total report limit)"
-                text = text[:max(0, remaining - len(notice))] + notice
+                if remaining > len(notice):
+                    text = text[:remaining - len(notice)] + notice
+                else:
+                    text = text[:remaining]
             item = dict(outcome)
             item["text"] = text
             kept.append(item)
@@ -981,8 +984,11 @@ class TicketStore:
         changes = TicketStore.changed_files(ticket)
         if changes:
             summary = (ticket.get("change_stat") or "").strip().splitlines()
-            facts.append(("Changed files",
-                          summary[-1].strip() if summary else f"{len(changes)} files", False))
+            totals = next(
+                (line.strip() for line in reversed(summary) if "changed" in line and "truncated" not in line),
+                "",
+            )
+            facts.append(("Changed files", totals or f"{len(changes)} files", False))
         if ticket.get("thread_id"):
             facts.append(("Live thread", f"/#live-{ticket['id']}", True))
         if ticket.get("attachments"):

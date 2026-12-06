@@ -364,6 +364,27 @@ class SyncTests(Base):
         self.assertLess(report.index("v5 recommendation"), report.index("review fixes applied"))
         self.assertNotIn("the request", report)
 
+    def test_incomplete_full_read_does_not_reorder_or_replace_outcomes(self) -> None:
+        ticket = self._ticket_with_thread("in-progress")
+        self.store.record_dev_outcomes(ticket["id"], [
+            {"run_id": "run-1", "ordinal": 1, "text": "research"},
+            {"run_id": "run-2", "ordinal": 2, "text": "fix"},
+        ])
+
+        def partial(command, **kwargs):  # noqa: ARG001
+            if command[-1] == "1":
+                body = {
+                    "thread": {"status": "completed", "latestRunId": "run-3"},
+                    "messages": [{"role": "assistant", "runId": "run-3", "text": "latest only"}],
+                }
+                return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
+            return subprocess.CompletedProcess(command, 0, '{"thread":{}}', "")
+
+        watcher.sync_threads(self.store, CONFIG, runner=partial)
+        self.assertEqual([row["run_id"] for row in self.store.dev_outcomes(ticket["id"])],
+                         ["run-1", "run-2"])
+        self.assertIn("dev-outcome-error", [event["kind"] for event in self.store.events(ticket["id"])])
+
     def test_a_thread_deleted_in_t3_blocks_instead_of_waiting(self) -> None:
         ticket = self._ticket_with_thread("in-progress")
 

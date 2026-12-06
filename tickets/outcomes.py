@@ -8,6 +8,7 @@ The report must show the research conclusion *and* later review fixes. Grouping 
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -37,8 +38,10 @@ def outcomes_from_thread(data: dict) -> list[dict]:
         if not run_id or not text:
             continue
         if run_id not in groups:
-            order += 1
-            groups[run_id] = {"run_id": run_id, "ordinal": order, "text": text}
+            match = re.search(r":ordinal:(\d+)$", run_id)
+            ordinal = int(match.group(1)) if match else order + 1
+            order = max(order, ordinal)
+            groups[run_id] = {"run_id": run_id, "ordinal": ordinal, "text": text}
         else:
             groups[run_id]["text"] = text
     return sorted(groups.values(), key=lambda item: item["ordinal"])

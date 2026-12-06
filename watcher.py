@@ -159,7 +159,11 @@ def sync_threads(store: TicketStore, config: dict, runner=None) -> list[str]:
         if status in ("completed", "idle"):
             # The status probe is cheap; fetch the full message list only when the run ended.
             full = thread_show(config, thread_id, messages=100, runner=runner)
-            store.record_dev_outcomes(ticket["id"], outcomes_from_thread(full or data))
+            if full.get("messages"):
+                store.record_dev_outcomes(ticket["id"], outcomes_from_thread(full))
+            else:
+                store.record_event(ticket["id"], "dev-outcome-error",
+                                   "full thread read returned no messages; outcome not updated")
             baseline = str(ticket.get("dev_run_id") or "")
             if baseline and (not latest or latest == baseline):
                 # Findings were just sent; this is still the run that failed. Wait for the
@@ -530,7 +534,9 @@ def release(store: TicketStore, ticket: dict, config: dict) -> str:
     if code != 0:
         raise TicketError(f"git status failed in {path}")
     if not status.strip():
-        store.set_release_changes(ticket["id"], "", [], "")
+        current = store.get(ticket["id"])
+        if not current.get("change_recorded"):
+            store.set_release_changes(ticket["id"], "", [], "")
         store.move(ticket["id"], "done", "release: nothing to push")
         return f"{ticket['id']}: no changes — ticket finished directly"
 
