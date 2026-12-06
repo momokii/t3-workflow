@@ -11,7 +11,11 @@ import json
 import subprocess
 from pathlib import Path
 
-MAX_RUNS = 100
+MAX_MESSAGES = 100
+
+
+class OutcomeCaptureError(RuntimeError):
+    """A thread could not be read, so the caller must not claim it had no outcome."""
 
 
 def outcomes_from_thread(data: dict) -> list[dict]:
@@ -52,19 +56,20 @@ def capture_thread_outcomes(store, config: dict, ticket_id: str, thread_id: str,
     cli = (config.get("t3") or {}).get("cli", str(Path.home() / ".local/bin/t3"))
     try:
         proc = runner(
-            [cli, "thread", "show", thread_id, "--json", "--messages", str(MAX_RUNS)],
+            [cli, "thread", "show", thread_id, "--json", "--messages", str(MAX_MESSAGES)],
             capture_output=True, text=True, timeout=60,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return store.dev_outcomes(ticket_id)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise OutcomeCaptureError(f"thread show failed: {type(exc).__name__}: {exc}") from exc
     if proc.returncode != 0:
-        return store.dev_outcomes(ticket_id)
+        detail = ((proc.stderr or "") + (proc.stdout or "")).strip()[:200]
+        raise OutcomeCaptureError(f"thread show failed (rc={proc.returncode}): {detail}")
     try:
         data = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        return store.dev_outcomes(ticket_id)
+    except json.JSONDecodeError as exc:
+        raise OutcomeCaptureError("thread show returned invalid JSON") from exc
     if not isinstance(data, dict):
-        return store.dev_outcomes(ticket_id)
+        raise OutcomeCaptureError("thread show returned a non-object")
     outcomes = outcomes_from_thread(data)
     return store.record_dev_outcomes(ticket_id, outcomes) if outcomes else store.dev_outcomes(ticket_id)
 

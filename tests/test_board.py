@@ -1092,6 +1092,36 @@ class BoardApiTests(unittest.TestCase):
                        'id="attachment-preview"', 'id="timezone"', 'class="req"'):
             self.assertIn(needle, raw)
 
+    def test_list_public_does_not_ship_release_details(self) -> None:
+        store = TicketStore(self.db, self.config)
+        store.set_release_changes("T-0001", "abc", [{"status": "M", "path": "src/app.py"}], "1 file changed")
+        store.close()
+        _, raw = self.request("GET", "/api/tickets")
+        ticket = next(item for item in json.loads(raw)["tickets"] if item["id"] == "T-0001")
+        self.assertNotIn("changed_files", ticket)
+        self.assertNotIn("change_stat", ticket)
+
+    def test_report_without_compare_url_says_so_and_links_the_live_thread(self) -> None:
+        store = TicketStore(self.db, self.config)
+        store.set_branch("T-0001", "ticket/t-0001", "")
+        store.attach_thread("T-0001", "mcp:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+        store.close()
+        _, raw = self.request("GET", "/api/report/T-0001?format=json")
+        sections = {section["id"]: section for section in json.loads(raw)["sections"]}
+        self.assertIn("no compare URL was recorded", sections["deliverables"]["html"])
+        self.assertIn("/#live-T-0001", sections["summary"]["html"])
+        self.assertIn("open live thread", sections["summary"]["html"])
+
+    def test_release_change_set_is_idempotent(self) -> None:
+        store = TicketStore(self.db, self.config)
+        store.set_release_changes("T-0001", "abc", [{"status": "M", "path": "src/app.py"}], "1 file")
+        first = [event for event in store.events("T-0001") if event["kind"] == "changes"]
+        store.set_release_changes("T-0001", "abc", [{"status": "M", "path": "src/app.py"}], "1 file")
+        second = [event for event in store.events("T-0001") if event["kind"] == "changes"]
+        self.assertEqual(len(first), 1)
+        self.assertEqual(len(second), 1)
+        store.close()
+
     def test_report_result_and_deliverables_are_rendered_and_linked(self) -> None:
         store = TicketStore(self.db, self.config)
         store.record_dev_outcomes("T-0001", [
@@ -1126,16 +1156,27 @@ class BoardApiTests(unittest.TestCase):
         self.assertIn("href=", sections["deliverables"]["html"])
         self.assertIn("ticket/t-0001-v5", sections["summary"]["html"])
         self.assertIn("Compare / PR", sections["summary"]["html"])
+        self.assertIn("2 files changed", sections["summary"]["html"])
+    def test_report_outcomes_have_a_total_cap(self) -> None:
+        store = TicketStore(self.db, self.config)
+        store.record_dev_outcomes("T-0001", [
+            {"run_id": f"r{i}", "ordinal": i, "text": "x" * 20000} for i in range(1, 6)
+        ])
+        outcomes = store.report_outcomes("T-0001")
+        self.assertLessEqual(sum(len(row["text"]) for row in outcomes), 64000)
+        self.assertIn("truncated (total report limit)", outcomes[-1]["text"])
+        store.close()
+
     def test_report_without_outcomes_has_explicit_empty_states(self) -> None:
         _, raw = self.request("GET", "/api/report/T-0001?format=json")
         sections = {section["id"]: section for section in json.loads(raw)["sections"]}
         self.assertIn("No dev-run outcome was captured", sections["result"]["html"])
-        self.assertIn("No files changed", sections["deliverables"]["html"])
+        self.assertIn("No release change set was recorded", sections["deliverables"]["html"])
         markdown = TicketStore(self.db, self.config).report("T-0001")
         self.assertIn("## Result", markdown)
         self.assertIn("No dev-run outcome was captured", markdown)
         self.assertIn("## Deliverables", markdown)
-        self.assertIn("No files changed", markdown)
+        self.assertIn("No release change set was recorded", markdown)
 
     def test_the_report_is_available_as_named_sections(self) -> None:
         response, raw = self.request("GET", "/api/report/T-0001?format=json")

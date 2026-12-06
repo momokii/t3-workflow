@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tickets"))
 
-from outcomes import git_change_set, outcomes_from_thread  # noqa: E402
+from outcomes import OutcomeCaptureError, capture_thread_outcomes, git_change_set, outcomes_from_thread  # noqa: E402
 
 
 class OutcomeParserTests(unittest.TestCase):
@@ -42,6 +42,17 @@ class OutcomeParserTests(unittest.TestCase):
     def test_empty_thread_shape(self) -> None:
         self.assertEqual(outcomes_from_thread({}), [])
         self.assertEqual(outcomes_from_thread({"thread": {"status": "completed"}}), [])
+
+
+class CaptureErrorTests(unittest.TestCase):
+    def test_a_failed_thread_read_raises_instead_of_claiming_no_outcome(self) -> None:
+        class Store:
+            def dev_outcomes(self, ticket_id): return [{"run_id": "old", "text": "kept"}]
+            def record_dev_outcomes(self, ticket_id, outcomes): raise AssertionError("must not write")
+        def failed(command, **kwargs):  # noqa: ARG001
+            return subprocess.CompletedProcess(command, 1, "", "thread unavailable")
+        with self.assertRaises(OutcomeCaptureError):
+            capture_thread_outcomes(Store(), {"t3": {"cli": "/bin/true"}}, "T-1", "thread-1", runner=failed)
 
 
 class ChangeSetTests(unittest.TestCase):

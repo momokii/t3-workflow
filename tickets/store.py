@@ -31,6 +31,7 @@ DB_PATH = Path(os.environ.get("T3_TICKETS_DB", HOME / ".local/state/t3-workflow/
 REPORTS_DIR = Path(os.environ.get("T3_REPORTS_DIR", HOME / ".local/state/t3-workflow/reports"))
 CONFIG_PATH = Path(os.environ.get("T3_WORKFLOW_CONFIG", HOME / ".config/t3-workflow/config.json"))
 MAX_OUTCOME_CHARS = 16000
+MAX_TOTAL_OUTCOME_CHARS = 64000
 MAX_CHANGE_STAT_CHARS = 4000
 
 STATUSES = ("backlog", "ready", "in-progress", "testing", "review", "done", "blocked")
@@ -64,7 +65,8 @@ create table if not exists tickets (
     note          text not null default '',
     commit_sha    text not null default '',
     changed_files text not null default '[]',
-    change_stat   text not null default ''
+    change_stat   text not null default '',
+    change_recorded integer not null default 0
 );
 create table if not exists events (
     event_id  integer primary key autoincrement,
@@ -125,6 +127,7 @@ MIGRATIONS = [
     ("tickets", "commit_sha", "text not null default ''"),
     ("tickets", "changed_files", "text not null default '[]'"),
     ("tickets", "change_stat", "text not null default ''"),
+    ("tickets", "change_recorded", "integer not null default 0"),
 ]
 
 
@@ -519,14 +522,17 @@ class TicketStore:
         ]
         if ticket["thread_id"]:
             lines.append(f"- Thread: `{ticket['thread_id']}`")
+        lines.append(f"- Remote: `{remote_url}`")
         if compare_url:
             lines.append(f"- Compare / PR: {compare_url}")
         changed = self.changed_files(ticket)
         if changed:
             lines += ["", "### What changed", ""]
             lines += [f"- `{item['status']} {item['path']}`" for item in changed]
-        elif ticket.get("commit_sha") == "":
+        elif ticket.get("change_recorded"):
             lines += ["", "_No files changed; this ticket produced no release commit._"]
+        else:
+            lines += ["", "_No release change set was recorded for this ticket._"]
         if ticket["proof"]:
             lines += ["", "### Test evidence", "", "```", ticket["proof"], "```"]
         if ticket["test_cmd"]:
@@ -548,6 +554,8 @@ class TicketStore:
             row.pop("verify_findings", None)   # reviewer prose is not for a list endpoint
             row.pop("verify_baseline", None)   # internal fingerprint of the tree under review
             row.pop("verify_run_id", None)     # internal anchor, not a UI concept
+            row.pop("changed_files", None)     # detailed release projection belongs to the report
+            row.pop("change_stat", None)       # the report endpoint already carries it
         return rows
 
     def write_report(self, ticket_id: str) -> str:
@@ -763,7 +771,12 @@ class TicketStore:
 
     def set_release_changes(self, ticket_id: str, commit_sha: str, files: list[dict],
                             stat: str = "") -> dict:
-        """Record what the release commit contains, including the explicit empty case."""
+        """Record what the release commit contains, including the explicit empty case.
+
+        Idempotent: a repeated backfill of the same commit does not inflate the event
+        history or `updated_at`. `change_recorded` distinguishes "no files changed"
+        from "no release change set was ever captured".
+        """
         clean = []
         for item in files:
             path = str((item or {}).get("path") or "").strip()
@@ -775,13 +788,37 @@ class TicketStore:
         stat = (stat or "").strip()
         if len(stat) > MAX_CHANGE_STAT_CHARS:
             stat = stat[:MAX_CHANGE_STAT_CHARS] + "\n… truncated"
+        encoded = json.dumps(clean, ensure_ascii=False)
+        current = self.get(ticket_id)
+        if (current.get("change_recorded") and current.get("commit_sha") == str(commit_sha or "")
+                and current.get("changed_files") == encoded and current.get("change_stat") == stat):
+            return current
         self.con.execute(
-            "update tickets set commit_sha=?,changed_files=?,change_stat=?,updated_at=? where id=?",
-            (str(commit_sha or ""), json.dumps(clean, ensure_ascii=False), stat, now(), ticket_id),
+            "update tickets set commit_sha=?,changed_files=?,change_stat=?,change_recorded=1,"
+            " updated_at=? where id=?",
+            (str(commit_sha or ""), encoded, stat, now(), ticket_id),
         )
         self._event(ticket_id, "changes", f"commit={commit_sha or '-'} files={len(clean)}")
         self.con.commit()
         return self.get(ticket_id)
+
+    def report_outcomes(self, ticket_id: str) -> list[dict]:
+        """Per-run outcomes with a total cap; preserve order and mark truncation."""
+        total = 0
+        kept = []
+        for outcome in self.dev_outcomes(ticket_id):
+            remaining = MAX_TOTAL_OUTCOME_CHARS - total
+            if remaining <= 0:
+                break
+            text = str(outcome.get("text") or "")
+            if len(text) > remaining:
+                notice = "\n… truncated (total report limit)"
+                text = text[:max(0, remaining - len(notice))] + notice
+            item = dict(outcome)
+            item["text"] = text
+            kept.append(item)
+            total += len(text)
+        return kept
 
     def set_branch(self, ticket_id: str, branch: str, pr_url: str = "") -> dict:
         self.con.execute(
@@ -943,7 +980,11 @@ class TicketStore:
             facts.append(("Branch", ticket["branch"], True))
         changes = TicketStore.changed_files(ticket)
         if changes:
-            facts.append(("Changed files", str(len(changes)), False))
+            summary = (ticket.get("change_stat") or "").strip().splitlines()
+            facts.append(("Changed files",
+                          summary[-1].strip() if summary else f"{len(changes)} files", False))
+        if ticket.get("thread_id"):
+            facts.append(("Live thread", f"/#live-{ticket['id']}", True))
         if ticket.get("attachments"):
             facts.append(("Attachments", "\n".join(ticket["attachments"]), True))
         return facts
@@ -992,7 +1033,7 @@ class TicketStore:
         return escape(label)
 
     def _result_sections(self, ticket_id: str, ticket: dict) -> list[dict]:
-        outcomes = self.dev_outcomes(ticket_id)
+        outcomes = self.report_outcomes(ticket_id)
         parts: list[str] = []
         if outcomes:
             for outcome in outcomes:
@@ -1021,6 +1062,8 @@ class TicketStore:
             parts.append(f"<p><strong>Branch</strong>: <code>{escape(branch)}</code></p>")
         if link:
             parts.append(f"<p><strong>Compare / PR</strong>: {self._safe_link(link, link)}</p>")
+        elif branch:
+            parts.append("<p><strong>Compare / PR</strong>: no compare URL was recorded.</p>")
         if commit:
             parts.append(f"<p><strong>Commit</strong>: <code>{escape(commit)}</code></p>")
         if files:
@@ -1028,8 +1071,10 @@ class TicketStore:
                 f"<li><code>{escape(item['status'])} {escape(item['path'])}</code></li>"
                 for item in files
             ) + "</ul>")
-        else:
+        elif ticket.get("change_recorded"):
             parts.append("<p>No files changed; this ticket produced no release commit.</p>")
+        else:
+            parts.append("<p>No release change set was recorded for this ticket.</p>")
         if (ticket.get("change_stat") or "").strip():
             parts.append(f"<pre>{escape(ticket['change_stat'])}</pre>")
         return [self._report_part(
@@ -1045,7 +1090,10 @@ class TicketStore:
         events = self.events(ticket_id) if events is None else events
         lines = [f"# {ticket['id']} · {ticket['title']}", ""]
         for label, value, mono in self.report_facts(ticket):
-            lines.append(f"- **{label}**: {f'`{value}`' if mono else value}")
+            if label == "Live thread":
+                lines.append(f"- **{label}**: [{value}]({value})")
+            else:
+                lines.append(f"- **{label}**: {f'`{value}`' if mono else value}")
         if t3_link:
             lines.append(f"- **Link**: {t3_link}")
         if ticket.get("pr_url"):
@@ -1054,7 +1102,7 @@ class TicketStore:
             lines += ["", "## Test command", "", "```bash", ticket["test_cmd"], "```"]
         if ticket["body"]:
             lines += ["", "## Description", "", ticket["body"]]
-        outcomes = self.dev_outcomes(ticket_id)
+        outcomes = self.report_outcomes(ticket_id)
         lines += ["", "## Result", ""]
         if outcomes:
             for outcome in outcomes:
@@ -1070,14 +1118,19 @@ class TicketStore:
             lines.append(f"- **Branch**: `{branch}`")
         if link:
             lines.append(f"- **Compare / PR**: {link}")
+        elif branch:
+            lines.append("- **Compare / PR**: no compare URL was recorded.")
         if commit:
             lines.append(f"- **Commit**: `{commit}`")
         if changed:
             lines.append("")
             lines += [f"- `{item['status']} {item['path']}`" for item in changed]
-        else:
+        elif ticket.get("change_recorded"):
             lines.append("")
             lines.append("_No files changed; this ticket produced no release commit._")
+        else:
+            lines.append("")
+            lines.append("_No release change set was recorded for this ticket._")
         if ticket.get("change_stat"):
             lines += ["", "```", ticket["change_stat"], "```"]
         approval = self.approval_state(ticket_id)
@@ -1133,7 +1186,10 @@ class TicketStore:
 
         summary = ["<dl>"]
         for label, value, mono in self.report_facts(ticket):
-            shown = f"<code>{esc(value)}</code>" if mono else esc(value)
+            if label == "Live thread":
+                shown = f'<a href="{escape(value, quote=True)}">open live thread</a>'
+            else:
+                shown = f"<code>{esc(value)}</code>" if mono else esc(value)
             summary.append(f"<dt>{esc(label)}</dt><dd>{shown}</dd>")
         if ticket.get("pr_url"):
             summary.append(f"<dt>Compare / PR</dt><dd>{self._safe_link(ticket['pr_url'], ticket['pr_url'])}</dd>")

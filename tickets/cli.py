@@ -27,7 +27,7 @@ from backup import (  # noqa: E402
     default_audit_path,
     default_reports_dir,
 )
-from outcomes import capture_thread_outcomes, git_change_set  # noqa: E402
+from outcomes import OutcomeCaptureError, capture_thread_outcomes, git_change_set  # noqa: E402
 from project_test import detect_test_command_info  # noqa: E402
 from store import (  # noqa: E402
     CONFIG_PATH,
@@ -282,11 +282,22 @@ def main() -> int:
             for ticket in tickets:
                 ticket_id = ticket["id"]
                 if ticket.get("thread_id"):
-                    capture_thread_outcomes(store, config, ticket_id, ticket["thread_id"])
+                    try:
+                        capture_thread_outcomes(store, config, ticket_id, ticket["thread_id"])
+                    except OutcomeCaptureError as exc:
+                        print(f"{ticket_id}: outcome capture failed: {exc}", file=sys.stderr)
+                        continue
                 root = project_root(ticket["project"], (config.get("t3") or {}).get("dbPath"))
                 if root and ticket.get("branch"):
                     sha, files, stat = git_change_set(root, ticket["branch"], base)
-                    store.set_release_changes(ticket_id, sha, files, stat)
+                    if sha:
+                        store.set_release_changes(ticket_id, sha, files, stat)
+                    else:
+                        print(
+                            f"{ticket_id}: release branch {ticket['branch']} is unavailable; "
+                            "keeping the recorded change set",
+                            file=sys.stderr,
+                        )
                 target = store.write_report(ticket_id)
                 print(f"{ticket_id}: report written: {target}")
     except TicketError as exc:

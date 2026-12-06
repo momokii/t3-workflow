@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Ticket reports now show per-run outcomes and deliverables.** The report captures the final
+  assistant message of every dev run (so an initial research conclusion survives later review fixes),
+  plus the release branch/compare link, commit and changed-file list. `tickets/cli.py backfill`
+  regenerates older reports from T3/git without hand-editing evidence.
 - **Pinned CI and bounded audit rotation.** `.github/workflows/check.yml` pins `actions/checkout` and
   `actions/setup-python` to exact commit SHAs with the version in a comment, and the new
   `scripts/rotate_audit.py` rotates `~/.local/state/t3-bridge/audit.jsonl` by hand above 10 MiB, keeping
@@ -65,10 +69,6 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
-- **Ticket reports now show per-run outcomes and deliverables.** The report captures the final
-  assistant message of every dev run (so an initial research conclusion survives later review fixes),
-  plus the release branch/compare link, commit and changed-file list. `tickets/cli.py backfill`
-  regenerates older reports from T3/git without hand-editing evidence.
 - **New ticket hides the manual harness/model pickers when a preset is selected.** Choosing a preset
   fills both values and hides the redundant controls; switching back to *manual* shows them again,
   while an existing ticket with an explicit override keeps them visible.

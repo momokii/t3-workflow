@@ -145,7 +145,7 @@ def sync_threads(store: TicketStore, config: dict, runner=None) -> list[str]:
         thread_id = ticket.get("thread_id")
         if not thread_id:
             continue
-        data = thread_show(config, thread_id, messages=100, runner=runner)
+        data = thread_show(config, thread_id, messages=1, runner=runner)
         anchor = data.get("thread") or {}
         status = str(anchor.get("status") or "")
         if not status and thread_alive(config, thread_id, runner=runner) is False:
@@ -157,7 +157,9 @@ def sync_threads(store: TicketStore, config: dict, runner=None) -> list[str]:
             continue
         latest = str(anchor.get("latestRunId") or "")
         if status in ("completed", "idle"):
-            store.record_dev_outcomes(ticket["id"], outcomes_from_thread(data))
+            # The status probe is cheap; fetch the full message list only when the run ended.
+            full = thread_show(config, thread_id, messages=100, runner=runner)
+            store.record_dev_outcomes(ticket["id"], outcomes_from_thread(full or data))
             baseline = str(ticket.get("dev_run_id") or "")
             if baseline and (not latest or latest == baseline):
                 # Findings were just sent; this is still the run that failed. Wait for the
