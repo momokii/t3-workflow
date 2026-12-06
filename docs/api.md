@@ -171,8 +171,8 @@ read; the card then says the thread is starting rather than guessing a failure.
 
 Each ticket also carries `attachments_openable`, a path→boolean map used by the board's Open control.
 
-`proof` is deliberately absent from this response — it can contain build logs or environment detail. The
-review is trimmed the same way: a ticket exposes `verify_verdict`, `verify_attempt`, `verify_provider`,
+`proof`, `changed_files` and `change_stat` are deliberately absent from this response — they can
+contain build logs, a detailed change set or environment detail. The review is trimmed the same way: a ticket exposes `verify_verdict`, `verify_attempt`, `verify_provider`,
 `verify_model`, `verify_started_at` and `verify_finished_at` so a card can show the outcome, while
 `verify_findings` (reviewer prose), `verify_baseline` (a tree fingerprint) and `verify_run_id` (an internal
 anchor) stay private. The response also carries `verification: {"enabled": bool, "maxAttempts": int}` so the
