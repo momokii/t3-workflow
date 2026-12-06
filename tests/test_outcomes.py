@@ -55,6 +55,21 @@ class CaptureErrorTests(unittest.TestCase):
             capture_thread_outcomes(Store(), {"t3": {"cli": "/bin/true"}}, "T-1", "thread-1", runner=failed)
 
 
+class CaptureWarningTests(unittest.TestCase):
+    def test_a_full_read_records_a_cap_warning(self) -> None:
+        class Store:
+            def __init__(self): self.events = []
+            def dev_outcomes(self, ticket_id): return []
+            def record_dev_outcomes(self, ticket_id, outcomes): self.outcomes = outcomes
+            def record_event_once(self, ticket_id, kind, detail): self.events.append((kind, detail)); return True
+        store = Store()
+        messages = [{"role": "assistant", "runId": f"r{i}", "text": "outcome"} for i in range(1, 101)]
+        def capped(command, **kwargs):  # noqa: ARG001
+            return subprocess.CompletedProcess(command, 0, json.dumps({"messages": messages}), "")
+        capture_thread_outcomes(store, {"t3": {"cli": "/bin/true"}}, "T-1", "thread-1", runner=capped)
+        self.assertEqual(store.events[0][0], "dev-outcome-truncated")
+
+
 class ChangeSetTests(unittest.TestCase):
     def test_name_status_and_diffstat(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="changes-"))

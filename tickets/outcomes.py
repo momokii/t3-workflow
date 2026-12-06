@@ -73,6 +73,12 @@ def capture_thread_outcomes(store, config: dict, ticket_id: str, thread_id: str,
         raise OutcomeCaptureError("thread show returned invalid JSON") from exc
     if not isinstance(data, dict):
         raise OutcomeCaptureError("thread show returned a non-object")
+    messages = data.get("messages") or []
+    if len(messages) >= MAX_MESSAGES:
+        store.record_event_once(
+            ticket_id, "dev-outcome-truncated",
+            f"thread read hit the {MAX_MESSAGES}-message cap; earlier runs may be incomplete",
+        )
     outcomes = outcomes_from_thread(data)
     return store.record_dev_outcomes(ticket_id, outcomes) if outcomes else store.dev_outcomes(ticket_id)
 
