@@ -97,7 +97,8 @@ Migrations run on open (`MIGRATIONS` in `store.py`); a column is added with `alt
 
 A deleted ticket is removed from `tickets` after the report is written and a `deleted` event stores a
 snapshot of the row; its events stay in the append-only history and `GET /api/report/<id>` serves the
-file, so deletion is auditable and the evidence outlives the row. `store.update()` edits the
+file, so deletion is auditable and the evidence outlives the row. If the report cannot be written,
+deletion fails closed and keeps the ticket and its outcomes instead of destroying the only copy. `store.update()` edits the
 human-owned fields, refuses a `done` ticket, and needs `force` while a stage is working on it.
 
 ## State machine

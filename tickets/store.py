@@ -550,16 +550,11 @@ class TicketStore:
         deletion auditable instead of silent.
         """
         ticket = self.get(ticket_id)
-        report_written = False
-        try:
-            self.write_report(ticket_id)
-            report_written = True
-        except OSError:
-            pass
+        # Fail closed: if the report cannot be written, keep the row and its outcomes.
+        self.write_report(ticket_id)
         snapshot = json.dumps(ticket, ensure_ascii=False)[:4000]
         self._event(ticket_id, "deleted", snapshot)
-        if report_written:
-            self.con.execute("delete from dev_outcomes where ticket_id=?", (ticket_id,))
+        self.con.execute("delete from dev_outcomes where ticket_id=?", (ticket_id,))
         self.con.execute("delete from tickets where id=?", (ticket_id,))
         self.con.commit()
         return {"id": ticket_id, "title": ticket["title"], "status": ticket["status"]}
