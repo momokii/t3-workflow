@@ -64,7 +64,9 @@ python3 tickets/cli.py backfill T-0001 T-0002
 ```
 
 Backfill reads T3 and git only; it never writes to either. It is the supported way to repair an older
-report that predates the Result/Deliverables sections.
+report that predates the Result/Deliverables sections. If a thread has been deleted and cannot be
+read, backfill still rewrites the report from the stored ticket/event facts, prints the capture error,
+and exits 1 so the partial repair is visible.
 
 ## Source map
 

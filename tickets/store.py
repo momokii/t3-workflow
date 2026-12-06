@@ -173,15 +173,25 @@ def ticket_row(row) -> dict:
     return ticket
 
 
-def demote_markdown_headings(text: str, levels: int = 2) -> str:
-    """Keep agent headings subordinate to the report's own ## sections."""
+def demote_markdown_headings(text: str, levels: int = 3) -> str:
+    """Keep agent headings subordinate to the report's own ## sections.
+
+    Fenced code is copied verbatim: a `# install` line inside a shell block is code,
+    not a heading. The default offset also keeps agent headings below the per-run h3.
+    """
     import re as _re
     output = []
+    in_fence = False
     for line in (text or "").replace("\r\n", "\n").split("\n"):
-        match = _re.match(r"^(#{1,6})(\s+.*)$", line)
-        if match:
-            level = min(6, len(match.group(1)) + max(0, int(levels)))
-            line = "#" * level + match.group(2)
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            output.append(line)
+            continue
+        if not in_fence:
+            match = _re.match(r"^(#{1,6})(\s+.*)$", line)
+            if match:
+                level = min(6, len(match.group(1)) + max(0, int(levels)))
+                line = "#" * level + match.group(2)
         output.append(line)
     return "\n".join(output)
 
@@ -509,13 +519,16 @@ class TicketStore:
         deletion auditable instead of silent.
         """
         ticket = self.get(ticket_id)
+        report_written = False
         try:
             self.write_report(ticket_id)
+            report_written = True
         except OSError:
             pass
         snapshot = json.dumps(ticket, ensure_ascii=False)[:4000]
         self._event(ticket_id, "deleted", snapshot)
-        self.con.execute("delete from dev_outcomes where ticket_id=?", (ticket_id,))
+        if report_written:
+            self.con.execute("delete from dev_outcomes where ticket_id=?", (ticket_id,))
         self.con.execute("delete from tickets where id=?", (ticket_id,))
         self.con.commit()
         return {"id": ticket_id, "title": ticket["title"], "status": ticket["status"]}
@@ -1078,7 +1091,7 @@ class TicketStore:
                 run_id = str(outcome.get("run_id") or "")
                 parts += [
                     f"<h3>Run <code>{escape(run_id)}</code></h3>",
-                    f'<div class="findings">{markdown_to_html(outcome.get("text") or "", heading_offset=2)}</div>',
+                    f'<div class="findings">{markdown_to_html(outcome.get("text") or "", heading_offset=3)}</div>',
                 ]
         else:
             parts.append(

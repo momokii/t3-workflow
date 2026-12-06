@@ -1145,9 +1145,9 @@ class BoardApiTests(unittest.TestCase):
             ["summary", "test", "result", "deliverables", "evidence", "history"],
         )
         self.assertIn("v5 recommendation", sections["result"]["html"])
-        self.assertIn("<h4>Ringkasan</h4>", sections["result"]["html"])
+        self.assertIn("<h5>Ringkasan</h5>", sections["result"]["html"])
         self.assertNotIn("<h2>Ringkasan", sections["result"]["html"])
-        self.assertIn("#### Ringkasan", markdown)
+        self.assertIn("##### Ringkasan", markdown)
         self.assertIn("review fix", sections["result"]["html"])
         self.assertIn("run-1", sections["result"]["html"])
         self.assertIn("run-2", sections["result"]["html"])
@@ -1159,6 +1159,24 @@ class BoardApiTests(unittest.TestCase):
         self.assertIn("ticket/t-0001-v5", sections["summary"]["html"])
         self.assertIn("Compare / PR", sections["summary"]["html"])
         self.assertIn("2 files changed", sections["summary"]["html"])
+
+    def test_outcome_fenced_heading_is_not_demoted(self) -> None:
+        store = TicketStore(self.db, self.config)
+        store.record_dev_outcomes("T-0001", [
+            {"run_id": "run-1", "ordinal": 1,
+             "text": "```bash\n# install deps\n```\n\n## Ringkasan"},
+        ])
+        markdown = store.report("T-0001")
+        store.close()
+        self.assertIn("# install deps", markdown)
+        self.assertNotIn("### install deps", markdown)
+        self.assertIn("##### Ringkasan", markdown)
+        response, raw = self.request("GET", "/api/report/T-0001?format=json")
+        self.assertEqual(response.status, 200, raw)
+        result = {section["id"]: section for section in json.loads(raw)["sections"]}["result"]
+        self.assertIn("# install deps", result["html"])
+        self.assertNotIn("<h3>install deps</h3>", result["html"])
+
     def test_report_outcomes_have_a_total_cap(self) -> None:
         store = TicketStore(self.db, self.config)
         store.record_dev_outcomes("T-0001", [
