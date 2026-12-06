@@ -195,5 +195,6 @@ sections.append(self._report_part(
    full text.)
 3. Should T-0001/T-0002 be regenerated automatically as a migration, or via an explicit
    `tickets/cli.py report` backfill command? (Recommendation: explicit command, then verify both.)
-4. Is the release base `release.baseBranch` enough to compute changed files on a branch that already
-   has prior commits? (Requires confirmation from the release stage.)
+4. Resolved: use `git diff <base>...HEAD` (merge-base), so every commit on the ticket branch since it
+   diverged from the release base is part of that ticket's change set. This matches what the release
+   stage pushes (the ticket branch, never the base branch).
