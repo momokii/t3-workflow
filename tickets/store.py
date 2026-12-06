@@ -808,8 +808,12 @@ class TicketStore:
         kept = []
         outcomes = self.dev_outcomes(ticket_id)
         omitted = 0
+        # Reserve the worst-case omission marker before placing text, so trimming a run
+        # never removes that run's own truncation notice.
+        reserve = len(f"… {len(outcomes)} later dev run(s) omitted by the total report cap.")
+        limit = max(0, MAX_TOTAL_OUTCOME_CHARS - reserve)
         for position, outcome in enumerate(outcomes):
-            remaining = MAX_TOTAL_OUTCOME_CHARS - total
+            remaining = limit - total
             if remaining <= 0:
                 omitted = len(outcomes) - position
                 break
@@ -826,9 +830,6 @@ class TicketStore:
             total += len(text)
         if omitted:
             marker = f"… {omitted} later dev run(s) omitted by the total report cap."
-            excess = max(0, total + len(marker) - MAX_TOTAL_OUTCOME_CHARS)
-            if excess and kept:
-                kept[-1]["text"] = kept[-1]["text"][:max(0, len(kept[-1]["text"]) - excess)]
             kept.append({"run_id": "(omitted runs)", "ordinal": 10**9, "text": marker})
         return kept
 
