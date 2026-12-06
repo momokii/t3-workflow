@@ -1212,6 +1212,7 @@ class TicketStore:
            border-radius: 12px; padding: 24px 26px; }
     h1 { font-size: 22px; margin: 0 0 12px; } h2 { font-size: 16px; margin: 22px 0 8px; }
     h3 { font-size: 14px; margin: 16px 0 6px; } p { margin: 8px 0; }
+    main, p, li, dd, td, th, a { overflow-wrap: anywhere; }
     code { background: #eef1f5; border: 1px solid #dfe3ea; border-radius: 5px; padding: 1px 4px; font-size: 12px; }
     pre { background: #eef1f5; border: 1px solid #dfe3ea; border-radius: 9px; padding: 10px 12px;
           overflow-x: auto; font-size: 12px; }
