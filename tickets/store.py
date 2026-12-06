@@ -823,7 +823,7 @@ class TicketStore:
                 if remaining > len(notice):
                     text = text[:remaining - len(notice)] + notice
                 else:
-                    text = text[:remaining]
+                    text = text[:max(0, remaining - 1)] + "…"
             item = dict(outcome)
             item["text"] = text
             kept.append(item)
