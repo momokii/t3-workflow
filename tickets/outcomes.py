@@ -96,7 +96,8 @@ def git_change_set(project_dir: str | Path, ref: str = "HEAD", base: str = "main
         return "", [], ""
     code, names = run(["diff", "--name-status", f"{base}...{ref}"])
     if code != 0:
-        return sha.strip(), [], ""
+        # A commit without a readable change set is not an empty change set.
+        return "", [], ""
     files = []
     for line in names.splitlines():
         parts = line.split("\t", 1)

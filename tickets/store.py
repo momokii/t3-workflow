@@ -806,9 +806,12 @@ class TicketStore:
         """Per-run outcomes with a total cap; preserve order and mark truncation."""
         total = 0
         kept = []
-        for outcome in self.dev_outcomes(ticket_id):
+        outcomes = self.dev_outcomes(ticket_id)
+        omitted = 0
+        for position, outcome in enumerate(outcomes):
             remaining = MAX_TOTAL_OUTCOME_CHARS - total
             if remaining <= 0:
+                omitted = len(outcomes) - position
                 break
             text = str(outcome.get("text") or "")
             if len(text) > remaining:
@@ -821,6 +824,12 @@ class TicketStore:
             item["text"] = text
             kept.append(item)
             total += len(text)
+        if omitted:
+            marker = f"… {omitted} later dev run(s) omitted by the total report cap."
+            excess = max(0, total + len(marker) - MAX_TOTAL_OUTCOME_CHARS)
+            if excess and kept:
+                kept[-1]["text"] = kept[-1]["text"][:max(0, len(kept[-1]["text"]) - excess)]
+            kept.append({"run_id": "(omitted runs)", "ordinal": 10**9, "text": marker})
         return kept
 
     def set_branch(self, ticket_id: str, branch: str, pr_url: str = "") -> dict:
@@ -985,7 +994,9 @@ class TicketStore:
         if changes:
             summary = (ticket.get("change_stat") or "").strip().splitlines()
             totals = next(
-                (line.strip() for line in reversed(summary) if "changed" in line and "truncated" not in line),
+                (line.strip() for line in reversed(summary)
+                 if line.strip() and line.split()[0].isdigit() and "changed" in line
+                 and "truncated" not in line),
                 "",
             )
             facts.append(("Changed files", totals or f"{len(changes)} files", False))

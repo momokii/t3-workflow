@@ -563,7 +563,8 @@ def release(store: TicketStore, ticket: dict, config: dict) -> str:
     base = (config.get("release") or {}).get("baseBranch") or "main"
     link = compare_url(remote_url, base, branch)
     commit_sha, files, stat = git_change_set(path, "HEAD", base)
-    store.set_release_changes(ticket["id"], commit_sha, files, stat)
+    if commit_sha:
+        store.set_release_changes(ticket["id"], commit_sha, files, stat)
     body_path = store.write_pr_body(ticket["id"], branch, remote_url, compare_url=link)
     store.set_branch(ticket["id"], branch, pr_url=link)
     store.move(ticket["id"], "done", f"release: pushed {branch} to {remote}")

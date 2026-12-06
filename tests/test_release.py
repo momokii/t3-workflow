@@ -91,6 +91,18 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(stored["commit_sha"], "abc")
         self.assertEqual(stored["change_recorded"], 1)
 
+    def test_release_without_a_readable_base_does_not_claim_an_empty_change_set(self) -> None:
+        ticket = self.ticket()
+        (self.repo / "b.txt").write_text("perubahan\n")
+        config = json.loads(json.dumps(CONFIG))
+        config["release"]["baseBranch"] = "no-such-base"
+        watcher.release(self.store, ticket, config)
+        stored = self.store.get(ticket["id"])
+        self.assertEqual(stored["change_recorded"], 0)
+        self.assertEqual(self.store.changed_files(stored), [])
+        report = self.store.report(ticket["id"])
+        self.assertIn("No release change set was recorded", report)
+
     def test_release_records_the_changed_files_and_diffstat(self) -> None:
         ticket = self.ticket()
         (self.repo / "b.txt").write_text("perubahan\n")

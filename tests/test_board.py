@@ -1164,7 +1164,7 @@ class BoardApiTests(unittest.TestCase):
         ])
         outcomes = store.report_outcomes("T-0001")
         self.assertLessEqual(sum(len(row["text"]) for row in outcomes), 64000)
-        self.assertIn("truncated (total report limit)", outcomes[-1]["text"])
+        self.assertTrue(any("truncated" in row["text"] or "omitted" in row["text"] for row in outcomes))
         store.close()
 
     def test_report_without_outcomes_has_explicit_empty_states(self) -> None:
