@@ -205,6 +205,7 @@ def main() -> int:
     backfill.add_argument("--base", default="", help="release base branch; default config release.baseBranch")
 
     args = parser.parse_args()
+    backfill_failed = False
     store = TicketStore(Path(args.db), Path(args.config))
     try:
         if args.command == "init":
@@ -286,7 +287,7 @@ def main() -> int:
                         capture_thread_outcomes(store, config, ticket_id, ticket["thread_id"])
                     except OutcomeCaptureError as exc:
                         print(f"{ticket_id}: outcome capture failed: {exc}", file=sys.stderr)
-                        continue
+                        backfill_failed = True
                 root = project_root(ticket["project"], (config.get("t3") or {}).get("dbPath"))
                 if root and ticket.get("branch"):
                     sha, files, stat = git_change_set(root, ticket["branch"], base)
@@ -305,7 +306,7 @@ def main() -> int:
         return 2
     finally:
         store.close()
-    return 0
+    return 1 if backfill_failed else 0
 
 
 if __name__ == "__main__":

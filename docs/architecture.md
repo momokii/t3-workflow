@@ -81,7 +81,7 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `note` | text | last human or stage note |
 | `created_at`, `updated_at` | text | ISO-8601 UTC |
 
-`events` — append-only history: `created`, `moved`, `forced`, `claimed`, `thread`, `continued`, `test-discovery`, `dev-outcome`, `changes`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`.
+`events` — append-only history: `created`, `moved`, `forced`, `claimed`, `thread`, `continued`, `test-discovery`, `dev-outcome`, `dev-outcome-error`, `changes`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`.
 
 `dev_outcomes` — one row per dev run: `ticket_id`, `run_id`, `ordinal`, the final assistant `text`
 (bounded) and `created_at`. The key is `(ticket_id, run_id)`, so a later review/fix run adds a row and

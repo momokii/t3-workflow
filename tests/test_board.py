@@ -1101,7 +1101,7 @@ class BoardApiTests(unittest.TestCase):
         self.assertNotIn("changed_files", ticket)
         self.assertNotIn("change_stat", ticket)
 
-    def test_report_without_compare_url_says_so_and_links_the_live_thread(self) -> None:
+    def test_report_without_compare_url_says_so(self) -> None:
         store = TicketStore(self.db, self.config)
         store.set_branch("T-0001", "ticket/t-0001", "")
         store.attach_thread("T-0001", "mcp:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
@@ -1109,8 +1109,6 @@ class BoardApiTests(unittest.TestCase):
         _, raw = self.request("GET", "/api/report/T-0001?format=json")
         sections = {section["id"]: section for section in json.loads(raw)["sections"]}
         self.assertIn("no compare URL was recorded", sections["deliverables"]["html"])
-        self.assertIn("/#live-T-0001", sections["summary"]["html"])
-        self.assertIn("open live thread", sections["summary"]["html"])
 
     def test_release_change_set_is_idempotent(self) -> None:
         store = TicketStore(self.db, self.config)
@@ -1137,6 +1135,7 @@ class BoardApiTests(unittest.TestCase):
             "T-0001", "ticket/t-0001-v5",
             "https://github.com/owner/repo/compare/main...ticket/t-0001-v5?expand=1",
         )
+        markdown = store.report("T-0001")
         store.close()
         response, raw = self.request("GET", "/api/report/T-0001?format=json")
         self.assertEqual(response.status, 200, raw)
@@ -1146,6 +1145,9 @@ class BoardApiTests(unittest.TestCase):
             ["summary", "test", "result", "deliverables", "evidence", "history"],
         )
         self.assertIn("v5 recommendation", sections["result"]["html"])
+        self.assertIn("<h4>Ringkasan</h4>", sections["result"]["html"])
+        self.assertNotIn("<h2>Ringkasan", sections["result"]["html"])
+        self.assertIn("#### Ringkasan", markdown)
         self.assertIn("review fix", sections["result"]["html"])
         self.assertIn("run-1", sections["result"]["html"])
         self.assertIn("run-2", sections["result"]["html"])

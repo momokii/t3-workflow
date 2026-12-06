@@ -173,7 +173,20 @@ def ticket_row(row) -> dict:
     return ticket
 
 
-def markdown_to_html(text: str) -> str:
+def demote_markdown_headings(text: str, levels: int = 2) -> str:
+    """Keep agent headings subordinate to the report's own ## sections."""
+    import re as _re
+    output = []
+    for line in (text or "").replace("\r\n", "\n").split("\n"):
+        match = _re.match(r"^(#{1,6})(\s+.*)$", line)
+        if match:
+            level = min(6, len(match.group(1)) + max(0, int(levels)))
+            line = "#" * level + match.group(2)
+        output.append(line)
+    return "\n".join(output)
+
+
+def markdown_to_html(text: str, heading_offset: int = 0) -> str:
     """A small, safe renderer for the prose the app stores and the vault preview.
 
     Everything is escaped first; only common Markdown shapes are recognised: headings,
@@ -251,7 +264,7 @@ def markdown_to_html(text: str) -> str:
         match = _re.match(r"^(#{1,6})\s+(.*)$", line)
         if match:
             close_list()
-            level = len(match.group(1))
+            level = min(6, len(match.group(1)) + max(0, int(heading_offset)))
             out.append(f"<h{level}>{inline(match.group(2))}</h{level}>")
             continue
         if _re.fullmatch(r"\s*(?:---+|\*\*\*+|___+)\s*", line):
@@ -502,6 +515,7 @@ class TicketStore:
             pass
         snapshot = json.dumps(ticket, ensure_ascii=False)[:4000]
         self._event(ticket_id, "deleted", snapshot)
+        self.con.execute("delete from dev_outcomes where ticket_id=?", (ticket_id,))
         self.con.execute("delete from tickets where id=?", (ticket_id,))
         self.con.commit()
         return {"id": ticket_id, "title": ticket["title"], "status": ticket["status"]}
@@ -902,6 +916,17 @@ class TicketStore:
         self._event(ticket_id, kind, detail)
         self.con.commit()
 
+    def record_event_once(self, ticket_id: str, kind: str, detail: str = "") -> bool:
+        """Record an event only if the identical kind/detail is not already present."""
+        row = self.con.execute(
+            "select 1 from events where ticket_id=? and kind=? and detail=? limit 1",
+            (ticket_id, kind, detail),
+        ).fetchone()
+        if row:
+            return False
+        self.record_event(ticket_id, kind, detail)
+        return True
+
     def attach_thread(self, ticket_id: str, thread_id: str, note: str = "") -> dict:
         self.con.execute(
             "update tickets set thread_id=?, updated_at=?, note=? where id=?",
@@ -955,9 +980,6 @@ class TicketStore:
         rows = self.con.execute("select status, count(*) as n from tickets group by status").fetchall()
         return {row["status"]: row["n"] for row in rows}
 
-    REPORT_FACTS = ("Status", "Project", "Model profile", "Priority", "Created", "Updated", "Thread",
-                    "Branch", "Changed files")
-
     @staticmethod
     def changed_files(ticket: dict) -> list[dict]:
         """Parse the stored release change set; old rows simply have no changes."""
@@ -1001,8 +1023,6 @@ class TicketStore:
                 "",
             )
             facts.append(("Changed files", totals or f"{len(changes)} files", False))
-        if ticket.get("thread_id"):
-            facts.append(("Live thread", f"/#live-{ticket['id']}", True))
         if ticket.get("attachments"):
             facts.append(("Attachments", "\n".join(ticket["attachments"]), True))
         return facts
@@ -1058,7 +1078,7 @@ class TicketStore:
                 run_id = str(outcome.get("run_id") or "")
                 parts += [
                     f"<h3>Run <code>{escape(run_id)}</code></h3>",
-                    f'<div class="findings">{markdown_to_html(outcome.get("text") or "")}</div>',
+                    f'<div class="findings">{markdown_to_html(outcome.get("text") or "", heading_offset=2)}</div>',
                 ]
         else:
             parts.append(
@@ -1108,10 +1128,7 @@ class TicketStore:
         events = self.events(ticket_id) if events is None else events
         lines = [f"# {ticket['id']} · {ticket['title']}", ""]
         for label, value, mono in self.report_facts(ticket):
-            if label == "Live thread":
-                lines.append(f"- **{label}**: [{value}]({value})")
-            else:
-                lines.append(f"- **{label}**: {f'`{value}`' if mono else value}")
+            lines.append(f"- **{label}**: {f'`{value}`' if mono else value}")
         if t3_link:
             lines.append(f"- **Link**: {t3_link}")
         if ticket.get("pr_url"):
@@ -1124,7 +1141,7 @@ class TicketStore:
         lines += ["", "## Result", ""]
         if outcomes:
             for outcome in outcomes:
-                lines += [f"### Run `{outcome['run_id']}`", "", outcome["text"], ""]
+                lines += [f"### Run `{outcome['run_id']}`", "", demote_markdown_headings(outcome["text"]), ""]
         else:
             lines += ["_No dev-run outcome was captured for this ticket; open the thread or regenerate the report._", ""]
         lines += ["", "## Deliverables", ""]
@@ -1204,10 +1221,7 @@ class TicketStore:
 
         summary = ["<dl>"]
         for label, value, mono in self.report_facts(ticket):
-            if label == "Live thread":
-                shown = f'<a href="{escape(value, quote=True)}">open live thread</a>'
-            else:
-                shown = f"<code>{esc(value)}</code>" if mono else esc(value)
+            shown = f"<code>{esc(value)}</code>" if mono else esc(value)
             summary.append(f"<dt>{esc(label)}</dt><dd>{shown}</dd>")
         if ticket.get("pr_url"):
             summary.append(f"<dt>Compare / PR</dt><dd>{self._safe_link(ticket['pr_url'], ticket['pr_url'])}</dd>")

@@ -162,8 +162,8 @@ def sync_threads(store: TicketStore, config: dict, runner=None) -> list[str]:
             if full.get("messages"):
                 store.record_dev_outcomes(ticket["id"], outcomes_from_thread(full))
             else:
-                store.record_event(ticket["id"], "dev-outcome-error",
-                                   "full thread read returned no messages; outcome not updated")
+                store.record_event_once(ticket["id"], "dev-outcome-error",
+                                        "full thread read returned no messages; outcome not updated")
             baseline = str(ticket.get("dev_run_id") or "")
             if baseline and (not latest or latest == baseline):
                 # Findings were just sent; this is still the run that failed. Wait for the

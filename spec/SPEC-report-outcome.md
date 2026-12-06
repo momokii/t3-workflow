@@ -77,7 +77,7 @@ Place after **What was asked** and before **Evidence**:
   display needs it), escaped and rendered through the existing Markdown renderer. Preserve run order:
   the initial research conclusion first, the later review/fix turns after it. A reader must never lose
   run 1 because run 6 exists.
-- Each run is truncated independently with a clear notice; a thread link is offered for the full text.
+- Each run is truncated independently with a clear notice; the full text remains in the T3 thread.
 - An explicit empty state when no dev outcome is available: "No dev-run outcome was captured for this
   ticket; open the thread or regenerate the report." Never fall back to reviewer findings or a
   different ticket.

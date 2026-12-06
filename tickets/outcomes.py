@@ -51,8 +51,8 @@ def capture_thread_outcomes(store, config: dict, ticket_id: str, thread_id: str,
                             runner=subprocess.run) -> list[dict]:
     """Fetch a thread, record every run outcome, and return the stored rows.
 
-    A missing/deleted/unreadable thread is not fatal: the report gets an explicit
-    empty state instead of invented prose.
+    A missing thread id keeps the stored rows. An unreadable/deleted thread raises
+    `OutcomeCaptureError`, so its caller cannot mistake read failure for "no outcome".
     """
     if not thread_id:
         return store.dev_outcomes(ticket_id)
