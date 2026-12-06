@@ -1114,6 +1114,9 @@ class TicketStore:
         parts: list[str] = []
         if outcomes:
             for outcome in outcomes:
+                if outcome.get("run_id") == "(omitted runs)":
+                    parts.append(f'<p class="hint">{escape(outcome.get("text") or "")}</p>')
+                    continue
                 ordinal = str(outcome.get("ordinal") or "").strip()
                 label = ordinal or str(outcome.get("run_id") or "?")
                 parts += [
@@ -1181,6 +1184,9 @@ class TicketStore:
         lines += ["", "## Result", ""]
         if outcomes:
             for outcome in outcomes:
+                if outcome.get("run_id") == "(omitted runs)":
+                    lines += ["", f"_{outcome['text']}_", ""]
+                    continue
                 label = str(outcome.get("ordinal") or outcome.get("run_id") or "?")
                 lines += [f"### Run {label}", "", demote_markdown_headings(outcome["text"]), ""]
         else:

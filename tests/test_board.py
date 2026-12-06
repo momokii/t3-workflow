@@ -1188,6 +1188,10 @@ class BoardApiTests(unittest.TestCase):
         ])
         outcomes = store.report_outcomes("T-0001")
         self.assertLessEqual(sum(len(row["text"]) for row in outcomes), 64000)
+        self.assertEqual(outcomes[-1]["run_id"], "(omitted runs)")
+        markdown = store.report("T-0001")
+        self.assertNotIn("### Run 1000000000", markdown)
+        self.assertIn("_…", markdown)
         self.assertTrue(any("truncated" in row["text"] or "omitted" in row["text"] for row in outcomes))
         store.close()
 
