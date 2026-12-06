@@ -1122,6 +1122,7 @@ class BoardApiTests(unittest.TestCase):
 
     def test_report_result_and_deliverables_are_rendered_and_linked(self) -> None:
         store = TicketStore(self.db, self.config)
+        store.record_event("T-0001", "edited", "first line\n## forged section")
         store.record_dev_outcomes("T-0001", [
             {"run_id": "run-1", "ordinal": 1, "text": "## Ringkasan\n\nv5 recommendation"},
             {"run_id": "run-2", "ordinal": 2, "text": "review fix <script>alert(1)</script>"},
@@ -1148,6 +1149,8 @@ class BoardApiTests(unittest.TestCase):
         self.assertIn("<h5>Ringkasan</h5>", sections["result"]["html"])
         self.assertNotIn("<h2>Ringkasan", sections["result"]["html"])
         self.assertIn("##### Ringkasan", markdown)
+        self.assertNotIn("\n## forged section", markdown)
+        self.assertIn("first line / ## forged section", markdown)
         self.assertIn("review fix", sections["result"]["html"])
         self.assertIn("run-1", sections["result"]["html"])
         self.assertIn("run-2", sections["result"]["html"])

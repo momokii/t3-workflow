@@ -173,6 +173,11 @@ def ticket_row(row) -> dict:
     return ticket
 
 
+def one_line(text: str) -> str:
+    """Collapse event detail so a newline cannot become a report heading or table row."""
+    return " / ".join(part.strip() for part in str(text or "").splitlines() if part.strip())
+
+
 def demote_markdown_headings(text: str, levels: int = 3) -> str:
     """Keep agent headings subordinate to the report's own ## sections.
 
@@ -1196,7 +1201,8 @@ class TicketStore:
                 lines += ["", "### Findings", "", ticket["verify_findings"]]
         lines += ["", "## History", "", "| Time | Event | Detail |", "|---|---|---|"]
         for event in events:
-            lines.append(f"| {event['at'][:19]} | {event['kind']} | {event['detail'].replace('|', '/')} |")
+            detail = one_line(event["detail"]).replace("|", "/")
+            lines.append(f"| {event['at'][:19]} | {event['kind']} | {detail} |")
         return "\n".join(lines) + "\n"
 
     REPORT_STYLE = """
@@ -1287,7 +1293,7 @@ class TicketStore:
         for event in events:
             history.append(
                 f"<tr><td>{esc(event['at'][:19])}</td><td>{esc(event['kind'])}</td>"
-                f"<td>{esc(event['detail'])}</td></tr>"
+                f"<td>{esc(one_line(event['detail']))}</td></tr>"
             )
         history.append("</tbody></table>")
         sections.append(self._report_part(
