@@ -166,9 +166,11 @@ journalctl --user -u t3-watcher -f
   watcher sends the ticket prompt into that same thread instead of starting a new one.
 - Drag a card between columns, or use the card's **Move** control (a single-pointer alternative required by WCAG 2.2 SC 2.5.7). **Force move** bypasses the state machine and is recorded as a `forced` event.
 - **Report** opens the **final report** written at `done`: a tabbed reader (Summary, Test command,
-  What was asked, Evidence, Independent review, History) with the full page and raw markdown one click
-  away. Independent review is one section, not the whole report; `/#list`, `/#live-T-xxxx` and `/#report-T-xxxx` are deep
-  links. Blocked cards offer **retry**, open cards **delete** (the report and a snapshot are kept).
+  What was asked, Result, Deliverables, Evidence, Independent review, History) with the full page and
+  raw markdown one click away. Result is the agent's per-run conclusion; Deliverables holds the branch,
+  compare link and changed files; Independent review is one section, not the whole report; `/#list`,
+  `/#live-T-xxxx` and `/#report-T-xxxx` are deep links. Blocked cards offer **retry**, open cards
+  **delete** (the report and a snapshot are kept).
 - **Second Brain** (`/#brain`) is a separate destination: a searchable note list plus an interactive
   graph of `~/brain`, read-only and token-guarded. Hover information, a graph-options help dialog,
   Preview/Raw Markdown, scrollable backlinks and a light/dark/system theme button are included. Desktop splits
@@ -186,6 +188,7 @@ python3 tickets/cli.py list [--status ready]
 python3 tickets/cli.py show T-0001
 python3 tickets/cli.py move T-0001 ready [--note "..."] [--force]
 python3 tickets/cli.py report T-0001 [--out reports/T-0001.md]
+python3 tickets/cli.py backfill T-0001 T-0002   # capture outcomes/changes and rewrite reports
 python3 tickets/cli.py backup [--out DIR] [--keep 7]
 
 python3 watcher.py --once [--dry-run]

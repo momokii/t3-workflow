@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Read the final assistant text of every dev run from a T3 thread.
+
+The report must show the research conclusion *and* later review fixes. Grouping by
+`runId` is the invariant: a later run adds a row, it never replaces an earlier one.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+MAX_RUNS = 100
+
+
+def outcomes_from_thread(data: dict) -> list[dict]:
+    """Return one `{run_id, ordinal, text}` row per run, in run/message order.
+
+    Only assistant messages count. The last assistant message in a run is its outcome;
+    a user message, a prompt echo or a reviewer message is never a dev outcome.
+    """
+    messages = data.get("messages") or data.get("items") or []
+    groups: dict[str, dict] = {}
+    order = 0
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        if str(message.get("role") or "").lower() != "assistant":
+            continue
+        run_id = str(message.get("runId") or message.get("run_id") or "").strip()
+        text = str(message.get("text") or "").strip()
+        if not run_id or not text:
+            continue
+        if run_id not in groups:
+            order += 1
+            groups[run_id] = {"run_id": run_id, "ordinal": order, "text": text}
+        else:
+            groups[run_id]["text"] = text
+    return sorted(groups.values(), key=lambda item: item["ordinal"])
+
+
+def capture_thread_outcomes(store, config: dict, ticket_id: str, thread_id: str,
+                            runner=subprocess.run) -> list[dict]:
+    """Fetch a thread, record every run outcome, and return the stored rows.
+
+    A missing/deleted/unreadable thread is not fatal: the report gets an explicit
+    empty state instead of invented prose.
+    """
+    if not thread_id:
+        return store.dev_outcomes(ticket_id)
+    cli = (config.get("t3") or {}).get("cli", str(Path.home() / ".local/bin/t3"))
+    try:
+        proc = runner(
+            [cli, "thread", "show", thread_id, "--json", "--messages", str(MAX_RUNS)],
+            capture_output=True, text=True, timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return store.dev_outcomes(ticket_id)
+    if proc.returncode != 0:
+        return store.dev_outcomes(ticket_id)
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return store.dev_outcomes(ticket_id)
+    if not isinstance(data, dict):
+        return store.dev_outcomes(ticket_id)
+    outcomes = outcomes_from_thread(data)
+    return store.record_dev_outcomes(ticket_id, outcomes) if outcomes else store.dev_outcomes(ticket_id)
+
+
+def git_change_set(project_dir: str | Path, ref: str = "HEAD", base: str = "main") -> tuple[str, list[dict], str]:
+    """Return (commit_sha, name-status rows, diffstat) for a ref against the base.
+
+    Used by both the release stage and the backfill command. A missing base is not a
+    reason to invent a file list: return an empty set and let the report say so.
+    """
+    cwd = str(project_dir)
+    def run(args: list[str]) -> tuple[int, str]:
+        try:
+            proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return 1, ""
+        return proc.returncode, ((proc.stdout or "") + (proc.stderr or "")).strip()
+
+    code, sha = run(["rev-parse", ref])
+    if code != 0:
+        return "", [], ""
+    code, names = run(["diff", "--name-status", f"{base}...{ref}"])
+    if code != 0:
+        return sha.strip(), [], ""
+    files = []
+    for line in names.splitlines():
+        parts = line.split("\t", 1)
+        if len(parts) == 2 and parts[1].strip():
+            files.append({"status": parts[0].strip(), "path": parts[1].strip()})
+    code, stat = run(["diff", "--stat", f"{base}...{ref}"])
+    return sha.strip(), files, stat.strip() if code == 0 else ""

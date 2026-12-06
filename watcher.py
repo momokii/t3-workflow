@@ -37,6 +37,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "tickets"))
 
 from catalog import CatalogError, load_catalog, resolve_ticket  # noqa: E402
+from outcomes import git_change_set, outcomes_from_thread  # noqa: E402
 from store import (  # noqa: E402
     CONFIG_PATH,
     DB_PATH,
@@ -144,7 +145,7 @@ def sync_threads(store: TicketStore, config: dict, runner=None) -> list[str]:
         thread_id = ticket.get("thread_id")
         if not thread_id:
             continue
-        data = thread_show(config, thread_id, messages=1, runner=runner)
+        data = thread_show(config, thread_id, messages=100, runner=runner)
         anchor = data.get("thread") or {}
         status = str(anchor.get("status") or "")
         if not status and thread_alive(config, thread_id, runner=runner) is False:
@@ -156,6 +157,7 @@ def sync_threads(store: TicketStore, config: dict, runner=None) -> list[str]:
             continue
         latest = str(anchor.get("latestRunId") or "")
         if status in ("completed", "idle"):
+            store.record_dev_outcomes(ticket["id"], outcomes_from_thread(data))
             baseline = str(ticket.get("dev_run_id") or "")
             if baseline and (not latest or latest == baseline):
                 # Findings were just sent; this is still the run that failed. Wait for the
@@ -526,6 +528,7 @@ def release(store: TicketStore, ticket: dict, config: dict) -> str:
     if code != 0:
         raise TicketError(f"git status failed in {path}")
     if not status.strip():
+        store.set_release_changes(ticket["id"], "", [], "")
         store.move(ticket["id"], "done", "release: nothing to push")
         return f"{ticket['id']}: no changes — ticket finished directly"
 
@@ -551,7 +554,9 @@ def release(store: TicketStore, ticket: dict, config: dict) -> str:
     _, remote_url = _git(["remote", "get-url", remote], path)
     base = (config.get("release") or {}).get("baseBranch") or "main"
     link = compare_url(remote_url, base, branch)
-    body_path = store.write_pr_body(ticket["id"], branch, remote_url)
+    commit_sha, files, stat = git_change_set(path, "HEAD", base)
+    store.set_release_changes(ticket["id"], commit_sha, files, stat)
+    body_path = store.write_pr_body(ticket["id"], branch, remote_url, compare_url=link)
     store.set_branch(ticket["id"], branch, pr_url=link)
     store.move(ticket["id"], "done", f"release: pushed {branch} to {remote}")
     suffix = f" · PR: {link}" if link else ""

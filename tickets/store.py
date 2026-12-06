@@ -30,6 +30,8 @@ HOME = Path.home()
 DB_PATH = Path(os.environ.get("T3_TICKETS_DB", HOME / ".local/state/t3-workflow/tickets.sqlite"))
 REPORTS_DIR = Path(os.environ.get("T3_REPORTS_DIR", HOME / ".local/state/t3-workflow/reports"))
 CONFIG_PATH = Path(os.environ.get("T3_WORKFLOW_CONFIG", HOME / ".config/t3-workflow/config.json"))
+MAX_OUTCOME_CHARS = 16000
+MAX_CHANGE_STAT_CHARS = 4000
 
 STATUSES = ("backlog", "ready", "in-progress", "testing", "review", "done", "blocked")
 TRANSITIONS = {
@@ -59,7 +61,10 @@ create table if not exists tickets (
     claimed_by    text,
     created_at    text not null,
     updated_at    text not null,
-    note          text not null default ''
+    note          text not null default '',
+    commit_sha    text not null default '',
+    changed_files text not null default '[]',
+    change_stat   text not null default ''
 );
 create table if not exists events (
     event_id  integer primary key autoincrement,
@@ -68,6 +73,15 @@ create table if not exists events (
     kind      text not null,
     detail    text not null default ''
 );
+create table if not exists dev_outcomes (
+    ticket_id text not null,
+    run_id    text not null,
+    ordinal   integer not null default 0,
+    text      text not null default '',
+    created_at text not null,
+    primary key (ticket_id, run_id)
+);
+create index if not exists dev_outcomes_ticket on dev_outcomes(ticket_id, ordinal);
 create index if not exists tickets_status on tickets(status, priority, created_at);
 create table if not exists approvals (
     approval_id integer primary key autoincrement,
@@ -108,6 +122,9 @@ MIGRATIONS = [
     ("tickets", "retry_after", "text not null default ''"),
     ("tickets", "quota_attempts", "integer not null default 0"),
     ("tickets", "test_discovery", "integer not null default 0"),
+    ("tickets", "commit_sha", "text not null default ''"),
+    ("tickets", "changed_files", "text not null default '[]'"),
+    ("tickets", "change_stat", "text not null default ''"),
 ]
 
 
@@ -486,7 +503,7 @@ class TicketStore:
         self.con.commit()
         return {"id": ticket_id, "title": ticket["title"], "status": ticket["status"]}
 
-    def write_pr_body(self, ticket_id: str, branch: str, remote_url: str) -> str:
+    def write_pr_body(self, ticket_id: str, branch: str, remote_url: str, compare_url: str = "") -> str:
         """PR body summary: what changed, the test evidence, and the link."""
         ticket = self.get(ticket_id)
         reports_dir = Path(os.environ.get("T3_REPORTS_DIR", REPORTS_DIR))
@@ -502,6 +519,14 @@ class TicketStore:
         ]
         if ticket["thread_id"]:
             lines.append(f"- Thread: `{ticket['thread_id']}`")
+        if compare_url:
+            lines.append(f"- Compare / PR: {compare_url}")
+        changed = self.changed_files(ticket)
+        if changed:
+            lines += ["", "### What changed", ""]
+            lines += [f"- `{item['status']} {item['path']}`" for item in changed]
+        elif ticket.get("commit_sha") == "":
+            lines += ["", "_No files changed; this ticket produced no release commit._"]
         if ticket["proof"]:
             lines += ["", "### Test evidence", "", "```", ticket["proof"], "```"]
         if ticket["test_cmd"]:
@@ -694,6 +719,70 @@ class TicketStore:
         self.con.commit()
         return self.get(ticket_id)
 
+    def record_dev_outcomes(self, ticket_id: str, outcomes: list[dict]) -> list[dict]:
+        """Upsert the final assistant text of each dev run; never drop an earlier run.
+
+        The key is `run_id`, so a later review/fix turn adds a row and cannot overwrite the
+        original research conclusion. A repeated capture of the same run is a no-op.
+        """
+        existing = {row["run_id"]: row for row in self.dev_outcomes(ticket_id)}
+        changed = 0
+        for item in outcomes:
+            run_id = str(item.get("run_id") or "").strip()
+            text = str(item.get("text") or "").strip()
+            if not run_id or not text:
+                continue
+            if len(text) > MAX_OUTCOME_CHARS:
+                text = text[:MAX_OUTCOME_CHARS] + f"\n… truncated ({len(text) - MAX_OUTCOME_CHARS} more characters)"
+            if existing.get(run_id, {}).get("text") == text:
+                continue
+            self.con.execute(
+                "insert into dev_outcomes (ticket_id,run_id,ordinal,text,created_at)"
+                " values (?,?,?,?,?)"
+                " on conflict(ticket_id,run_id) do update set"
+                " ordinal=excluded.ordinal,text=excluded.text,created_at=excluded.created_at",
+                (ticket_id, run_id, int(item.get("ordinal") or 0), text, now()),
+            )
+            changed += 1
+        if changed:
+            self.con.execute(
+                "update tickets set updated_at=? where id=?", (now(), ticket_id)
+            )
+            self._event(ticket_id, "dev-outcome", f"captured {changed} run outcome(s)")
+            self.con.commit()
+        return self.dev_outcomes(ticket_id)
+
+    def dev_outcomes(self, ticket_id: str) -> list[dict]:
+        """The final assistant text of each dev run, in run order."""
+        rows = self.con.execute(
+            "select run_id,ordinal,text,created_at from dev_outcomes"
+            " where ticket_id=? order by ordinal, created_at, run_id",
+            (ticket_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def set_release_changes(self, ticket_id: str, commit_sha: str, files: list[dict],
+                            stat: str = "") -> dict:
+        """Record what the release commit contains, including the explicit empty case."""
+        clean = []
+        for item in files:
+            path = str((item or {}).get("path") or "").strip()
+            if path:
+                clean.append({
+                    "status": str((item or {}).get("status") or "?").strip(),
+                    "path": path,
+                })
+        stat = (stat or "").strip()
+        if len(stat) > MAX_CHANGE_STAT_CHARS:
+            stat = stat[:MAX_CHANGE_STAT_CHARS] + "\n… truncated"
+        self.con.execute(
+            "update tickets set commit_sha=?,changed_files=?,change_stat=?,updated_at=? where id=?",
+            (str(commit_sha or ""), json.dumps(clean, ensure_ascii=False), stat, now(), ticket_id),
+        )
+        self._event(ticket_id, "changes", f"commit={commit_sha or '-'} files={len(clean)}")
+        self.con.commit()
+        return self.get(ticket_id)
+
     def set_branch(self, ticket_id: str, branch: str, pr_url: str = "") -> dict:
         self.con.execute(
             "update tickets set branch=?, pr_url=?, updated_at=? where id=?",
@@ -816,7 +905,26 @@ class TicketStore:
         rows = self.con.execute("select status, count(*) as n from tickets group by status").fetchall()
         return {row["status"]: row["n"] for row in rows}
 
-    REPORT_FACTS = ("Status", "Project", "Model profile", "Priority", "Created", "Updated", "Thread")
+    REPORT_FACTS = ("Status", "Project", "Model profile", "Priority", "Created", "Updated", "Thread",
+                    "Branch", "Changed files")
+
+    @staticmethod
+    def changed_files(ticket: dict) -> list[dict]:
+        """Parse the stored release change set; old rows simply have no changes."""
+        try:
+            value = json.loads(ticket.get("changed_files") or "[]")
+        except (TypeError, json.JSONDecodeError):
+            return []
+        if not isinstance(value, list):
+            return []
+        result = []
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            path = str(item.get("path") or "").strip()
+            if path:
+                result.append({"status": str(item.get("status") or "?").strip(), "path": path})
+        return result
 
     @staticmethod
     def report_facts(ticket: dict) -> list[tuple[str, str, bool]]:
@@ -831,6 +939,11 @@ class TicketStore:
         ]
         if ticket["thread_id"]:
             facts.append(("Thread", ticket["thread_id"], True))
+        if ticket.get("branch"):
+            facts.append(("Branch", ticket["branch"], True))
+        changes = TicketStore.changed_files(ticket)
+        if changes:
+            facts.append(("Changed files", str(len(changes)), False))
         if ticket.get("attachments"):
             facts.append(("Attachments", "\n".join(ticket["attachments"]), True))
         return facts
@@ -870,6 +983,61 @@ class TicketStore:
             return f"{verdict.lower()} · attempt {max(attempt, 1)} of {budget}"
         return f"pending · attempt {attempt} of {budget}"
 
+    @staticmethod
+    def _safe_link(url: str, label: str) -> str:
+        """Only render an http(s) URL as an anchor; never trust a stored string as HTML."""
+        url = (url or "").strip()
+        if url.startswith(("http://", "https://")):
+            return f'<a href="{escape(url, quote=True)}" rel="noopener">{escape(label)}</a>'
+        return escape(label)
+
+    def _result_sections(self, ticket_id: str, ticket: dict) -> list[dict]:
+        outcomes = self.dev_outcomes(ticket_id)
+        parts: list[str] = []
+        if outcomes:
+            for outcome in outcomes:
+                run_id = str(outcome.get("run_id") or "")
+                parts += [
+                    f"<h3>Run <code>{escape(run_id)}</code></h3>",
+                    f'<div class="findings">{markdown_to_html(outcome.get("text") or "")}</div>',
+                ]
+        else:
+            parts.append(
+                "<p>No dev-run outcome was captured for this ticket; open the thread or regenerate the report.</p>"
+            )
+        return [self._report_part(
+            "result", "Result",
+            "The final answers from the ticket's dev thread, in run order. These are agent prose, not host proof.",
+            parts,
+        )]
+
+    def _deliverable_section(self, ticket: dict) -> list[dict]:
+        branch = (ticket.get("branch") or "").strip()
+        link = (ticket.get("pr_url") or "").strip()
+        commit = (ticket.get("commit_sha") or "").strip()
+        files = self.changed_files(ticket)
+        parts: list[str] = []
+        if branch:
+            parts.append(f"<p><strong>Branch</strong>: <code>{escape(branch)}</code></p>")
+        if link:
+            parts.append(f"<p><strong>Compare / PR</strong>: {self._safe_link(link, link)}</p>")
+        if commit:
+            parts.append(f"<p><strong>Commit</strong>: <code>{escape(commit)}</code></p>")
+        if files:
+            parts.append("<ul>" + "".join(
+                f"<li><code>{escape(item['status'])} {escape(item['path'])}</code></li>"
+                for item in files
+            ) + "</ul>")
+        else:
+            parts.append("<p>No files changed; this ticket produced no release commit.</p>")
+        if (ticket.get("change_stat") or "").strip():
+            parts.append(f"<pre>{escape(ticket['change_stat'])}</pre>")
+        return [self._report_part(
+            "deliverables", "Deliverables",
+            "The branch, compare link and files produced by the release stage.",
+            parts,
+        )]
+
     def report(self, ticket_id: str, t3_link: str = "", ticket: dict | None = None,
                events: list[dict] | None = None) -> str:
         """Markdown report for a finished (or in-flight) ticket."""
@@ -880,10 +1048,38 @@ class TicketStore:
             lines.append(f"- **{label}**: {f'`{value}`' if mono else value}")
         if t3_link:
             lines.append(f"- **Link**: {t3_link}")
+        if ticket.get("pr_url"):
+            lines.append(f"- **Compare / PR**: {ticket['pr_url']}")
         if ticket["test_cmd"]:
             lines += ["", "## Test command", "", "```bash", ticket["test_cmd"], "```"]
         if ticket["body"]:
             lines += ["", "## Description", "", ticket["body"]]
+        outcomes = self.dev_outcomes(ticket_id)
+        lines += ["", "## Result", ""]
+        if outcomes:
+            for outcome in outcomes:
+                lines += [f"### Run `{outcome['run_id']}`", "", outcome["text"], ""]
+        else:
+            lines += ["_No dev-run outcome was captured for this ticket; open the thread or regenerate the report._", ""]
+        lines += ["", "## Deliverables", ""]
+        branch = (ticket.get("branch") or "").strip()
+        link = (ticket.get("pr_url") or "").strip()
+        commit = (ticket.get("commit_sha") or "").strip()
+        changed = self.changed_files(ticket)
+        if branch:
+            lines.append(f"- **Branch**: `{branch}`")
+        if link:
+            lines.append(f"- **Compare / PR**: {link}")
+        if commit:
+            lines.append(f"- **Commit**: `{commit}`")
+        if changed:
+            lines.append("")
+            lines += [f"- `{item['status']} {item['path']}`" for item in changed]
+        else:
+            lines.append("")
+            lines.append("_No files changed; this ticket produced no release commit._")
+        if ticket.get("change_stat"):
+            lines += ["", "```", ticket["change_stat"], "```"]
         approval = self.approval_state(ticket_id)
         if approval != "none":
             lines += ["", f"**Approval**: `{approval}`"]
@@ -939,6 +1135,8 @@ class TicketStore:
         for label, value, mono in self.report_facts(ticket):
             shown = f"<code>{esc(value)}</code>" if mono else esc(value)
             summary.append(f"<dt>{esc(label)}</dt><dd>{shown}</dd>")
+        if ticket.get("pr_url"):
+            summary.append(f"<dt>Compare / PR</dt><dd>{self._safe_link(ticket['pr_url'], ticket['pr_url'])}</dd>")
         summary.append("</dl>")
         sections.append(self._report_part("summary", "Summary", "The facts of the ticket.", summary))
 
@@ -954,6 +1152,8 @@ class TicketStore:
                 "The ticket body, handed to the agent verbatim.",
                 [f"<p>{esc(ticket['body'])}</p>"],
             ))
+        sections.extend(self._result_sections(ticket_id, ticket))
+        sections.extend(self._deliverable_section(ticket))
 
         evidence = [f"<p>{esc(ticket['note'] or 'no evidence note yet')}</p>"]
         approval = self.approval_state(ticket_id)

@@ -324,6 +324,46 @@ class SyncTests(Base):
         for runner in seen:
             self.assertTrue(callable(runner), runner)
 
+    def test_sync_captures_every_dev_run_and_the_report_shows_them(self) -> None:
+        ticket = self._ticket_with_thread("in-progress")
+
+        def run_one(command, **kwargs):  # noqa: ARG001
+            body = {
+                "thread": {"status": "completed", "latestRunId": "run-1"},
+                "messages": [
+                    {"role": "user", "runId": "run-1", "text": "the request"},
+                    {"role": "assistant", "runId": "run-1", "text": "## Ringkasan\n\nv5 recommendation"},
+                ],
+            }
+            return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
+
+        watcher.sync_threads(self.store, CONFIG, runner=run_one)
+        outcomes = self.store.dev_outcomes(ticket["id"])
+        self.assertEqual([row["run_id"] for row in outcomes], ["run-1"])
+        self.assertIn("v5 recommendation", outcomes[0]["text"])
+
+        # A later review-fix run must add a row, not replace the research conclusion.
+        self.store.move(ticket["id"], "in-progress")
+        def run_two(command, **kwargs):  # noqa: ARG001
+            body = {
+                "thread": {"status": "completed", "latestRunId": "run-2"},
+                "messages": [
+                    {"role": "assistant", "runId": "run-1", "text": "## Ringkasan\n\nv5 recommendation"},
+                    {"role": "assistant", "runId": "run-2", "text": "review fixes applied"},
+                ],
+            }
+            return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
+
+        watcher.sync_threads(self.store, CONFIG, runner=run_two)
+        self.assertEqual([row["run_id"] for row in self.store.dev_outcomes(ticket["id"])],
+                         ["run-1", "run-2"])
+        report = self.store.report(ticket["id"])
+        self.assertIn("## Result", report)
+        self.assertIn("v5 recommendation", report)
+        self.assertIn("review fixes applied", report)
+        self.assertLess(report.index("v5 recommendation"), report.index("review fixes applied"))
+        self.assertNotIn("the request", report)
+
     def test_a_thread_deleted_in_t3_blocks_instead_of_waiting(self) -> None:
         ticket = self._ticket_with_thread("in-progress")
 

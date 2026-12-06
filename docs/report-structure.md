@@ -18,15 +18,19 @@ cannot disagree.
 
 | Tab | What it contains | Why it exists |
 |---|---|---|
-| **Summary** | Status, project, model profile, priority, timestamps, thread id, attachments | The identifying facts |
+| **Summary** | Status, project, model profile, priority, timestamps, thread id, branch, changed-file count, attachments, compare/PR link | The identifying facts and where the work is |
 | **Test command** | The command the host ran after the thread finished | Shows what “done” was tested with |
 | **What was asked** | The ticket body/context | The original request, verbatim |
+| **Result** | The final assistant message of every dev run, in run order, labelled as agent prose | The research conclusion, recommendations and later review fixes; not host proof |
+| **Deliverables** | Branch, compare/PR link, release commit, changed files and diffstat | The files and branch produced by the release stage |
 | **Evidence** | Host note, approval state, test output/proof | Independent proof, not agent prose |
 | **Independent review** | Reviewer model, review thread, verdict, attempt, start/end, findings | The second thread's judgement; one section, not the whole report |
 | **History** | Every state change and stage event in order | The audit trail |
 
 Sections are conditional: a ticket without a test command has no Test command section; a ticket
-without a verdict has no Independent review section. The report is still the final report.
+without a verdict has no Independent review section. Result and Deliverables are always present, with
+explicit empty states when no dev outcome or release change was captured (a research ticket can have
+prose with no release commit). The report is still the final report.
 
 ## Where to see it
 
@@ -48,13 +52,22 @@ The **thread** dialog is the live T3 conversation: its messages, steps, question
 reviewer's findings and verdict; the **Evidence** tab is where the host's test proof lives. Read the
 whole report for the end-to-end record.
 
-Do not edit report files by hand. Regenerate a report from the ticket with
-`python3 tickets/cli.py report T-xxxx` when the underlying ticket data changes.
+Do not edit report files by hand. `tickets/cli.py report T-xxxx` prints a report; to capture the
+thread outcomes/release change set and rewrite both canonical files, use:
+
+```bash
+python3 tickets/cli.py backfill T-0001 T-0002
+# empty list = every done ticket
+```
+
+Backfill reads T3 and git only; it never writes to either. It is the supported way to repair an older
+report that predates the Result/Deliverables sections.
 
 ## Source map
 
 - `tickets/store.py`: `write_report`, `report_sections`, `report_html`, `report_facts`,
-  `review_facts`.
+  `review_facts`, `record_dev_outcomes`, `set_release_changes`.
+- `tickets/outcomes.py`: per-run thread outcome parsing and git change-set capture.
 - `board/server.py`: `GET /api/report/<id>` with `format=json|html` and the markdown fallback.
 - `board/static/index.html`: `openReport`, `renderReportTabs`, `dlg-report`.
 - Tests: `tests/test_board.py` report section/shape tests.

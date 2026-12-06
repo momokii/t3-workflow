@@ -82,6 +82,35 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue(stored["report_path"])
         self.assertTrue(Path(stored["report_path"]).exists())
 
+    def test_release_records_the_changed_files_and_diffstat(self) -> None:
+        ticket = self.ticket()
+        (self.repo / "b.txt").write_text("perubahan\n")
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs" / "V5.md").write_text("research\n")
+        watcher.release(self.store, ticket, CONFIG)
+        stored = self.store.get(ticket["id"])
+        self.assertTrue(stored["commit_sha"])
+        self.assertIn({"status": "A", "path": "b.txt"}, self.store.changed_files(stored))
+        self.assertIn({"status": "A", "path": "docs/V5.md"}, self.store.changed_files(stored))
+        self.assertIn("2 files changed", stored["change_stat"])
+        report = self.store.report(ticket["id"])
+        self.assertIn("## Deliverables", report)
+        self.assertIn("b.txt", report)
+        self.assertIn("docs/V5.md", report)
+        self.assertIn(stored["branch"], report)
+        body = Path(stored["pr_body_path"]).read_text()
+        self.assertIn("### What changed", body)
+        self.assertIn("docs/V5.md", body)
+
+    def test_a_clean_release_records_an_explicit_empty_change_set(self) -> None:
+        ticket = self.ticket()
+        watcher.release(self.store, ticket, CONFIG)
+        stored = self.store.get(ticket["id"])
+        self.assertEqual(stored["changed_files"], "[]")
+        self.assertEqual(stored["commit_sha"], "")
+        report = self.store.report(ticket["id"])
+        self.assertIn("No files changed", report)
+
     def test_release_leaves_pr_url_empty_for_non_http_remote(self) -> None:
         """A local-path remote produces no PR link — and that is correct."""
         ticket = self.ticket()

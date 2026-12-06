@@ -1092,6 +1092,51 @@ class BoardApiTests(unittest.TestCase):
                        'id="attachment-preview"', 'id="timezone"', 'class="req"'):
             self.assertIn(needle, raw)
 
+    def test_report_result_and_deliverables_are_rendered_and_linked(self) -> None:
+        store = TicketStore(self.db, self.config)
+        store.record_dev_outcomes("T-0001", [
+            {"run_id": "run-1", "ordinal": 1, "text": "## Ringkasan\n\nv5 recommendation"},
+            {"run_id": "run-2", "ordinal": 2, "text": "review fix <script>alert(1)</script>"},
+        ])
+        store.set_release_changes(
+            "T-0001", "abc123",
+            [{"status": "A", "path": "docs/V5.md"}, {"status": "M", "path": "src/app.py"}],
+            "2 files changed, 10 insertions(+)",
+        )
+        store.set_branch(
+            "T-0001", "ticket/t-0001-v5",
+            "https://github.com/owner/repo/compare/main...ticket/t-0001-v5?expand=1",
+        )
+        store.close()
+        response, raw = self.request("GET", "/api/report/T-0001?format=json")
+        self.assertEqual(response.status, 200, raw)
+        sections = {section["id"]: section for section in json.loads(raw)["sections"]}
+        self.assertEqual(
+            list(sections),
+            ["summary", "test", "result", "deliverables", "evidence", "history"],
+        )
+        self.assertIn("v5 recommendation", sections["result"]["html"])
+        self.assertIn("review fix", sections["result"]["html"])
+        self.assertIn("run-1", sections["result"]["html"])
+        self.assertIn("run-2", sections["result"]["html"])
+        self.assertNotIn("<script>alert(1)</script>", sections["result"]["html"])
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", sections["result"]["html"])
+        self.assertIn("docs/V5.md", sections["deliverables"]["html"])
+        self.assertIn("src/app.py", sections["deliverables"]["html"])
+        self.assertIn("href=", sections["deliverables"]["html"])
+        self.assertIn("ticket/t-0001-v5", sections["summary"]["html"])
+        self.assertIn("Compare / PR", sections["summary"]["html"])
+    def test_report_without_outcomes_has_explicit_empty_states(self) -> None:
+        _, raw = self.request("GET", "/api/report/T-0001?format=json")
+        sections = {section["id"]: section for section in json.loads(raw)["sections"]}
+        self.assertIn("No dev-run outcome was captured", sections["result"]["html"])
+        self.assertIn("No files changed", sections["deliverables"]["html"])
+        markdown = TicketStore(self.db, self.config).report("T-0001")
+        self.assertIn("## Result", markdown)
+        self.assertIn("No dev-run outcome was captured", markdown)
+        self.assertIn("## Deliverables", markdown)
+        self.assertIn("No files changed", markdown)
+
     def test_the_report_is_available_as_named_sections(self) -> None:
         response, raw = self.request("GET", "/api/report/T-0001?format=json")
         self.assertEqual(response.status, 200, raw)

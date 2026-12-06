@@ -1,0 +1,24 @@
+- [ ] Task: Outcome store and parser
+  - Acceptance: per-run final assistant text, ordered, idempotent; user/reviewer ignored.
+  - Verify: `python3 -m unittest tests.test_flow tests.test_outcomes -v`
+  - Files: tickets/store.py, tickets/outcomes.py, tests/test_flow.py, tests/test_outcomes.py
+- [ ] Task: Capture at thread sync
+  - Acceptance: run 1 survives a later run; test discovery/review-fix messages keep run order.
+  - Verify: focused sync tests
+  - Files: watcher.py, tests/test_flow.py
+- [ ] Task: Release change set
+  - Acceptance: commit SHA, name-status, diffstat, clean-tree empty state.
+  - Verify: `tests.test_release`
+  - Files: watcher.py, tickets/store.py, tests/test_release.py
+- [ ] Task: Report Result/Deliverables
+  - Acceptance: Summary branch/compare/count; Result every run; Deliverables files/stat; proof/review separate.
+  - Verify: focused report tests + browser smoke
+  - Files: tickets/store.py, tests/test_board.py, tests/test_tickets.py
+- [ ] Task: Backfill T-0001/T-0002
+  - Acceptance: CLI captures outcomes/changes and rewrites canonical reports; live reports contain research docs/recommendations.
+  - Verify: CLI on temp repo + live T-0001/T-0002 read
+  - Files: tickets/cli.py, tickets/outcomes.py, docs/report-structure.md
+- [ ] Task: Docs and final gate
+  - Acceptance: all report docs match, `make check`, browser E2E, code review.
+  - Verify: commands in spec
+  - Files: docs/report-structure.md, docs/usage.md, spec/SPEC-report-outcome.md, tests/browser/smoke.js

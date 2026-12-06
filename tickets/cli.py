@@ -27,6 +27,7 @@ from backup import (  # noqa: E402
     default_audit_path,
     default_reports_dir,
 )
+from outcomes import capture_thread_outcomes, git_change_set  # noqa: E402
 from project_test import detect_test_command_info  # noqa: E402
 from store import (  # noqa: E402
     CONFIG_PATH,
@@ -40,11 +41,11 @@ from store import (  # noqa: E402
 )
 
 
-def project_root(project: str) -> Path | None:
+def project_root(project: str, t3_db: Path | str | None = None) -> Path | None:
     """Resolve a project title to its workspace through T3's database (read-only)."""
     if project.startswith("/"):
         return Path(project)
-    db = Path(os.environ.get("T3_DB_PATH", Path.home() / ".t3/userdata/statev2.sqlite"))
+    db = Path(t3_db or os.environ.get("T3_DB_PATH", Path.home() / ".t3/userdata/statev2.sqlite"))
     if not db.exists():
         return None
     try:
@@ -197,6 +198,12 @@ def main() -> int:
     report.add_argument("ticket")
     report.add_argument("--out", default="", help="target path; empty = print to stdout")
 
+    backfill = sub.add_parser(
+        "backfill", help="capture dev outcomes/release changes and rewrite done reports"
+    )
+    backfill.add_argument("tickets", nargs="*", help="ticket ids; empty = every done ticket")
+    backfill.add_argument("--base", default="", help="release base branch; default config release.baseBranch")
+
     args = parser.parse_args()
     store = TicketStore(Path(args.db), Path(args.config))
     try:
@@ -267,6 +274,21 @@ def main() -> int:
                 print(f"report written: {out}")
             else:
                 print(text)
+        elif args.command == "backfill":
+            config = load_config(Path(args.config))
+            base = args.base or (config.get("release") or {}).get("baseBranch") or "main"
+            tickets = ([store.get(ticket_id) for ticket_id in args.tickets]
+                       if args.tickets else store.list("done"))
+            for ticket in tickets:
+                ticket_id = ticket["id"]
+                if ticket.get("thread_id"):
+                    capture_thread_outcomes(store, config, ticket_id, ticket["thread_id"])
+                root = project_root(ticket["project"], (config.get("t3") or {}).get("dbPath"))
+                if root and ticket.get("branch"):
+                    sha, files, stat = git_change_set(root, ticket["branch"], base)
+                    store.set_release_changes(ticket_id, sha, files, stat)
+                target = store.write_report(ticket_id)
+                print(f"{ticket_id}: report written: {target}")
     except TicketError as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 2

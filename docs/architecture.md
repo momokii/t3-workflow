@@ -70,6 +70,7 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `claimed_at`, `claimed_by` | text | set by the atomic claim |
 | `proof` | text | exit status plus output tail from the test stage |
 | `report_path`, `pr_body_path` | text | the markdown report's path (its `.html` page is written beside it) and the PR body |
+| `commit_sha`, `changed_files`, `change_stat` | text | release commit and its name-status list/diffstat; empty means no release commit |
 | `verify_thread_id`, `verify_run_id` | text | the reviewer thread and run of the current attempt |
 | `verify_provider`, `verify_model`, `verify_attempt` | text, integer | who reviews, and how many attempts were used |
 | `verify_verdict`, `verify_findings` | text | `ACCEPT`/`REJECT`/`FAILED`/`TIMEOUT`, and the reviewer's words |
@@ -80,7 +81,11 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `note` | text | last human or stage note |
 | `created_at`, `updated_at` | text | ISO-8601 UTC |
 
-`events` — append-only history: `created`, `moved`, `forced`, `claimed`, `thread`, `continued`, `test-discovery`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`.
+`events` — append-only history: `created`, `moved`, `forced`, `claimed`, `thread`, `continued`, `test-discovery`, `dev-outcome`, `changes`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`.
+
+`dev_outcomes` — one row per dev run: `ticket_id`, `run_id`, `ordinal`, the final assistant `text`
+(bounded) and `created_at`. The key is `(ticket_id, run_id)`, so a later review/fix run adds a row and
+cannot replace the original research conclusion. The report renders these before the host proof.
 
 `approvals` — `approval_id`, `ticket_id`, `question`, `status` (`pending`/`approved`/`rejected`), `created_at`, `decided_at`, `decided_by`, `note`.
 

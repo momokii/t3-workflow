@@ -308,10 +308,13 @@ The **final report** written when the ticket reached `done`, not just the Indepe
 `?format=json` for the sections, `?format=html` for the standalone page, or no format for the markdown.
 The Independent review section is one part of that report. See [report-structure.md](report-structure.md).
 
-Returns `text/markdown`: status, project, profile, thread, test command, description, proof, approval state and the full event table. `404` for an unknown ticket.
+Returns `text/markdown`: status, project, profile, thread, branch/compare, test command, description,
+per-run Result, Deliverables, proof, approval state and the full event table. `404` for an unknown ticket.
 
 `?format=json` returns the named sections the board's tabs render: `{"sections": [{"id", "title",
-"lead", "html"}]}` (Summary, Test command, What was asked, Evidence, Independent review, History).
+"lead", "html"}]}` (Summary, Test command, What was asked, Result, Deliverables, Evidence,
+Independent review, History). Result is the final assistant message of each dev run in run order;
+Deliverables is the branch/link/commit/changed-file projection of the release.
 `?format=html` returns the same report as a standalone HTML **document**: its own `<head>` with the
 board's `/static/favicon.svg`, plus one `<style>` the board tags with the response nonce. Every
 ticket field is escaped. A browser can open the URL directly; the board's report dialog parses out

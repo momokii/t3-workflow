@@ -299,7 +299,7 @@ The header's **?** button opens a legend: what each column means, what `p1…p5`
 badges say and what the move controls do — written for a phone, where hover does not exist. `/#projects`
 and `/#legend` open those dialogs directly (used for support links and screenshots).
 
-- **report** on a card opens the **final report** reader: the whole record written at `done`, with a tab per section. The default tab is Summary; **Independent review** is the reviewer's verdict/findings, while **Evidence** holds the host's test proof — neither one is the whole report. The tabs are Summary, Test command, What was asked, Evidence, Independent review and History; **Open full page** and **Open raw markdown** are one click away. A ticket deleted before sections existed still opens: the saved page's content is
+- **report** on a card opens the **final report** reader: the whole record written at `done`, with a tab per section. The default tab is Summary; **Independent review** is the reviewer's verdict/findings, while **Evidence** holds the host's test proof — neither one is the whole report. The tabs are Summary, Test command, What was asked, Result, Deliverables, Evidence, Independent review and History; **Open full page** and **Open raw markdown** are one click away. A ticket deleted before sections existed still opens: the saved page's content is
   shown, or the markdown if that page is missing. On `done` a standalone
   HTML page is written next to the markdown and sent to Telegram as the report document — that page is
   the lightweight, proper report; a PDF would only add a renderer. A report written before the page
