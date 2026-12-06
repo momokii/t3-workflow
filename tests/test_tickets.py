@@ -295,5 +295,29 @@ class AttachmentTests(unittest.TestCase):
         ticket = self.store.add("x", "/tmp/p", attachment_path="/tmp/legacy.pdf")
         self.assertEqual(ticket["attachments"], ["/tmp/legacy.pdf"])
 
+class TicketIdTests(unittest.TestCase):
+    def test_a_deleted_id_is_not_reused(self) -> None:
+        import json
+        import os
+        import tempfile
+        from pathlib import Path
+        from store import TicketStore
+        tmp = Path(tempfile.mkdtemp(prefix="ticket-ids-"))
+        previous = os.environ.get("T3_REPORTS_DIR")
+        os.environ["T3_REPORTS_DIR"] = str(tmp / "reports")
+        self.addCleanup(lambda: os.environ.__setitem__("T3_REPORTS_DIR", previous)
+                        if previous is not None else os.environ.pop("T3_REPORTS_DIR", None))
+        config = tmp / "config.json"
+        config.write_text(json.dumps({"models": {"fast": {"provider": "p", "model": "m"}}}))
+        store = TicketStore(tmp / "tickets.sqlite", config)
+        first = store.add("one", "proj", model_profile="fast")
+        second = store.add("two", "proj", model_profile="fast")
+        store.delete(second["id"])
+        third = store.add("three", "proj", model_profile="fast")
+        store.close()
+        self.assertEqual(first["id"], "T-0001")
+        self.assertEqual(third["id"], "T-0003")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

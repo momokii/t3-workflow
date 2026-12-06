@@ -96,6 +96,10 @@ create table if not exists approvals (
     note        text not null default ''
 );
 create index if not exists approvals_status on approvals(status, approval_id);
+create table if not exists sequences (
+    name  text primary key,
+    value integer not null
+);
 """
 
 # columns added after the first release; safe to run repeatedly
@@ -188,7 +192,7 @@ def demote_markdown_headings(text: str, levels: int = 3) -> str:
     output = []
     in_fence = False
     for line in (text or "").replace("\r\n", "\n").split("\n"):
-        if line.lstrip().startswith("```"):
+        if line.startswith("```"):
             in_fence = not in_fence
             output.append(line)
             continue
@@ -386,8 +390,30 @@ class TicketStore:
         )
 
     def _next_id(self) -> str:
-        row = self.con.execute("select count(*) as n from tickets").fetchone()
-        return f"T-{row['n'] + 1:04d}"
+        """Return a monotonically increasing id; deleting a ticket never reuses its id."""
+        highest = 0
+        for row in self.con.execute("select id from tickets"):
+            try:
+                highest = max(highest, int(str(row["id"]).split("-")[-1]))
+            except ValueError:
+                continue
+        for row in self.con.execute("select detail from events where kind='deleted'"):
+            try:
+                deleted = json.loads(row["detail"])
+                highest = max(highest, int(str(deleted.get("id", "")).split("-")[-1]))
+            except (ValueError, TypeError, json.JSONDecodeError):
+                continue
+        stored = self.con.execute(
+            "select value from sequences where name='ticket'"
+        ).fetchone()
+        highest = max(highest, int(stored["value"]) if stored else 0)
+        next_value = highest + 1
+        self.con.execute(
+            "insert into sequences(name, value) values('ticket', ?)"
+            " on conflict(name) do update set value=excluded.value",
+            (next_value,),
+        )
+        return f"T-{next_value:04d}"
 
     def close(self) -> None:
         self.con.close()

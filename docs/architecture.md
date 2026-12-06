@@ -89,6 +89,10 @@ cannot replace the original research conclusion. The report renders these before
 
 `approvals` — `approval_id`, `ticket_id`, `question`, `status` (`pending`/`approved`/`rejected`), `created_at`, `decided_at`, `decided_by`, `note`.
 
+`sequences` — a monotonic ticket counter. The next id is higher than every live ticket and every
+`deleted` event snapshot, so deleting a ticket never lets a new ticket reuse its id or its stored
+`dev_outcomes` rows.
+
 Migrations run on open (`MIGRATIONS` in `store.py`); a column is added with `alter table` when missing, so an older database keeps working.
 
 A deleted ticket is removed from `tickets` after the report is written and a `deleted` event stores a
