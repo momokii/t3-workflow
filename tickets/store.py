@@ -1114,9 +1114,10 @@ class TicketStore:
         parts: list[str] = []
         if outcomes:
             for outcome in outcomes:
-                run_id = str(outcome.get("run_id") or "")
+                ordinal = str(outcome.get("ordinal") or "").strip()
+                label = ordinal or str(outcome.get("run_id") or "?")
                 parts += [
-                    f"<h3>Run <code>{escape(run_id)}</code></h3>",
+                    f"<h3>Run {escape(label)}</h3>",
                     f'<div class="findings">{markdown_to_html(outcome.get("text") or "", heading_offset=3)}</div>',
                 ]
         else:
@@ -1180,7 +1181,8 @@ class TicketStore:
         lines += ["", "## Result", ""]
         if outcomes:
             for outcome in outcomes:
-                lines += [f"### Run `{outcome['run_id']}`", "", demote_markdown_headings(outcome["text"]), ""]
+                label = str(outcome.get("ordinal") or outcome.get("run_id") or "?")
+                lines += [f"### Run {label}", "", demote_markdown_headings(outcome["text"]), ""]
         else:
             lines += ["_No dev-run outcome was captured for this ticket; open the thread or regenerate the report._", ""]
         lines += ["", "## Deliverables", ""]
