@@ -131,6 +131,11 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(stored["commit_sha"], "")
         report = self.store.report(ticket["id"])
         self.assertIn("No files changed", report)
+        body_path = self.store.write_pr_body(
+            ticket["id"], stored["branch"] or "ticket/clean", str(self.remote)
+        )
+        body = Path(body_path).read_text()
+        self.assertIn("No files changed", body)
 
     def test_release_leaves_pr_url_empty_for_non_http_remote(self) -> None:
         """A local-path remote produces no PR link — and that is correct."""

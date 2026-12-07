@@ -145,7 +145,7 @@ Every loop starts by reconciling tickets with the threads they point at:
 
 | Thread status | Ticket move |
 |---|---|
-| `completed`, `idle` | `testing` — the agent's work is done, now prove it |
+| `completed`, `idle` | capture the run outcomes, then `testing`; a capture failure stays `in-progress` and is bounded by `retry.maxThreadAttempts` before `blocked` |
 | `failed`, `cancelled`, `interrupted` | `blocked` with the thread status in the note |
 | `running`, `waiting`, unknown | left alone |
 
@@ -179,6 +179,7 @@ A failure that a second attempt can plausibly fix goes back into the queue, coun
 |---|---|---|
 | `thread start`/`send` raised or returned rc≠0, or its JSON was unusable | `in-progress → ready` with `retry` event | `retry.maxThreadAttempts` |
 | Dev thread reported `failed`/`cancelled`/`interrupted`/`rolled_back` | same retry | `retry.maxThreadAttempts` |
+| Completed thread had no readable outcome | stays `in-progress`, then `blocked`; never enters testing | `retry.maxThreadAttempts` |
 | Test failed (or timed out) | output tail sent into the dev thread, `in-progress`, findings event | `retry.maxTestAttempts` |
 | Test command empty | `blocked` (a retry cannot fix a missing command) | — |
 | Dev thread failed with a usage limit | `blocked` with `retry_after`; `release_due_retries()` in `step()` returns it to `ready` after the window | `retry.maxQuotaAttempts`, `retry.quotaBackoffMinutes` |

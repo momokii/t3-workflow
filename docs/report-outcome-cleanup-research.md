@@ -62,8 +62,9 @@ advance”) and the report-outcome assumption that a read failure is not an empt
 `capture_thread_outcomes()` now raises for an empty message list and for a message list with no
 assistant outcome (`tickets/outcomes.py:76-86`). The watcher records the error and continues the
 loop without moving the ticket (`watcher.py:164-169`). Tests:
-`tests/test_flow.py:268-280` and `tests/test_outcomes.py:68-78`. A completed thread with a real
-assistant outcome still advances (`tests/test_flow.py:286-299`).
+`tests/test_flow.py:268-280` and `tests/test_outcomes.py:68-78`. The failure is bounded by
+`retry.maxThreadAttempts` and ends in `blocked`; a completed thread with a real assistant outcome
+still advances (`tests/test_flow.py:286-299`).
 
 ## Recommendation
 

@@ -161,11 +161,22 @@ def sync_threads(store: TicketStore, config: dict, runner=None) -> list[str]:
             try:
                 capture_thread_outcomes(store, config, ticket["id"], thread_id, runner=runner)
             except OutcomeCaptureError as exc:
+                attempts = int(ticket.get("dev_attempts") or 0) + 1
+                store.set_attempts(ticket["id"], dev=attempts)
                 store.record_event_once(
                     ticket["id"], "dev-outcome-error",
                     f"{exc}; outcome not updated",
                 )
-                notes.append(f"{ticket['id']}: outcome capture failed; not testing")
+                if attempts >= limit:
+                    store.move(
+                        ticket["id"], "blocked",
+                        f"outcome capture: {exc} ({attempts}/{limit} attempts)"[:200],
+                    )
+                    notes.append(f"{ticket['id']}: outcome capture failed ({attempts}/{limit}) → blocked")
+                else:
+                    notes.append(
+                        f"{ticket['id']}: outcome capture failed, retry {attempts}/{limit}; not testing"
+                    )
                 continue
             baseline = str(ticket.get("dev_run_id") or "")
             if baseline and (not latest or latest == baseline):

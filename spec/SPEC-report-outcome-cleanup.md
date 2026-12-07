@@ -31,7 +31,8 @@ The thread-message cap stays visible as evidence, not as an unstated truncation.
 
 1. **One capture path.** `watcher.sync_threads()` calls `capture_thread_outcomes()` with the same
    runner. That function owns the read, cap warning, empty-read error and `record_dev_outcomes()`.
-   `watcher` maps `OutcomeCaptureError` to one idempotent `dev-outcome-error` event.
+   `watcher` maps `OutcomeCaptureError` to one idempotent `dev-outcome-error` event, keeps the
+   ticket `in-progress`, and bounds the retry with `retry.maxThreadAttempts` before blocking.
 2. **One Deliverables projection.** `TicketStore.deliverable_view(ticket)` returns branch, link,
    commit, files, stat, `change_recorded` and the single empty-state sentence. The HTML section, the
    Markdown report and `write_pr_body()` render that projection; they do not re-parse it.
@@ -55,7 +56,7 @@ T3_BASE_URL=http://100.124.184.116:8787 T3_REPORT_TICKET=T-0001 \
 - Unit tests in `tests/test_outcomes.py` for a successful capture, empty read and cap warning.
 - Flow tests in `tests/test_flow.py` proving watcher capture, one error event and one cap event.
 - Board/release tests proving the same Deliverables facts and empty states in HTML, Markdown and
-  the PR body.
+  the PR body, including the clean-release “No files changed” sentence.
 - `make check` remains the gate; the browser smoke proves the report page at 390/768/1440.
 
 ## Boundaries

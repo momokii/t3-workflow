@@ -277,7 +277,7 @@ it was moved to, and the next append recreates the live file.
 |---|---|---|
 | Bridge silent, `getUpdates` failing | network or a competing webhook | `journalctl --user -u t3-bridge -n 50`; confirm no webhook with the Bot API `getWebhookInfo` |
 | Cycle repeats "no ready tickets" | nothing queued | move a ticket to `ready` |
-| Ticket stuck `in-progress` | thread still running, or lost | wait for `limits.maxInProgressMinutes`, or move it by hand with `--force` |
+| Ticket stuck `in-progress` | thread still running, lost, or completed with no readable outcome | read `dev-outcome-error`; wait for the bounded capture retries, then inspect the thread or move it by hand with `--force` |
 | Release fails with "has no remote" | repository has no `origin` | `git remote add origin <url>` |
 | Release fails with "has no passing test evidence" | ticket reached `review` without a test run | move it back to `testing` and let the watcher run it |
 | Approval never arrives in Telegram | bridge down, or chat id not allowlisted | check the bridge log; `/id` from the chat and compare with `allowChatIds` |

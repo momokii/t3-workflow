@@ -277,6 +277,9 @@ class SyncTests(Base):
         self.assertEqual(self.store.get(ticket["id"])["status"], "in-progress")
         self.assertTrue(any("not testing" in note for note in notes))
         self.assertIn("dev-outcome-error", [event["kind"] for event in self.store.events(ticket["id"])])
+        for _ in range(2):
+            watcher.sync_threads(self.store, CONFIG, runner=fake)
+        self.assertEqual(self.store.get(ticket["id"])["status"], "blocked")
 
     def test_running_thread_is_left_alone(self) -> None:
         ticket = self._ticket_with_thread("in-progress")

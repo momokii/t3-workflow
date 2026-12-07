@@ -1056,7 +1056,6 @@ class TicketStore:
             "commit": (ticket.get("commit_sha") or "").strip(),
             "files": files,
             "stat": (ticket.get("change_stat") or "").strip(),
-            "recorded": recorded,
             "empty": empty,
         }
 
