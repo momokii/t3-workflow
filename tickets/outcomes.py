@@ -74,6 +74,8 @@ def capture_thread_outcomes(store, config: dict, ticket_id: str, thread_id: str,
     if not isinstance(data, dict):
         raise OutcomeCaptureError("thread show returned a non-object")
     messages = data.get("messages") or []
+    if not messages:
+        raise OutcomeCaptureError("thread show returned no messages")
     if len(messages) >= MAX_MESSAGES:
         store.record_event_once(
             ticket_id, "dev-outcome-truncated",

@@ -578,14 +578,12 @@ class TicketStore:
         lines.append(f"- Remote: `{remote_url}`")
         if compare_url:
             lines.append(f"- Compare / PR: {compare_url}")
-        changed = self.changed_files(ticket)
-        if changed:
+        view = self.deliverable_view(ticket)
+        if view["files"]:
             lines += ["", "### What changed", ""]
-            lines += [f"- `{item['status']} {item['path']}`" for item in changed]
-        elif ticket.get("change_recorded"):
-            lines += ["", "_No files changed; this ticket produced no release commit._"]
-        else:
-            lines += ["", "_No release change set was recorded for this ticket._"]
+            lines += [f"- `{item['status']} {item['path']}`" for item in view["files"]]
+        elif view["empty"]:
+            lines += ["", f"_{view['empty']}_"]
         if ticket["proof"]:
             lines += ["", "### Test evidence", "", "```", ticket["proof"], "```"]
         if ticket["test_cmd"]:
@@ -1038,6 +1036,31 @@ class TicketStore:
         return result
 
     @staticmethod
+    def deliverable_view(ticket: dict) -> dict:
+        """The one projection every Deliverables/PR renderer reads.
+
+        `empty` is the single wording for a missing change set; a clean release has its
+        own sentence, which is different from a change set that was never captured.
+        """
+        files = TicketStore.changed_files(ticket)
+        recorded = bool(ticket.get("change_recorded"))
+        if files:
+            empty = ""
+        elif recorded:
+            empty = "No files changed; this ticket produced no release commit."
+        else:
+            empty = "No release change set was recorded for this ticket."
+        return {
+            "branch": (ticket.get("branch") or "").strip(),
+            "link": (ticket.get("pr_url") or "").strip(),
+            "commit": (ticket.get("commit_sha") or "").strip(),
+            "files": files,
+            "stat": (ticket.get("change_stat") or "").strip(),
+            "recorded": recorded,
+            "empty": empty,
+        }
+
+    @staticmethod
     def report_facts(ticket: dict) -> list[tuple[str, str, bool]]:
         """(label, value, monospace) for the header, in one place for both renderers."""
         facts = [
@@ -1052,16 +1075,16 @@ class TicketStore:
             facts.append(("Thread", ticket["thread_id"], True))
         if ticket.get("branch"):
             facts.append(("Branch", ticket["branch"], True))
-        changes = TicketStore.changed_files(ticket)
-        if changes:
-            summary = (ticket.get("change_stat") or "").strip().splitlines()
+        view = TicketStore.deliverable_view(ticket)
+        if view["files"]:
+            summary = view["stat"].splitlines()
             totals = next(
                 (line.strip() for line in reversed(summary)
                  if line.strip() and line.split()[0].isdigit() and "changed" in line
                  and "truncated" not in line),
                 "",
             )
-            facts.append(("Changed files", totals or f"{len(changes)} files", False))
+            facts.append(("Changed files", totals or f"{len(view['files'])} files", False))
         if ticket.get("attachments"):
             facts.append(("Attachments", "\n".join(ticket["attachments"]), True))
         return facts
@@ -1134,30 +1157,25 @@ class TicketStore:
         )]
 
     def _deliverable_section(self, ticket: dict) -> list[dict]:
-        branch = (ticket.get("branch") or "").strip()
-        link = (ticket.get("pr_url") or "").strip()
-        commit = (ticket.get("commit_sha") or "").strip()
-        files = self.changed_files(ticket)
+        view = self.deliverable_view(ticket)
         parts: list[str] = []
-        if branch:
-            parts.append(f"<p><strong>Branch</strong>: <code>{escape(branch)}</code></p>")
-        if link:
-            parts.append(f"<p><strong>Compare / PR</strong>: {self._safe_link(link, link)}</p>")
-        elif branch:
+        if view["branch"]:
+            parts.append(f"<p><strong>Branch</strong>: <code>{escape(view['branch'])}</code></p>")
+        if view["link"]:
+            parts.append(f"<p><strong>Compare / PR</strong>: {self._safe_link(view['link'], view['link'])}</p>")
+        elif view["branch"]:
             parts.append("<p><strong>Compare / PR</strong>: no compare URL was recorded.</p>")
-        if commit:
-            parts.append(f"<p><strong>Commit</strong>: <code>{escape(commit)}</code></p>")
-        if files:
+        if view["commit"]:
+            parts.append(f"<p><strong>Commit</strong>: <code>{escape(view['commit'])}</code></p>")
+        if view["files"]:
             parts.append("<ul>" + "".join(
                 f"<li><code>{escape(item['status'])} {escape(item['path'])}</code></li>"
-                for item in files
+                for item in view["files"]
             ) + "</ul>")
-        elif ticket.get("change_recorded"):
-            parts.append("<p>No files changed; this ticket produced no release commit.</p>")
-        else:
-            parts.append("<p>No release change set was recorded for this ticket.</p>")
-        if (ticket.get("change_stat") or "").strip():
-            parts.append(f"<pre>{escape(ticket['change_stat'])}</pre>")
+        elif view["empty"]:
+            parts.append(f"<p>{escape(view['empty'])}</p>")
+        if view["stat"]:
+            parts.append(f"<pre>{escape(view['stat'])}</pre>")
         return [self._report_part(
             "deliverables", "Deliverables",
             "The branch, compare link and files produced by the release stage.",
@@ -1192,29 +1210,23 @@ class TicketStore:
         else:
             lines += ["_No dev-run outcome was captured for this ticket; open the thread or regenerate the report._", ""]
         lines += ["", "## Deliverables", ""]
-        branch = (ticket.get("branch") or "").strip()
-        link = (ticket.get("pr_url") or "").strip()
-        commit = (ticket.get("commit_sha") or "").strip()
-        changed = self.changed_files(ticket)
-        if branch:
-            lines.append(f"- **Branch**: `{branch}`")
-        if link:
-            lines.append(f"- **Compare / PR**: {link}")
-        elif branch:
+        view = self.deliverable_view(ticket)
+        if view["branch"]:
+            lines.append(f"- **Branch**: `{view['branch']}`")
+        if view["link"]:
+            lines.append(f"- **Compare / PR**: {view['link']}")
+        elif view["branch"]:
             lines.append("- **Compare / PR**: no compare URL was recorded.")
-        if commit:
-            lines.append(f"- **Commit**: `{commit}`")
-        if changed:
+        if view["commit"]:
+            lines.append(f"- **Commit**: `{view['commit']}`")
+        if view["files"]:
             lines.append("")
-            lines += [f"- `{item['status']} {item['path']}`" for item in changed]
-        elif ticket.get("change_recorded"):
+            lines += [f"- `{item['status']} {item['path']}`" for item in view["files"]]
+        elif view["empty"]:
             lines.append("")
-            lines.append("_No files changed; this ticket produced no release commit._")
-        else:
-            lines.append("")
-            lines.append("_No release change set was recorded for this ticket._")
-        if ticket.get("change_stat"):
-            lines += ["", "```", ticket["change_stat"], "```"]
+            lines.append(f"_{view['empty']}_")
+        if view["stat"]:
+            lines += ["", "```", view["stat"], "```"]
         approval = self.approval_state(ticket_id)
         if approval != "none":
             lines += ["", f"**Approval**: `{approval}`"]

@@ -37,7 +37,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "tickets"))
 
 from catalog import CatalogError, load_catalog, resolve_ticket  # noqa: E402
-from outcomes import MAX_MESSAGES, git_change_set, outcomes_from_thread  # noqa: E402
+from outcomes import OutcomeCaptureError, capture_thread_outcomes, git_change_set  # noqa: E402
 from store import (  # noqa: E402
     CONFIG_PATH,
     DB_PATH,
@@ -157,18 +157,14 @@ def sync_threads(store: TicketStore, config: dict, runner=None) -> list[str]:
             continue
         latest = str(anchor.get("latestRunId") or "")
         if status in ("completed", "idle"):
-            # The status probe is cheap; fetch the full message list only when the run ended.
-            full = thread_show(config, thread_id, messages=MAX_MESSAGES, runner=runner)
-            if full.get("messages"):
-                store.record_dev_outcomes(ticket["id"], outcomes_from_thread(full))
-                if len(full["messages"]) >= MAX_MESSAGES:
-                    store.record_event_once(
-                        ticket["id"], "dev-outcome-truncated",
-                        f"thread read hit the {MAX_MESSAGES}-message cap; earlier runs may be incomplete",
-                    )
-            else:
-                store.record_event_once(ticket["id"], "dev-outcome-error",
-                                        "full thread read returned no messages; outcome not updated")
+            # The status probe is cheap; the full read and its evidence live in one function.
+            try:
+                capture_thread_outcomes(store, config, ticket["id"], thread_id, runner=runner)
+            except OutcomeCaptureError as exc:
+                store.record_event_once(
+                    ticket["id"], "dev-outcome-error",
+                    f"{exc}; outcome not updated",
+                )
             baseline = str(ticket.get("dev_run_id") or "")
             if baseline and (not latest or latest == baseline):
                 # Findings were just sent; this is still the run that failed. Wait for the
