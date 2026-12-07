@@ -82,7 +82,9 @@ def capture_thread_outcomes(store, config: dict, ticket_id: str, thread_id: str,
             f"thread read hit the {MAX_MESSAGES}-message cap; earlier runs may be incomplete",
         )
     outcomes = outcomes_from_thread(data)
-    return store.record_dev_outcomes(ticket_id, outcomes) if outcomes else store.dev_outcomes(ticket_id)
+    if not outcomes:
+        raise OutcomeCaptureError("thread show returned no assistant outcome")
+    return store.record_dev_outcomes(ticket_id, outcomes)
 
 
 def git_change_set(project_dir: str | Path, ref: str = "HEAD", base: str = "main") -> tuple[str, list[dict], str]:

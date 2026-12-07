@@ -65,6 +65,16 @@ class CaptureEmptyTests(unittest.TestCase):
         with self.assertRaises(OutcomeCaptureError):
             capture_thread_outcomes(Store(), {"t3": {"cli": "/bin/true"}}, "T-1", "thread-1", runner=empty)
 
+    def test_a_thread_with_no_assistant_outcome_raises(self) -> None:
+        class Store:
+            def dev_outcomes(self, ticket_id): return []
+            def record_dev_outcomes(self, ticket_id, outcomes): raise AssertionError("must not write")
+        def user_only(command, **kwargs):  # noqa: ARG001
+            body = {"messages": [{"role": "user", "runId": "r1", "text": "request"}]}
+            return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
+        with self.assertRaises(OutcomeCaptureError):
+            capture_thread_outcomes(Store(), {"t3": {"cli": "/bin/true"}}, "T-1", "thread-1", runner=user_only)
+
 
 class CaptureWarningTests(unittest.TestCase):
     def test_a_full_read_records_a_cap_warning(self) -> None:

@@ -254,11 +254,29 @@ class SyncTests(Base):
         ticket = self._ticket_with_thread("in-progress")
 
         def fake(command, **kwargs):  # noqa: ARG001
-            return subprocess.CompletedProcess(command, 0, json.dumps({"thread": {"status": "completed"}}), "")
+            body = {
+                "thread": {"status": "completed"},
+                "messages": [{"role": "assistant", "runId": "run-1", "text": "result"}],
+            }
+            return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
 
         notes = watcher.sync_threads(self.store, CONFIG, runner=fake)
         self.assertTrue(notes)
         self.assertEqual(self.store.get(ticket["id"])["status"], "testing")
+        self.assertIn("dev-outcome", [event["kind"] for event in self.store.events(ticket["id"])])
+
+    def test_a_completed_thread_without_output_does_not_reach_testing(self) -> None:
+        ticket = self._ticket_with_thread("in-progress")
+
+        def fake(command, **kwargs):  # noqa: ARG001
+            return subprocess.CompletedProcess(
+                command, 0, json.dumps({"thread": {"status": "completed"}, "messages": []}), ""
+            )
+
+        notes = watcher.sync_threads(self.store, CONFIG, runner=fake)
+        self.assertEqual(self.store.get(ticket["id"])["status"], "in-progress")
+        self.assertTrue(any("not testing" in note for note in notes))
+        self.assertIn("dev-outcome-error", [event["kind"] for event in self.store.events(ticket["id"])])
 
     def test_running_thread_is_left_alone(self) -> None:
         ticket = self._ticket_with_thread("in-progress")
@@ -290,7 +308,10 @@ class SyncTests(Base):
         self.store.set_dev_run(ticket["id"], "run-old")
 
         def fake(command, **kwargs):  # noqa: ARG001
-            body = {"thread": {"status": "completed", "latestRunId": "run-old"}}
+            body = {
+                "thread": {"status": "completed", "latestRunId": "run-old"},
+                "messages": [{"role": "assistant", "runId": "run-old", "text": "old result"}],
+            }
             return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
 
         notes = watcher.sync_threads(self.store, CONFIG, runner=fake)
@@ -298,7 +319,10 @@ class SyncTests(Base):
         self.assertTrue(any("resume" in note for note in notes))
 
         def resumed(command, **kwargs):  # noqa: ARG001
-            body = {"thread": {"status": "completed", "latestRunId": "run-new"}}
+            body = {
+                "thread": {"status": "completed", "latestRunId": "run-new"},
+                "messages": [{"role": "assistant", "runId": "run-new", "text": "new result"}],
+            }
             return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
 
         watcher.sync_threads(self.store, CONFIG, runner=resumed)

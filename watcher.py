@@ -165,6 +165,8 @@ def sync_threads(store: TicketStore, config: dict, runner=None) -> list[str]:
                     ticket["id"], "dev-outcome-error",
                     f"{exc}; outcome not updated",
                 )
+                notes.append(f"{ticket['id']}: outcome capture failed; not testing")
+                continue
             baseline = str(ticket.get("dev_run_id") or "")
             if baseline and (not latest or latest == baseline):
                 # Findings were just sent; this is still the run that failed. Wait for the
