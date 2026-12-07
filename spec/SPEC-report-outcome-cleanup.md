@@ -1,6 +1,6 @@
 # Spec Delta: Report Outcome Cleanup
 
-Status: approved for implementation (owner asked to clean the review findings)
+Status: implemented (2026-12-07; verified with the suite, backfill and browser smoke)
 
 ## Objective
 

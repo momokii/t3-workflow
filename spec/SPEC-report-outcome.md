@@ -18,6 +18,9 @@ This addresses the measured T-0001/T-0002 gap: both branches contain substantive
 both database rows have `branch` and `pr_url`, and both T3 threads have final assistant messages with
 recommendations, but their reports show only ticket facts, a release note, and test output.
 
+Post-implementation cleanup: `spec/SPEC-report-outcome-cleanup.md` (single capture path,
+shared Deliverables projection, no-output gate).
+
 ## Assumptions
 
 1. A dev thread can have several runs. The report must preserve the **final assistant message of
