@@ -509,7 +509,8 @@ Protected paths (`.github/**`, `Dockerfile`, `docker-compose.yml`, `deploy/**`, 
 `release.pullRequest.enabled` and `release.autoMerge.enabled` both default `false`. Auto-merge
 needs all of: a PR, repo-owned `test_cmd` (not `TEST COMMAND:` auto-discovery), `[PASS]` host proof,
 verification result `PASS`, reviewer `VERDICT: ACCEPT` anchored to the run/tree, no approval/forced
-move, and a passing eval when `AGENTS.md`/skills/prompts/feature-map/eval paths changed. It requests
+move, and a passing eval when `AGENTS.md`/skills/prompts/feature-map/eval paths changed. A release
+that changes those paths also requires a recorded eval PASS even when auto-merge is off. It requests
 GitHub's `gh pr merge --auto` and never pushes base or deploys.
 
 ```bash

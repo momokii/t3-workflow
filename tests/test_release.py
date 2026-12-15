@@ -204,6 +204,18 @@ class ReleaseTests(unittest.TestCase):
             watcher.release(self.store, ticket, CONFIG)
         self.assertEqual(self.store.get(ticket["id"])["status"], "review")
 
+    def test_skill_change_without_eval_is_refused_and_can_be_repaired(self) -> None:
+        ticket = self._verified_ticket(risk="low", trust="T2")
+        (self.repo / "AGENTS.md").write_text("# policy\n")
+        with self.assertRaises(TicketError):
+            watcher.release(self.store, ticket, CONFIG)
+        self.assertEqual(self.store.get(ticket["id"])["status"], "review")
+        self.store.set_eval_result(ticket["id"], "PASS", "eval.json", "dev+holdout")
+        # The branch already exists and the tree is clean; the recorded change set is still gated.
+        message = watcher.release(self.store, self.store.get(ticket["id"]), CONFIG)
+        self.assertIn("no changes", message)
+        self.assertEqual(self.store.get(ticket["id"])["status"], "done")
+
     def test_protected_path_never_auto_merges_even_when_ticket_is_low(self) -> None:
         from github import FakeGitHub
         ticket = self._verified_ticket(risk="low", trust="T2")

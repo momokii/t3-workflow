@@ -292,8 +292,9 @@ Auto-merge is **off by default** and requires `release.pullRequest.enabled` and
 paths, approval/forced moves, auto-discovered test commands, missing host proof, missing verification
 `PASS`, missing reviewer `ACCEPT`, or missing eval for skill/rule/feature-map changes are refused.
 Release still pushes only the ticket branch and requests GitHub auto-merge via `gh pr merge --auto`;
-it never pushes base and never deploys. Verification results are `PASS|FAIL|BLOCKED`; `BLOCKED` is
-never treated as PASS. Evidence and eval details are in
+it never pushes base and never deploys. A release touching a skill/rule/prompt/feature map also
+requires a passing eval, even when auto-merge is off. Verification results are `PASS|FAIL|BLOCKED`;
+`BLOCKED` is never treated as PASS. Evidence and eval details are in
 [docs/usage.md](docs/usage.md#risk-trust-evidence-and-auto-merge-v1),
 [docs/report-structure.md](docs/report-structure.md) and
 [ADR-001](docs/adr-001-risk-trust-v1.md).

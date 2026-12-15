@@ -580,6 +580,12 @@ def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
         current = store.get(ticket["id"])
         if not current.get("change_recorded"):
             store.set_release_changes(ticket["id"], "", [], "")
+        current = store.get(ticket["id"])
+        if (policy.eval_required(store.changed_files(current), config)
+                and str(current.get("eval_result") or "").strip().upper() != "PASS"):
+            raise TicketError(
+                f"{ticket['id']} has a skill/rule/feature-map change without a passing eval"
+            )
         evidence.write_manifest(store, ticket["id"], config)
         _record_release_metrics(store, ticket["id"])
         store.move(ticket["id"], "done", "release: nothing to push")
@@ -610,6 +616,11 @@ def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
     commit_sha, files, stat = git_change_set(path, "HEAD", base)
     if commit_sha:
         store.set_release_changes(ticket["id"], commit_sha, files, stat)
+    if policy.eval_required(files, config) and str(ticket.get("eval_result") or "").strip().upper() != "PASS":
+        raise TicketError(
+            f"{ticket['id']} changes a skill/rule/prompt/feature map and has no passing eval; "
+            "record it with tickets/cli.py eval-result"
+        )
     body_path = store.write_pr_body(ticket["id"], branch, remote_url, compare_url=link)
     store.set_branch(ticket["id"], branch, pr_url=link)
     pr_cfg = (config.get("release") or {}).get("pullRequest") or {}
