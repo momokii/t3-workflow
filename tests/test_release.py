@@ -26,6 +26,7 @@ CONFIG = {
     "models": {"fast": {"provider": "pi", "model": "opencode-go/deepseek-v4.1-flash"}},
     "defaults": {"profile": "fast"},
     "release": {"enabled": True, "remote": "origin", "mode": "branch"},
+    "trust": {"default": "T2", "projects": {}},
 }
 
 
@@ -211,9 +212,8 @@ class ReleaseTests(unittest.TestCase):
             watcher.release(self.store, ticket, CONFIG)
         self.assertEqual(self.store.get(ticket["id"])["status"], "review")
         self.store.set_eval_result(ticket["id"], "PASS", "eval.json", "dev+holdout")
-        # The branch already exists and the tree is clean; the recorded change set is still gated.
         message = watcher.release(self.store, self.store.get(ticket["id"]), CONFIG)
-        self.assertIn("no changes", message)
+        self.assertIn("pushed branch", message)
         self.assertEqual(self.store.get(ticket["id"])["status"], "done")
 
     def test_protected_path_never_auto_merges_even_when_ticket_is_low(self) -> None:

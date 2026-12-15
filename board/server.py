@@ -514,6 +514,16 @@ def metrics_text(store: TicketStore, store_path: Path, backup_dir: Path) -> str:
     for status, count in sorted((metrics.get("auto_merge") or {}).items()):
         lines.append(f't3_workflow_auto_merge{{status="{_metric_label(status)}"}} {int(count)}')
     lines.extend((
+        "# HELP t3_workflow_reviewer_verdicts Reviewer verdicts by result.",
+        "# TYPE t3_workflow_reviewer_verdicts gauge",
+    ))
+    for verdict, count in sorted((metrics.get("reviewer_verdicts") or {}).items()):
+        lines.append(f't3_workflow_reviewer_verdicts{{verdict="{_metric_label(verdict)}"}} {int(count)}')
+    lines.extend((
+        "# HELP t3_workflow_retries_total Bounded retry events.",
+        "# TYPE t3_workflow_retries_total counter",
+        f"t3_workflow_retries_total {int(metrics.get('retry', 0))}",
+        "# token/cost is not exposed by the current provider path; no value is exported.",
         "# HELP t3_workflow_blocked_tickets Tickets currently blocked.",
         "# TYPE t3_workflow_blocked_tickets gauge",
         f"t3_workflow_blocked_tickets {int(metrics.get('blocked', 0))}",

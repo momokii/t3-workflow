@@ -55,9 +55,9 @@ schema or state machine → `docs/architecture.md`, procedures → `docs/operati
 
 14. **Risk × trust gates auto-merge, never auto-deploy.** High-risk/protected paths never auto-merge;
     low requires T2+, medium T3+; `release.autoMerge.enabled` is off by default. The gate also
-    requires a repo-owned `test_cmd` (never auto-discovery), `[PASS]` proof, verification result
-    `PASS`, reviewer `VERDICT: ACCEPT` anchored to a run/tree, and eval PASS for skill/rule/feature-map
-    changes. Auto-merge is requested through GitHub's own auto-merge (`gh pr merge --auto`), never a
+    requires a repo-owned `test_cmd` (never auto-discovery), `[PASS]` proof, a recorded release
+    commit/change set, verification result `PASS`, reviewer `VERDICT: ACCEPT` anchored to a run/tree,
+    and eval PASS for skill/rule/feature-map changes. Auto-merge is requested through GitHub's own auto-merge (`gh pr merge --auto`), never a
     direct base push or local merge. There is no deploy step.
 15. **Evidence is structured and honest.** The manifest records commit/files, proof, verification,
     reviewer, eval and artifact paths/hashes; missing artifacts get no hash, and prose agent stays

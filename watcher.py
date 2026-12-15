@@ -601,6 +601,20 @@ def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
                 raise TicketError(f"cannot switch to branch {branch}: {out[:200]}")
 
     _git(["add", "-A"], path)
+    code, staged = _git(["diff", "--cached", "--name-status"], path)
+    if code != 0:
+        raise TicketError("cannot inspect the staged change set")
+    staged_files = []
+    for line in staged.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[-1].strip():
+            staged_files.append({"status": parts[0].strip(), "path": parts[-1].strip()})
+    if (policy.eval_required(staged_files, config)
+            and str(ticket.get("eval_result") or "").strip().upper() != "PASS"):
+        raise TicketError(
+            f"{ticket['id']} changes a skill/rule/prompt/feature map and has no passing eval; "
+            "record it with tickets/cli.py eval-result"
+        )
     message = f"feat({ticket['id'].lower()}): {ticket['title']}"
     code, out = _git(["commit", "-m", message], path)
     if code != 0 and "nothing to commit" not in out:
@@ -616,11 +630,6 @@ def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
     commit_sha, files, stat = git_change_set(path, "HEAD", base)
     if commit_sha:
         store.set_release_changes(ticket["id"], commit_sha, files, stat)
-    if policy.eval_required(files, config) and str(ticket.get("eval_result") or "").strip().upper() != "PASS":
-        raise TicketError(
-            f"{ticket['id']} changes a skill/rule/prompt/feature map and has no passing eval; "
-            "record it with tickets/cli.py eval-result"
-        )
     body_path = store.write_pr_body(ticket["id"], branch, remote_url, compare_url=link)
     store.set_branch(ticket["id"], branch, pr_url=link)
     pr_cfg = (config.get("release") or {}).get("pullRequest") or {}

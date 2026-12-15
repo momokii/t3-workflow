@@ -22,9 +22,9 @@ does not deploy.
    row; there is no automatic promotion from PR/agent counts.
 3. **Auto-merge matrix**: low needs T2+, medium needs T3+; `release.autoMerge.enabled` and
    `release.pullRequest.enabled` both default false. Auto-merge requires a repo-owned
-   `test_cmd` (not agent-discovered), `[PASS]` proof, verification result `PASS`, reviewer
-   `VERDICT: ACCEPT` anchored to a run/tree, no forced move/approval, and a passing eval when
-   skill/rule/prompt/feature-map paths changed.
+   `test_cmd` (not agent-discovered), `[PASS]` proof, a recorded commit/change set, verification
+   result `PASS`, reviewer `VERDICT: ACCEPT` anchored to a run/tree, no forced move/approval, and a
+   passing eval when skill/rule/prompt/feature-map paths changed.
 4. **Verification result** is separate from reviewer verdict: `PASS|FAIL|BLOCKED` is recorded by
    `tickets/cli.py verify-result`. `BLOCKED` is never treated as PASS; release refuses
    `FAIL`/`BLOCKED` results.
@@ -34,7 +34,8 @@ does not deploy.
    SHA-256 hashes. Missing artifacts get an empty hash, never invented bytes. The report keeps
    Result (agent prose) separate from Evidence (host/CI/artifact record).
 6. **Eval gate** (`evals/`, `tickets/eval_gate.py`): broken must FAIL, working PASS, missing
-   BLOCKED, holdout checked against a frozen key; rubric 0–2 with 10/10 required; hard failures
+   BLOCKED, holdout checked against a frozen key outside the worker workspace; rubric 0–2 with
+   10/10 required; hard failures
    never waived; 3 rounds/2 workers/30 minutes default; different-model judge by default.
    A 10/10 result is evidence for those cases, not certification.
 7. **PR/auto-merge adapter** (`tickets/github.py`): production calls `gh`; tests use a fake.

@@ -41,6 +41,14 @@ class GateStoreTests(unittest.TestCase):
         other = self.store.add("y", "other", model_profile="fast")
         self.assertEqual(other["trust_level"], "T0")
 
+    def test_ticket_trust_cannot_exceed_project_trust(self) -> None:
+        ticket = self.store.add("x", "t3-workflow", model_profile="fast", trust_level="T4")
+        self.assertEqual(ticket["trust_level"], "T2")  # project ceiling
+        ticket = self.store.update(ticket["id"], trust_level="T4")
+        self.assertEqual(ticket["trust_level"], "T2")
+        ticket = self.store.update(ticket["id"], trust_level="T1")
+        self.assertEqual(ticket["trust_level"], "T1")
+
     def test_invalid_risk_or_trust_is_rejected_on_add_and_edit(self) -> None:
         with self.assertRaises(TicketError):
             self.store.add("x", "t3-workflow", model_profile="fast", risk_tier="critical")

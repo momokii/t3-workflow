@@ -229,7 +229,6 @@ def main() -> int:
     evaluation = sub.add_parser("eval-result", help="validate and record an eval report for a ticket")
     evaluation.add_argument("ticket")
     evaluation.add_argument("--file", required=True)
-    evaluation.add_argument("--key", default="")
 
     manifest = sub.add_parser("evidence-manifest", help="write the structured evidence manifest")
     manifest.add_argument("ticket")
@@ -334,7 +333,8 @@ def main() -> int:
         elif args.command == "eval-result":
             config = load_config(Path(args.config))
             result = eval_gate.validate_report_file(
-                args.file, config, key_path=args.key or None,
+                args.file, config,
+                key_path=(config.get("evals") or {}).get("holdoutKey") or None,
             )
             store.set_eval_result(args.ticket, result["result"], args.file,
                                   "; ".join(result.get("reasons") or []))

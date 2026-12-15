@@ -84,12 +84,15 @@ class CliGateTests(unittest.TestCase):
         }))
         key = self.tmp / "holdout-key.json"
         key.write_text(json.dumps({"id": "holdout-1", "expected_verdict": "PASS"}))
-        self.cli("eval-result", ticket_id, "--file", str(good), "--key", str(key))
+        config = json.loads(self.config.read_text())
+        config["evals"] = {"holdoutKey": str(key)}
+        self.config.write_text(json.dumps(config))
+        self.cli("eval-result", ticket_id, "--file", str(good))
         bad = self.tmp / "bad.json"
         data = json.loads(good.read_text())
         data["cases"][0]["verdict"] = "PASS"
         bad.write_text(json.dumps(data))
-        out = self.cli("eval-result", ticket_id, "--file", str(bad), "--key", str(key), expect=1)
+        out = self.cli("eval-result", ticket_id, "--file", str(bad), expect=1)
         self.assertIn("eval FAIL", out.stdout)
 
 

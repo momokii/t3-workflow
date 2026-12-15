@@ -87,8 +87,8 @@ def auto_merge_decision(ticket: dict, files: list[dict], config: dict) -> Policy
 1. `risk_tier` (`low|medium|high`) and `trust_level` (`T0..T4`) are validated on ticket creation/edit,
    default conservatively (`high`, configured trust default `T0`), and exposed in API/report.
 2. Protected paths force effective high risk; auto-merge decision refuses high, low below T2,
-   medium below T3, auto-discovery proofs, missing reviewer ACCEPT/PASS verification, or missing
-   required eval; `release.autoMerge.enabled` defaults false.
+   medium below T3, unknown/uncaptured change sets, auto-discovery proofs, missing reviewer
+   ACCEPT/PASS verification, or missing required eval; `release.autoMerge.enabled` defaults false.
 3. Auto mode requires a repo-owned `test_cmd` (non-empty, not agent-discovered); auto-discovery is
    only a manual fallback.
 4. Verification result supports `PASS|FAIL|BLOCKED`; BLOCKED never advances to release/auto-merge.

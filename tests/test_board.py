@@ -678,7 +678,7 @@ class BoardApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status, 200, raw)
         ticket = json.loads(raw)["ticket"]
-        self.assertEqual((ticket["risk_tier"], ticket["trust_level"]), ("low", "T2"))
+        self.assertEqual((ticket["risk_tier"], ticket["trust_level"]), ("low", "T0"))
         response, raw = self.request(
             "POST", "/api/tickets",
             {"title": "bad", "project": "t3-workflow", "profile": "fast", "risk_tier": "critical"},
@@ -691,7 +691,7 @@ class BoardApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status, 200, raw)
         edited = json.loads(raw)["ticket"]
-        self.assertEqual((edited["risk_tier"], edited["trust_level"]), ("medium", "T3"))
+        self.assertEqual((edited["risk_tier"], edited["trust_level"]), ("medium", "T0"))
 
     def test_edit_endpoint_updates_a_ticket(self) -> None:
         response, raw = self.request(
@@ -1610,6 +1610,7 @@ class BoardApiTests(unittest.TestCase):
     def test_metrics_export_risk_gate_events_and_manual_false_accept(self) -> None:
         store = TicketStore(self.db, self.config)
         store.set_verification_result("T-0001", "BLOCKED", "fixture missing")
+        store.record_verdict("T-0001", "ACCEPT", "ok")
         store.set_eval_result("T-0001", "PASS", "eval.json")
         store.record_false_accept("T-0001", "escaped defect")
         store.record_event("T-0001", "metrics", "wall_seconds=42 dev_attempts=2 eval=PASS")
@@ -1622,6 +1623,8 @@ class BoardApiTests(unittest.TestCase):
         self.assertEqual(samples['t3_workflow_auto_merge{status="requested"}'], 1)
         self.assertEqual(samples["t3_workflow_false_accept_total"], 1)
         self.assertEqual(samples["t3_workflow_wall_seconds_total"], 42)
+        self.assertEqual(samples['t3_workflow_reviewer_verdicts{verdict="ACCEPT"}'], 1)
+        self.assertIn("t3_workflow_retries_total", samples)
         self.assertGreaterEqual(samples['t3_workflow_events_total{kind="eval"}'], 1)
         self.assertNotIn("fixture missing", raw)
 

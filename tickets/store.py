@@ -480,8 +480,11 @@ class TicketStore:
         try:
             effective_risk = (policy.validate_risk_tier(risk_tier) if risk_tier
                               else policy.default_risk_tier(config))
-            effective_trust = (policy.validate_trust_level(trust_level) if trust_level
-                               else policy.project_trust_level(config, project))
+            configured_trust = policy.project_trust_level(config, project)
+            effective_trust = policy.clamp_trust(
+                policy.validate_trust_level(trust_level) if trust_level else configured_trust,
+                configured_trust,
+            )
         except ValueError as exc:
             raise TicketError(str(exc)) from exc
         ticket_id = self._next_id()
@@ -571,7 +574,18 @@ class TicketStore:
             if "risk_tier" in changes:
                 changes["risk_tier"] = policy.validate_risk_tier(changes["risk_tier"])
             if "trust_level" in changes:
-                changes["trust_level"] = policy.validate_trust_level(changes["trust_level"])
+                config = load_config(self.config_path)
+                project = changes.get("project", ticket["project"])
+                changes["trust_level"] = policy.clamp_trust(
+                    policy.validate_trust_level(changes["trust_level"]),
+                    policy.project_trust_level(config, project),
+                )
+            elif "project" in changes:
+                config = load_config(self.config_path)
+                changes["trust_level"] = policy.clamp_trust(
+                    ticket.get("trust_level") or "T0",
+                    policy.project_trust_level(config, changes["project"]),
+                )
         except ValueError as exc:
             raise TicketError(str(exc)) from exc
         if changes.get("model_profile"):
@@ -1191,6 +1205,13 @@ class TicketStore:
                 " where auto_merge_status != '' group by auto_merge_status"
             )
         }
+        reviewer_verdicts = {
+            row["verify_verdict"]: int(row["n"])
+            for row in self.con.execute(
+                "select verify_verdict, count(*) as n from tickets"
+                " where verify_verdict != '' group by verify_verdict"
+            )
+        }
         row = self.con.execute(
             "select coalesce(sum(dev_attempts),0) as dev, coalesce(sum(test_attempts),0) as test,"
             " count(*) as n from tickets"
@@ -1209,6 +1230,8 @@ class TicketStore:
             "events": events,
             "eval_results": eval_results,
             "auto_merge": auto_merge,
+            "reviewer_verdicts": reviewer_verdicts,
+            "retry": int(events.get("retry", 0)),
             "blocked": int(self.summary().get("blocked", 0)),
             "dev_attempts_total": int(row["dev"] or 0),
             "test_attempts_total": int(row["test"] or 0),

@@ -128,13 +128,20 @@ def promote_project_trust(config_path: str | Path, project: str, level: str, rea
     return {"project": project, "old": old, "new": new, "reason": str(reason or "")}
 
 
+def clamp_trust(level: str, configured: str) -> str:
+    """A ticket may lower the project level, never raise it."""
+    requested = str(level or configured).strip().upper()
+    ceiling = str(configured or "T0").strip().upper()
+    if requested not in TRUST_LEVELS:
+        requested = ceiling
+    if ceiling not in TRUST_LEVELS:
+        ceiling = "T0"
+    return requested if TRUST_RANK[requested] <= TRUST_RANK[ceiling] else ceiling
+
+
 def effective_trust(ticket: dict, config: dict) -> str:
-    """A ticket may lower the project trust level, never raise it."""
     configured = project_trust_level(config, ticket.get("project", ""))
-    snapshot = str(ticket.get("trust_level") or configured).strip().upper()
-    if snapshot not in TRUST_LEVELS:
-        snapshot = configured
-    return snapshot if TRUST_RANK[snapshot] <= TRUST_RANK[configured] else configured
+    return clamp_trust(ticket.get("trust_level") or configured, configured)
 
 
 def _normalise(path: str) -> str:
@@ -256,6 +263,10 @@ def auto_merge_decision(ticket: dict, files: list | tuple | None, config: dict,
     proof = str(ticket.get("proof") or "").strip()
     if not proof.startswith("[PASS]"):
         reasons.append("no [PASS] test proof")
+    if not str(ticket.get("commit_sha") or "").strip():
+        reasons.append("no recorded release commit")
+    if not bool(ticket.get("change_recorded")):
+        reasons.append("release change set was not captured")
     owned, owned_reason = repo_owned_test_command(ticket)
     if not owned:
         reasons.append(owned_reason)

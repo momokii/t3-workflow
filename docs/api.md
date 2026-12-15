@@ -113,6 +113,8 @@ t3_board_last_backup_age_seconds 4300
 t3_workflow_events_total{kind="eval"} 2
 t3_workflow_eval_results{result="PASS"} 1
 t3_workflow_auto_merge{status="requested"} 1
+t3_workflow_reviewer_verdicts{verdict="ACCEPT"} 1
+t3_workflow_retries_total 0
 t3_workflow_blocked_tickets 0
 t3_workflow_attempts_total{kind="dev"} 3
 t3_workflow_wall_seconds_total 42

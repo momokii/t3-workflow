@@ -100,7 +100,7 @@ The V1 contract is in `spec/SPEC-risk-trust-v1.md` and the decision record is
   verification, reviewer model/thread/tree, eval and artifact paths/hashes. Missing artifacts have
   no hash; agent prose stays in Result.
 - **Eval** is required for skill/rule/prompt/feature-map changes: `evals/` has broken/working/
-  missing fixtures and a frozen holdout key; `tickets/eval_gate.py` rejects wrong verdicts, hard
+  missing fixtures and a frozen holdout key outside the worker workspace; `tickets/eval_gate.py` rejects wrong verdicts, hard
   failures, incomplete rubric, over-budget runs and (by default) a same-model judge. 10/10 is not
   certification.
 - **PR/auto-merge** uses `tickets/github.py` (production `gh`, tests fake). It calls

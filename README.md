@@ -289,8 +289,9 @@ python3 tickets/cli.py trust --project t3-workflow --level T2 --reason "manual r
 
 Auto-merge is **off by default** and requires `release.pullRequest.enabled` and
 `release.autoMerge.enabled`. When enabled, low risk needs T2+ and medium T3+; high risk, protected
-paths, approval/forced moves, auto-discovered test commands, missing host proof, missing verification
-`PASS`, missing reviewer `ACCEPT`, or missing eval for skill/rule/feature-map changes are refused.
+paths, approval/forced moves, unknown change sets, auto-discovered test commands, missing host proof,
+missing verification `PASS`, missing reviewer `ACCEPT`, or missing eval for skill/rule/feature-map
+changes are refused.
 Release still pushes only the ticket branch and requests GitHub auto-merge via `gh pr merge --auto`;
 it never pushes base and never deploys. A release touching a skill/rule/prompt/feature map also
 requires a passing eval, even when auto-merge is off. Verification results are `PASS|FAIL|BLOCKED`;
