@@ -18,7 +18,7 @@
   - Acceptance: PR via gh/fake, auto-merge only low T2+/medium T3+, default off, no base push/deploy.
   - Verify: `python3 -m unittest tests.test_github tests.test_release tests.test_board -v`
   - Files: tickets/github.py, watcher.py, board/server.py, tests
-- [ ] Task: Final whole-branch review and fresh verification
+- [x] Task: Final whole-branch review and fresh verification
   - Acceptance: final code review findings closed; `make check`; branch report.
   - Verify: `make check`; review notes.
   - Files: docs/, spec/, tests/
