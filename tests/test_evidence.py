@@ -57,6 +57,12 @@ class EvidenceTests(unittest.TestCase):
                               produced_by="browser", build_sha="abc123")
         missing = str(self.tmp / "missing.log")
         evidence.add_artifact(self.store, self.ticket["id"], "log", missing, produced_by="host")
+        feature_map = self.tmp / "feature.md"
+        feature_map.write_text("# flow\n")
+        evidence.add_artifact(self.store, self.ticket["id"], "feature-map", str(feature_map))
+        ci = self.tmp / "ci.json"
+        ci.write_text('{"status":"success"}')
+        evidence.add_artifact(self.store, self.ticket["id"], "ci", str(ci))
         path = evidence.write_manifest(self.store, self.ticket["id"], CONFIG)
         manifest = json.loads(Path(path).read_text())
         self.assertEqual(manifest["schema"], 1)
@@ -71,6 +77,9 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(len(by_kind["screenshot"]["sha256"]), 64)
         self.assertEqual(by_kind["log"]["sha256"], "")
         self.assertEqual(manifest["verify_command"]["repo_owned"], True)
+        self.assertEqual(manifest["feature_map"]["kind"], "feature-map")
+        self.assertEqual(manifest["ci"]["kind"], "ci")
+        self.assertEqual(len(manifest["feature_map"]["sha256"]), 64)
 
     def test_report_evidence_is_separate_from_result_and_has_manifest(self) -> None:
         artifact = self.tmp / "trace.zip"

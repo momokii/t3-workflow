@@ -523,11 +523,17 @@ python3 tickets/cli.py evidence-manifest T-0001
 
 - `verify-result` accepts `PASS|FAIL|BLOCKED`; `BLOCKED` is never PASS and `FAIL`/`BLOCKED` refuse
   release. This is separate from reviewer `ACCEPT|REJECT`.
-- `artifact` records a path and SHA-256 (an absent file gets no hash).
+- `artifact` records a path and SHA-256 (an absent file gets no hash). Kinds include
+  `feature-map`, `ci`, `scan`, `sast`, `dependency`, `sbom`, `perf`, `a11y`, `screenshot`, `trace`.
+  The manifest lifts the first `feature-map` and `ci` artifacts into their own keys and keeps
+  quality artifacts in `quality_artifacts`; attach them before release.
 - `eval-result` runs the stdlib gate in `tickets/eval_gate.py` / `evals/run_eval.py`: broken FAIL,
   working PASS, missing BLOCKED, frozen holdout, rubric 0–2 (10/10 required), no hard failures,
   3 rounds/2 workers/30 minutes, different-model judge by default. 10/10 is evidence, not
-  certification.
+  certification. The holdout key is read from `T3_EVAL_HOLDOUT_KEY` or
+  `~/.config/t3-workflow/evals/holdout-key.json` (or `--key`); copy
+  `evals/holdout/key.example.json` there and keep the real key outside the worker workspace.
+  Without the key the gate returns `BLOCKED`.
 - `evidence-manifest` rewrites `T3_EVIDENCE_DIR/T-xxxx.json` (default state `evidence/`); release
   does it automatically before `done`.
 - `tickets/cli.py false-accept T-0001 --detail "..."` records a manually observed reviewer false

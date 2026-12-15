@@ -1396,8 +1396,6 @@ class TicketStore:
             lines.append(f"- **Link**: {t3_link}")
         if ticket.get("pr_url"):
             lines.append(f"- **Compare / PR**: {ticket['pr_url']}")
-        if ticket.get("pull_request_url"):
-            lines.append(f"- **Pull request**: {ticket['pull_request_url']}")
         if ticket.get("auto_merge_status"):
             lines.append(f"- **Auto-merge**: {ticket['auto_merge_status']}")
         if ticket["test_cmd"]:
@@ -1464,10 +1462,11 @@ class TicketStore:
             if artifacts:
                 lines += ["", "| Kind | Path | SHA-256 | Produced by |", "|---|---|---|---|"]
                 for item in artifacts:
-                    lines.append(
-                        f"| {item.get('kind', '')} | `{item.get('path', '')}` | "
-                        f"`{item.get('sha256') or '-'}` | {item.get('produced_by', '')} |"
-                    )
+                    kind = one_line(str(item.get("kind", ""))).replace("|", "/")
+                    path = one_line(str(item.get("path", ""))).replace("|", "/")
+                    sha = one_line(str(item.get("sha256") or "-")).replace("|", "/")
+                    producer = one_line(str(item.get("produced_by", ""))).replace("|", "/")
+                    lines.append(f"| {kind} | `{path}` | `{sha}` | {producer} |")
             else:
                 lines += ["", "_No artifact paths/hashes were attached._"]
             auto = manifest.get("auto_merge") or {}

@@ -60,6 +60,19 @@ def add_artifact(store, ticket_id: str, kind: str, path: str, produced_by: str =
     )
 
 
+def _first_artifact(artifacts: list[dict], kind: str) -> dict | None:
+    for item in artifacts:
+        if item.get("kind") == kind:
+            return {
+                "kind": item["kind"],
+                "path": item["path"],
+                "sha256": item.get("sha256") or "",
+                "produced_by": item.get("produced_by") or "",
+                "build_sha": item.get("build_sha") or "",
+            }
+    return None
+
+
 def build_manifest(store, ticket_id: str, config: dict) -> dict:
     ticket = store.get(ticket_id)
     artifacts = store.evidence_artifacts(ticket_id)
@@ -119,6 +132,12 @@ def build_manifest(store, ticket_id: str, config: dict) -> dict:
                 "build_sha": item.get("build_sha") or "",
             }
             for item in artifacts
+        ],
+        "feature_map": _first_artifact(artifacts, "feature-map"),
+        "ci": _first_artifact(artifacts, "ci"),
+        "quality_artifacts": [
+            item for item in artifacts
+            if item.get("kind") in ("scan", "sast", "dependency", "sbom", "perf", "a11y", "screenshot")
         ],
         "auto_merge": {
             "status": ticket.get("auto_merge_status") or "",

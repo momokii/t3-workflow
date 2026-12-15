@@ -87,7 +87,9 @@ The V1 contract is in `spec/SPEC-risk-trust-v1.md` and the decision record is
 - **Trust level** `T0..T4` is owned by config per project/flow (`trust.projects`) and stored as a
   ticket snapshot that may lower, never raise, the project level. Promotion is manual:
   `tickets/cli.py trust --project <name> --level <T> --reason "..."` updates config and writes a
-  `trust_audit` row. No automatic promotion from PR/agent counts.
+  `trust_audit` row. No automatic promotion from PR/agent counts. Promotion applies to newly
+  created tickets; existing tickets keep their snapshot until edited (`--trust-level`) because a
+  ticket can lower but never raise the project level.
 - **Matrix**: low auto-merges at T2+, medium at T3+; auto-merge is default off and requires a PR.
   It also requires a repo-owned `test_cmd` (auto-discovery never counts), `[PASS]` proof,
   verification result `PASS`, reviewer `VERDICT: ACCEPT` anchored to run/tree, no approval/forced

@@ -1,6 +1,6 @@
 # Spec: Risk tier × trust level, evidence, eval gate and PR/auto-merge — V1
 
-Status: approved for implementation (owner supplied scope and asked to implement V1)
+Status: implemented (2026-12-15; tests and CLI evidence green; no deploy code)
 Source research: `sdlc-superintelligence-2026-12-15.md`,
 `sdlc-trust-curve-gabungan-2026-12-15.md` (both 2026-12-15).
 

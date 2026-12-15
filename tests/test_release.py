@@ -204,6 +204,19 @@ class ReleaseTests(unittest.TestCase):
             watcher.release(self.store, ticket, CONFIG)
         self.assertEqual(self.store.get(ticket["id"])["status"], "review")
 
+    def test_protected_path_never_auto_merges_even_when_ticket_is_low(self) -> None:
+        from github import FakeGitHub
+        ticket = self._verified_ticket(risk="low", trust="T2")
+        workflow = self.repo / ".github" / "workflows"
+        workflow.mkdir(parents=True)
+        (workflow / "check.yml").write_text("name: check\n")
+        fake = FakeGitHub()
+        watcher.release(self.store, ticket, self._pr_config(auto=True, trust="T2"), adapter=fake)
+        stored = self.store.get(ticket["id"])
+        self.assertEqual(stored["auto_merge_status"], "skipped")
+        self.assertIn("high risk", stored["auto_merge_detail"])
+        self.assertEqual(fake.auto_merges, [])
+
     def test_auto_discovery_cannot_be_auto_merge_proof(self) -> None:
         from github import FakeGitHub
         ticket = self._verified_ticket()

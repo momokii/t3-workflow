@@ -1,0 +1,24 @@
+- [x] Task: Risk tier + trust level fields, protected paths, manual trust audit
+  - Acceptance: validation/defaults; high never auto; trust clamped and audited.
+  - Verify: `python3 -m unittest tests.test_policy tests.test_gate_store tests.test_cli_gate -v`
+  - Files: tickets/policy.py, tickets/store.py, tickets/cli.py, board/server.py, tests
+- [x] Task: Repo-owned verify command + PASS/FAIL/BLOCKED verification
+  - Acceptance: auto gate refuses auto-discovery; BLOCKED never PASS; release refuses FAIL/BLOCKED.
+  - Verify: `python3 -m unittest tests.test_policy tests.test_release -v`
+  - Files: tickets/policy.py, tickets/store.py, watcher.py, tests
+- [x] Task: Evidence manifest + artifact hashes + report Evidence
+  - Acceptance: commit/files/proof/verification/reviewer/eval/artifacts; missing hash is empty.
+  - Verify: `python3 -m unittest tests.test_evidence -v`
+  - Files: tickets/evidence.py, tickets/store.py, tickets/cli.py, tests
+- [x] Task: Eval harness + holdout + rubric + budget + judge gate
+  - Acceptance: broken FAIL, working PASS, missing BLOCKED, frozen holdout, hard failures rejected.
+  - Verify: `python3 -m unittest tests.test_eval_gate tests.test_eval_runner tests.test_cli_gate -v`
+  - Files: evals/, tickets/eval_gate.py, tickets/cli.py, tests
+- [x] Task: PR adapter + auto-merge matrix + metrics
+  - Acceptance: PR via gh/fake, auto-merge only low T2+/medium T3+, default off, no base push/deploy.
+  - Verify: `python3 -m unittest tests.test_github tests.test_release tests.test_board -v`
+  - Files: tickets/github.py, watcher.py, board/server.py, tests
+- [ ] Task: Final whole-branch review and fresh verification
+  - Acceptance: final code review findings closed; `make check`; branch report.
+  - Verify: `make check`; review notes.
+  - Files: docs/, spec/, tests/
