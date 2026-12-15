@@ -104,6 +104,7 @@ unit override).
 | `T3_ATTACHMENTS_DIR` | board/backup | attachment directory; default `~/.local/state/t3-workflow/attachments` |
 | `T3_AUDIT_PATH` | backup | audit source; default `~/.local/state/t3-bridge/audit.jsonl` (the bridge itself has no override) |
 | `T3_BACKUPS_DIR` | board health/metrics | where `/healthz` and `/metrics` look for the latest snapshot; default `~/.local/state/t3-workflow/backups` |
+| `T3_EVIDENCE_DIR` | watcher/CLI | structured evidence manifests; default `~/.local/state/t3-workflow/evidence` (tests use the reports sibling) |
 
 `T3_DB` is the board's internal constant, not an environment override; use `--t3-db` for the board.
 The watcher's T3 database is selected by the `--t3-db` argument, not by an environment variable.

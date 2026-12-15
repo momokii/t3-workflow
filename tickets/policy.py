@@ -178,7 +178,7 @@ def _file_paths(files: list | tuple | None) -> list[str]:
 
 
 def effective_risk(ticket: dict, files: list | tuple | None, config: dict) -> RiskDecision:
-    """The ticket tier is a floor? No: a protected path can only raise it, never lower it."""
+    """A protected path can only raise the ticket tier, never lower it."""
     raw = str(ticket.get("risk_tier") or default_risk_tier(config)).strip().lower()
     tier = raw if raw in RISK_TIERS else "high"
     reasons: list[str] = []

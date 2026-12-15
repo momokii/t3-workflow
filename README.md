@@ -329,6 +329,7 @@ never treated as PASS. Evidence and eval details are in
 | `~/.local/state/t3-workflow/attachments/` | uploaded ticket files, token-guarded; not stored inside SQLite |
 | `~/.local/state/t3-workflow/reports/T-xxxx.md` | report, written automatically when a ticket reaches `done` |
 | `~/.local/state/t3-workflow/reports/T-xxxx.pr.md` | PR body |
+| `~/.local/state/t3-workflow/evidence/T-xxxx.json` | structured evidence manifest (override with `T3_EVIDENCE_DIR`) |
 | `~/.local/state/t3-workflow/backups/` | one snapshot: `tickets-YYYYMMDD-HHMMSS.sqlite`, a `reports-*` copy, an `attachments-*` copy and `audit-*.jsonl`; retention 7 per family |
 | `~/.local/state/t3-bridge/audit.jsonl` | every bridge command and decision; append-only |
 
