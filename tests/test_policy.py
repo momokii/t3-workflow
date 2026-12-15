@@ -91,6 +91,12 @@ class RiskTrustTests(unittest.TestCase):
             {"risk_tier": "low"}, [{"status": "M", "path": ".github/workflows/check.yml"}],
             config(),
         )
+        renamed = effective_risk(
+            {"risk_tier": "low"},
+            [{"status": "R100", "path": "Dockerfile"}, {"status": "R100", "path": "docker.old"}],
+            config(),
+        )
+        self.assertEqual(renamed.tier, "high")
         self.assertEqual(decision.tier, "high")
         self.assertTrue(any(".github/workflows/check.yml" in reason for reason in decision.reasons))
         cfg = config(risk={"defaultTier": "low", "protectedPaths": ["custom/**"]})

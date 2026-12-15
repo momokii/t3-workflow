@@ -37,7 +37,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "tickets"))
 
 from catalog import CatalogError, load_catalog, resolve_ticket  # noqa: E402
-from outcomes import OutcomeCaptureError, capture_thread_outcomes, git_change_set  # noqa: E402
+from outcomes import (  # noqa: E402
+    OutcomeCaptureError,
+    capture_thread_outcomes,
+    git_change_set,
+    parse_name_status,
+)
 import evidence  # noqa: E402
 import policy  # noqa: E402
 from github import GhAdapter, GitHubError  # noqa: E402
@@ -604,11 +609,7 @@ def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
     code, staged = _git(["diff", "--cached", "--name-status"], path)
     if code != 0:
         raise TicketError("cannot inspect the staged change set")
-    staged_files = []
-    for line in staged.splitlines():
-        parts = line.split("\t")
-        if len(parts) >= 2 and parts[-1].strip():
-            staged_files.append({"status": parts[0].strip(), "path": parts[-1].strip()})
+    staged_files = parse_name_status(staged)
     if (policy.eval_required(staged_files, config)
             and str(ticket.get("eval_result") or "").strip().upper() != "PASS"):
         raise TicketError(

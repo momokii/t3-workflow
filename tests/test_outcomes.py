@@ -13,7 +13,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tickets"))
 
-from outcomes import OutcomeCaptureError, capture_thread_outcomes, git_change_set, outcomes_from_thread  # noqa: E402
+from outcomes import (  # noqa: E402
+    OutcomeCaptureError,
+    capture_thread_outcomes,
+    git_change_set,
+    outcomes_from_thread,
+    parse_name_status,
+)
 
 
 class OutcomeParserTests(unittest.TestCase):
@@ -89,6 +95,31 @@ class CaptureWarningTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, json.dumps({"messages": messages}), "")
         capture_thread_outcomes(store, {"t3": {"cli": "/bin/true"}}, "T-1", "thread-1", runner=capped)
         self.assertEqual(store.events[0][0], "dev-outcome-truncated")
+
+
+class RenameTests(unittest.TestCase):
+    def test_rename_exposes_old_and_new_paths(self) -> None:
+        rows = parse_name_status("R100\tAGENTS.md\tdocs/AGENTS.md\nR090\tDockerfile\tdocker.old\n")
+        self.assertEqual([row["path"] for row in rows],
+                         ["AGENTS.md", "docs/AGENTS.md", "Dockerfile", "docker.old"])
+        self.assertTrue(all(row["status"].startswith("R") for row in rows))
+
+    def test_git_change_set_keeps_both_sides_of_a_rename(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="rename-"))
+        subprocess.run(["git", "init", "-b", "main"], cwd=tmp, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp, check=True)
+        (tmp / "AGENTS.md").write_text("# policy\n")
+        subprocess.run(["git", "add", "-A"], cwd=tmp, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=tmp, check=True, capture_output=True)
+        subprocess.run(["git", "checkout", "-b", "ticket"], cwd=tmp, check=True, capture_output=True)
+        (tmp / "docs").mkdir()
+        subprocess.run(["git", "mv", "AGENTS.md", "docs/AGENTS.md"], cwd=tmp, check=True)
+        subprocess.run(["git", "commit", "-m", "move policy"], cwd=tmp, check=True, capture_output=True)
+        _, files, _ = git_change_set(tmp, "HEAD", "main")
+        paths = {item["path"] for item in files}
+        self.assertEqual(paths, {"AGENTS.md", "docs/AGENTS.md"})
+        self.assertTrue(all(item["status"].startswith("R") for item in files))
 
 
 class ChangeSetTests(unittest.TestCase):

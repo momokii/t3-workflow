@@ -87,6 +87,30 @@ def capture_thread_outcomes(store, config: dict, ticket_id: str, thread_id: str,
     return store.record_dev_outcomes(ticket_id, outcomes)
 
 
+def parse_name_status(text: str) -> list[dict]:
+    """Parse `git diff --name-status` rows; rename/copy rows expose both paths.
+
+    `R100	old	new` and `C100	old	new` must be checked against protected/eval paths
+    on both sides, not just the destination. One row per path keeps the existing
+    `{status,path}` report shape.
+    """
+    rows: list[dict] = []
+    for line in (text or "").splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2:
+            continue
+        status = parts[0].strip()
+        paths = [part.strip() for part in parts[1:] if part.strip()]
+        if not paths:
+            continue
+        if status[:1] in ("R", "C") and len(paths) >= 2:
+            for path in paths:
+                rows.append({"status": status, "path": path})
+        else:
+            rows.append({"status": status, "path": paths[0]})
+    return rows
+
+
 def git_change_set(project_dir: str | Path, ref: str = "HEAD", base: str = "main") -> tuple[str, list[dict], str]:
     """Return (commit_sha, name-status rows, diffstat) for a ref against the base.
 
@@ -108,10 +132,6 @@ def git_change_set(project_dir: str | Path, ref: str = "HEAD", base: str = "main
     if code != 0:
         # A commit without a readable change set is not an empty change set.
         return "", [], ""
-    files = []
-    for line in names.splitlines():
-        parts = line.split("\t", 1)
-        if len(parts) == 2 and parts[1].strip():
-            files.append({"status": parts[0].strip(), "path": parts[1].strip()})
+    files = parse_name_status(names)
     code, stat = run(["diff", "--stat", f"{base}...{ref}"])
     return sha.strip(), files, stat.strip() if code == 0 else ""
