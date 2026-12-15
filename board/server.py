@@ -419,6 +419,7 @@ class BoardSnapshot:
     heartbeat_age_seconds: int | None
     pending_approvals: int
     last_backup_age_seconds: int | None
+    metrics: dict
 
 
 def board_snapshot(store: TicketStore, store_path: Path, backup_dir: Path) -> BoardSnapshot:
@@ -431,6 +432,7 @@ def board_snapshot(store: TicketStore, store_path: Path, backup_dir: Path) -> Bo
         heartbeat_age_seconds=heartbeat_age_seconds(store_path),
         pending_approvals=len(store.pending_approvals()),
         last_backup_age_seconds=last_backup_age_seconds(backup_dir),
+        metrics=store.metrics_summary(),
     )
 
 
@@ -492,6 +494,40 @@ def metrics_text(store: TicketStore, store_path: Path, backup_dir: Path) -> str:
     ))
     if backup is not None:
         lines.append(f"t3_board_last_backup_age_seconds {backup}")
+    metrics = snapshot.metrics
+    lines.extend((
+        "# HELP t3_workflow_events_total Lifecycle/stage events by kind.",
+        "# TYPE t3_workflow_events_total counter",
+    ))
+    for kind, count in sorted((metrics.get("events") or {}).items()):
+        lines.append(f't3_workflow_events_total{{kind="{_metric_label(kind)}"}} {int(count)}')
+    lines.extend((
+        "# HELP t3_workflow_eval_results Tickets by recorded eval result.",
+        "# TYPE t3_workflow_eval_results gauge",
+    ))
+    for result, count in sorted((metrics.get("eval_results") or {}).items()):
+        lines.append(f't3_workflow_eval_results{{result="{_metric_label(result)}"}} {int(count)}')
+    lines.extend((
+        "# HELP t3_workflow_auto_merge Tickets by auto-merge status.",
+        "# TYPE t3_workflow_auto_merge gauge",
+    ))
+    for status, count in sorted((metrics.get("auto_merge") or {}).items()):
+        lines.append(f't3_workflow_auto_merge{{status="{_metric_label(status)}"}} {int(count)}')
+    lines.extend((
+        "# HELP t3_workflow_blocked_tickets Tickets currently blocked.",
+        "# TYPE t3_workflow_blocked_tickets gauge",
+        f"t3_workflow_blocked_tickets {int(metrics.get('blocked', 0))}",
+        "# HELP t3_workflow_attempts_total Attempt counters summed from tickets.",
+        "# TYPE t3_workflow_attempts_total counter",
+        f't3_workflow_attempts_total{{kind="dev"}} {int(metrics.get("dev_attempts_total", 0))}',
+        f't3_workflow_attempts_total{{kind="test"}} {int(metrics.get("test_attempts_total", 0))}',
+        "# HELP t3_workflow_wall_seconds_total Wall-clock seconds recorded at release.",
+        "# TYPE t3_workflow_wall_seconds_total counter",
+        f"t3_workflow_wall_seconds_total {int(metrics.get('wall_seconds_total', 0))}",
+        "# HELP t3_workflow_false_accept_total Manual reviewer false-accept evidence.",
+        "# TYPE t3_workflow_false_accept_total counter",
+        f"t3_workflow_false_accept_total {int(metrics.get('false_accept', 0))}",
+    ))
     uptime = max(0, int(time.monotonic() - STARTED_AT))
     lines.extend((
         "# HELP t3_board_uptime_seconds Seconds since this board process started.",
@@ -1230,6 +1266,8 @@ class Handler(BaseHTTPRequestHandler):
                     attachments=attachments,
                     provider=provider,
                     model=model,
+                    risk_tier=str(payload.get("risk_tier", "")).strip(),
+                    trust_level=str(payload.get("trust_level", "")).strip(),
                 )
                 self._json(200, {"ticket": ticket})
             except (TicketError, ValueError) as exc:
@@ -1258,6 +1296,8 @@ class Handler(BaseHTTPRequestHandler):
                     provider=str(payload.get("provider", "")),
                     model=str(payload.get("model", "")),
                     status="ready",
+                    risk_tier=str(payload.get("risk_tier", "")).strip(),
+                    trust_level=str(payload.get("trust_level", "")).strip(),
                 )
                 ticket = store.attach_thread(
                     ticket["id"], thread_id,

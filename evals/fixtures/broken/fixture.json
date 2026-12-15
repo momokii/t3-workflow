@@ -1,0 +1,6 @@
+{
+  "id": "broken",
+  "purpose": "A deliberately failing flow must produce FAIL, not PASS.",
+  "expected_verdict": "FAIL",
+  "precondition": "app runs on a test URL and one expected assertion is wrong"
+}

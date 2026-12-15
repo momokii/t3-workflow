@@ -343,6 +343,11 @@ class DocsTests(unittest.TestCase):
         data = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
         self.assertEqual(data["models"], {})
         self.assertFalse(data["release"]["enabled"])
+        self.assertFalse(data["release"]["pullRequest"]["enabled"])
+        self.assertFalse(data["release"]["autoMerge"]["enabled"])
+        self.assertEqual(data["risk"]["defaultTier"], "high")
+        self.assertEqual(data["trust"]["default"], "T0")
+        self.assertTrue(data["evals"]["requireDifferentJudge"])
         self.assertIn("CHANGE_ME", data["t3"]["cli"])
         self.assertIn("CHANGE_ME", data["t3"]["dbPath"])
 

@@ -1,0 +1,5 @@
+{
+  "id": "holdout-1",
+  "expected_verdict": "PASS",
+  "note": "Frozen answer key; keep this file outside the worker workspace."
+}

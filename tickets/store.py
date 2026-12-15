@@ -26,6 +26,9 @@ from html import escape
 from datetime import datetime, timezone
 from pathlib import Path
 
+import policy
+import evidence as evidence_lib
+
 HOME = Path.home()
 DB_PATH = Path(os.environ.get("T3_TICKETS_DB", HOME / ".local/state/t3-workflow/tickets.sqlite"))
 REPORTS_DIR = Path(os.environ.get("T3_REPORTS_DIR", HOME / ".local/state/t3-workflow/reports"))
@@ -100,6 +103,23 @@ create table if not exists sequences (
     name  text primary key,
     value integer not null
 );
+create table if not exists trust_audit (
+    audit_id  integer primary key autoincrement,
+    at        text not null,
+    project   text not null,
+    trust_level text not null,
+    reason    text not null default ''
+);
+create table if not exists evidence_artifacts (
+    ticket_id text not null,
+    kind      text not null,
+    path      text not null,
+    sha256    text not null default '',
+    produced_by text not null default '',
+    build_sha text not null default '',
+    created_at text not null,
+    primary key (ticket_id, kind, path)
+);
 """
 
 # columns added after the first release; safe to run repeatedly
@@ -132,6 +152,17 @@ MIGRATIONS = [
     ("tickets", "changed_files", "text not null default '[]'"),
     ("tickets", "change_stat", "text not null default ''"),
     ("tickets", "change_recorded", "integer not null default 0"),
+    ("tickets", "risk_tier", "text not null default 'high'"),
+    ("tickets", "trust_level", "text not null default 'T0'"),
+    ("tickets", "verify_result", "text not null default ''"),
+    ("tickets", "verify_result_detail", "text not null default ''"),
+    ("tickets", "eval_result", "text not null default ''"),
+    ("tickets", "eval_report_path", "text not null default ''"),
+    ("tickets", "evidence_path", "text not null default ''"),
+    ("tickets", "pull_request_url", "text not null default ''"),
+    ("tickets", "pull_request_number", "integer not null default 0"),
+    ("tickets", "auto_merge_status", "text not null default ''"),
+    ("tickets", "auto_merge_detail", "text not null default ''"),
 ]
 
 
@@ -434,6 +465,8 @@ class TicketStore:
         provider: str = "",
         model: str = "",
         attachments: list[str] | None = None,
+        risk_tier: str = "",
+        trust_level: str = "",
     ) -> dict:
         if not title.strip():
             raise TicketError("ticket title is empty")
@@ -444,6 +477,13 @@ class TicketStore:
         config = load_config(self.config_path)
         if model_profile:
             resolve_profile(config, model_profile)  # reject an unknown profile at creation
+        try:
+            effective_risk = (policy.validate_risk_tier(risk_tier) if risk_tier
+                              else policy.default_risk_tier(config))
+            effective_trust = (policy.validate_trust_level(trust_level) if trust_level
+                               else policy.project_trust_level(config, project))
+        except ValueError as exc:
+            raise TicketError(str(exc)) from exc
         ticket_id = self._next_id()
         stamp = now()
         paths = normalise_attachments(attachments)
@@ -451,12 +491,16 @@ class TicketStore:
             paths = [attachment_path.strip()]
         primary = attachment_path.strip() or (paths[0] if paths else "")
         self.con.execute(
-            "insert into tickets (id,title,body,status,priority,project,model_profile,test_cmd,created_at,updated_at,requires_approval,attachment_path,attachments,provider,model)"
-            " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "insert into tickets (id,title,body,status,priority,project,model_profile,test_cmd,created_at,updated_at,requires_approval,attachment_path,attachments,provider,model,risk_tier,trust_level)"
+            " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (ticket_id, title.strip(), body, status, priority, project, model_profile, test_cmd,
-             stamp, stamp, 1 if requires_approval else 0, primary, json.dumps(paths), provider, model),
+             stamp, stamp, 1 if requires_approval else 0, primary, json.dumps(paths), provider, model,
+             effective_risk, effective_trust),
         )
-        self._event(ticket_id, "created", f"status={status} profile={model_profile or '-'}")
+        self._event(
+            ticket_id, "created",
+            f"status={status} profile={model_profile or '-'} risk={effective_risk} trust={effective_trust}",
+        )
         self.con.commit()
         return self.get(ticket_id)
 
@@ -493,7 +537,8 @@ class TicketStore:
 
     EDITABLE_FIELDS = (
         "title", "body", "test_cmd", "priority", "requires_approval", "attachment_path",
-        "attachments", "model_profile", "provider", "model", "project",
+        "attachments", "model_profile", "provider", "model", "project", "risk_tier",
+        "trust_level",
     )
 
     def update(self, ticket_id: str, force: bool = False, **fields) -> dict:
@@ -522,6 +567,13 @@ class TicketStore:
             changes["priority"] = priority
         if "requires_approval" in changes:
             changes["requires_approval"] = 1 if changes["requires_approval"] else 0
+        try:
+            if "risk_tier" in changes:
+                changes["risk_tier"] = policy.validate_risk_tier(changes["risk_tier"])
+            if "trust_level" in changes:
+                changes["trust_level"] = policy.validate_trust_level(changes["trust_level"])
+        except ValueError as exc:
+            raise TicketError(str(exc)) from exc
         if changes.get("model_profile"):
             resolve_profile(load_config(self.config_path), changes["model_profile"])
         if "attachments" in changes:
@@ -572,6 +624,7 @@ class TicketStore:
             "",
             f"- Branch: `{branch}`",
             f"- Model profile: `{ticket['model_profile'] or 'default'}`",
+            f"- Risk tier: `{ticket.get('risk_tier') or 'high'}` · trust `{ticket.get('trust_level') or 'T0'}`",
         ]
         if ticket["thread_id"]:
             lines.append(f"- Thread: `{ticket['thread_id']}`")
@@ -898,6 +951,101 @@ class TicketStore:
         self.con.commit()
         return self.get(ticket_id)
 
+    def set_verification_result(self, ticket_id: str, result: str, detail: str = "") -> dict:
+        """Record PASS/FAIL/BLOCKED from a verification skill or flow (not reviewer ACCEPT)."""
+        try:
+            outcome = policy.validate_verification_result(result)
+        except ValueError as exc:
+            raise TicketError(str(exc)) from exc
+        self.con.execute(
+            "update tickets set verify_result=?, verify_result_detail=?, updated_at=? where id=?",
+            (outcome, str(detail or "")[:4000], now(), ticket_id),
+        )
+        self._event(ticket_id, "verify-result", f"{outcome}: {str(detail or '')[:180]}")
+        self.con.commit()
+        return self.get(ticket_id)
+
+    def set_eval_result(self, ticket_id: str, result: str, report_path: str = "",
+                        detail: str = "") -> dict:
+        try:
+            outcome = policy.validate_verification_result(result)
+        except ValueError as exc:
+            raise TicketError(str(exc)) from exc
+        self.con.execute(
+            "update tickets set eval_result=?, eval_report_path=?, updated_at=? where id=?",
+            (outcome, str(report_path or ""), now(), ticket_id),
+        )
+        self._event(ticket_id, "eval", f"{outcome}: {str(detail or report_path or '')[:180]}")
+        self.con.commit()
+        return self.get(ticket_id)
+
+    def set_evidence_path(self, ticket_id: str, path: str) -> dict:
+        self.con.execute(
+            "update tickets set evidence_path=?, updated_at=? where id=?", (str(path), now(), ticket_id)
+        )
+        self._event(ticket_id, "evidence", str(path))
+        self.con.commit()
+        return self.get(ticket_id)
+
+    def set_pull_request(self, ticket_id: str, url: str, number: int = 0) -> dict:
+        self.con.execute(
+            "update tickets set pull_request_url=?, pull_request_number=?, updated_at=? where id=?",
+            (str(url or ""), int(number or 0), now(), ticket_id),
+        )
+        self._event(ticket_id, "pull-request", str(url or "-"))
+        self.con.commit()
+        return self.get(ticket_id)
+
+    def set_auto_merge(self, ticket_id: str, status: str, detail: str = "") -> dict:
+        self.con.execute(
+            "update tickets set auto_merge_status=?, auto_merge_detail=?, updated_at=? where id=?",
+            (str(status or ""), str(detail or "")[:2000], now(), ticket_id),
+        )
+        self._event(ticket_id, "auto-merge", f"{status}: {str(detail or '')[:180]}")
+        self.con.commit()
+        return self.get(ticket_id)
+
+    def add_evidence_artifact(self, ticket_id: str, kind: str, path: str, sha256: str,
+                              produced_by: str = "", build_sha: str = "") -> dict:
+        """Attach one artifact pointer; the hash is supplied by the host/CLI, never guessed."""
+        self.con.execute(
+            "insert into evidence_artifacts(ticket_id,kind,path,sha256,produced_by,build_sha,created_at)"
+            " values (?,?,?,?,?,?,?)"
+            " on conflict(ticket_id,kind,path) do update set"
+            " sha256=excluded.sha256, produced_by=excluded.produced_by,"
+            " build_sha=excluded.build_sha, created_at=excluded.created_at",
+            (ticket_id, kind, path, sha256, produced_by, build_sha, now()),
+        )
+        self._event(ticket_id, "artifact", f"{kind}: {path} sha256={sha256 or '-'}")
+        self.con.commit()
+        return self.get(ticket_id)
+
+    def record_trust_audit(self, project: str, trust_level: str, reason: str = "") -> dict:
+        try:
+            level = policy.validate_trust_level(trust_level)
+        except ValueError as exc:
+            raise TicketError(str(exc)) from exc
+        stamp = now()
+        self.con.execute(
+            "insert into trust_audit(at, project, trust_level, reason) values (?,?,?,?)",
+            (stamp, project, level, str(reason or "")[:2000]),
+        )
+        self.con.commit()
+        row = self.con.execute("select * from trust_audit order by audit_id desc limit 1").fetchone()
+        return dict(row)
+
+    def trust_audit(self) -> list[dict]:
+        return [dict(row) for row in self.con.execute(
+            "select * from trust_audit order by audit_id"
+        ).fetchall()]
+
+    def evidence_artifacts(self, ticket_id: str) -> list[dict]:
+        rows = self.con.execute(
+            "select * from evidence_artifacts where ticket_id=? order by created_at, kind, path",
+            (ticket_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     # ---------------------------------------------------------- approvals
 
     def request_approval(self, ticket_id: str, question: str) -> dict:
@@ -1015,7 +1163,60 @@ class TicketStore:
 
     def summary(self) -> dict:
         rows = self.con.execute("select status, count(*) as n from tickets group by status").fetchall()
-        return {row["status"]: row["n"] for row in rows}
+        return {row["status"]: int(row["n"]) for row in rows}
+
+    def record_false_accept(self, ticket_id: str, detail: str) -> dict:
+        """Manual evidence that an ACCEPT verdict later proved wrong."""
+        self.con.execute("update tickets set updated_at=? where id=?", (now(), ticket_id))
+        self._event(ticket_id, "false-accept", str(detail or "reviewer ACCEPT was wrong")[:2000])
+        self.con.commit()
+        return self.get(ticket_id)
+
+    def metrics_summary(self) -> dict:
+        """Event/ticket aggregates for /metrics; no prose, titles or secrets."""
+        events = {
+            row["kind"]: int(row["n"])
+            for row in self.con.execute("select kind, count(*) as n from events group by kind")
+        }
+        eval_results = {
+            row["eval_result"]: int(row["n"])
+            for row in self.con.execute(
+                "select eval_result, count(*) as n from tickets where eval_result != '' group by eval_result"
+            )
+        }
+        auto_merge = {
+            row["auto_merge_status"]: int(row["n"])
+            for row in self.con.execute(
+                "select auto_merge_status, count(*) as n from tickets"
+                " where auto_merge_status != '' group by auto_merge_status"
+            )
+        }
+        row = self.con.execute(
+            "select coalesce(sum(dev_attempts),0) as dev, coalesce(sum(test_attempts),0) as test,"
+            " count(*) as n from tickets"
+        ).fetchone()
+        wall_total = 0
+        wall_count = 0
+        for event in self.con.execute("select detail from events where kind='metrics'"):
+            for part in str(event["detail"] or "").split():
+                if part.startswith("wall_seconds="):
+                    try:
+                        wall_total += int(float(part.split("=", 1)[1]))
+                        wall_count += 1
+                    except ValueError:
+                        pass
+        return {
+            "events": events,
+            "eval_results": eval_results,
+            "auto_merge": auto_merge,
+            "blocked": int(self.summary().get("blocked", 0)),
+            "dev_attempts_total": int(row["dev"] or 0),
+            "test_attempts_total": int(row["test"] or 0),
+            "tickets": int(row["n"] or 0),
+            "wall_seconds_total": wall_total,
+            "wall_samples": wall_count,
+            "false_accept": int(events.get("false-accept", 0)),
+        }
 
     @staticmethod
     def changed_files(ticket: dict) -> list[dict]:
@@ -1067,6 +1268,8 @@ class TicketStore:
             ("Project", ticket["project"], False),
             ("Model profile", ticket["model_profile"] or "(default config)", False),
             ("Priority", str(ticket["priority"]), False),
+            ("Risk tier", ticket.get("risk_tier") or "high", True),
+            ("Trust level", ticket.get("trust_level") or "T0", True),
             ("Created", ticket["created_at"], False),
             ("Updated", ticket["updated_at"], False),
         ]
@@ -1193,6 +1396,10 @@ class TicketStore:
             lines.append(f"- **Link**: {t3_link}")
         if ticket.get("pr_url"):
             lines.append(f"- **Compare / PR**: {ticket['pr_url']}")
+        if ticket.get("pull_request_url"):
+            lines.append(f"- **Pull request**: {ticket['pull_request_url']}")
+        if ticket.get("auto_merge_status"):
+            lines.append(f"- **Auto-merge**: {ticket['auto_merge_status']}")
         if ticket["test_cmd"]:
             lines += ["", "## Test command", "", "```bash", ticket["test_cmd"], "```"]
         if ticket["body"]:
@@ -1232,6 +1439,40 @@ class TicketStore:
         lines += ["", "## Evidence and notes", "", ticket["note"] or "_no evidence note yet_"]
         if ticket.get("proof"):
             lines += ["", "### Test evidence", "", "```", ticket["proof"], "```"]
+        manifest = evidence_lib.load_manifest(ticket.get("evidence_path"))
+        if manifest:
+            lines += ["", "### Evidence manifest", ""]
+            verify = manifest.get("verify_command") or {}
+            test = manifest.get("test") or {}
+            commit = manifest.get("commit") or {}
+            result = manifest.get("verification") or {}
+            evaluation = manifest.get("eval") or {}
+            lines += [
+                f"- **Manifest**: `{ticket.get('evidence_path')}`",
+                f"- **Risk / trust**: {manifest.get('ticket', {}).get('risk_tier', '?')} / "
+                f"{manifest.get('ticket', {}).get('trust_level', '?')}",
+                f"- **Verify command**: `{verify.get('command') or '-'}` "
+                f"(repo-owned: {'yes' if verify.get('repo_owned') else 'no'})",
+                f"- **Test result**: {'PASS' if test.get('passed') else 'not PASS'}",
+                f"- **Commit**: `{commit.get('sha') or '-'}`",
+                f"- **Verification result**: {result.get('result') or 'not recorded'}",
+                f"- **Reviewer**: {result.get('reviewer_verdict') or 'not decided'}"
+                f" ({result.get('reviewer_provider') or '?'} / {result.get('reviewer_model') or '?'})",
+                f"- **Eval**: {evaluation.get('result') or 'not required/recorded'}",
+            ]
+            artifacts = manifest.get("artifacts") or []
+            if artifacts:
+                lines += ["", "| Kind | Path | SHA-256 | Produced by |", "|---|---|---|---|"]
+                for item in artifacts:
+                    lines.append(
+                        f"| {item.get('kind', '')} | `{item.get('path', '')}` | "
+                        f"`{item.get('sha256') or '-'}` | {item.get('produced_by', '')} |"
+                    )
+            else:
+                lines += ["", "_No artifact paths/hashes were attached._"]
+            auto = manifest.get("auto_merge") or {}
+            if auto.get("status"):
+                lines += ["", f"- **Auto-merge**: {auto.get('status')} ({auto.get('detail') or '-'})"]
         verdict = (ticket.get("verify_verdict") or "").strip()
         if verdict or ticket.get("verify_attempt"):
             lines += ["", "## Independent review", ""]
@@ -1285,6 +1526,8 @@ class TicketStore:
             summary.append(f"<dt>{esc(label)}</dt><dd>{shown}</dd>")
         if ticket.get("pr_url"):
             summary.append(f"<dt>Compare / PR</dt><dd>{self._safe_link(ticket['pr_url'], ticket['pr_url'])}</dd>")
+        if ticket.get("auto_merge_status"):
+            summary.append(f"<dt>Auto-merge</dt><dd>{esc(ticket['auto_merge_status'])}</dd>")
         summary.append("</dl>")
         sections.append(self._report_part("summary", "Summary", "The facts of the ticket.", summary))
 
@@ -1309,6 +1552,42 @@ class TicketStore:
             evidence.append(f"<p><strong>Approval</strong>: {esc(approval)}</p>")
         if ticket.get("proof"):
             evidence += ["<h3>Test output</h3>", f"<pre>{esc(ticket['proof'])}</pre>"]
+        manifest = evidence_lib.load_manifest(ticket.get("evidence_path"))
+        if manifest:
+            verify = manifest.get("verify_command") or {}
+            test = manifest.get("test") or {}
+            commit = manifest.get("commit") or {}
+            result = manifest.get("verification") or {}
+            evaluation = manifest.get("eval") or {}
+            evidence += [
+                "<h3>Evidence manifest</h3>",
+                "<dl>",
+                f"<dt>Manifest</dt><dd><code>{esc(ticket.get('evidence_path'))}</code></dd>",
+                f"<dt>Risk / trust</dt><dd>{esc(manifest.get('ticket', {}).get('risk_tier', '?'))} / "
+                f"{esc(manifest.get('ticket', {}).get('trust_level', '?'))}</dd>",
+                f"<dt>Verify command</dt><dd><code>{esc(verify.get('command') or '-')}</code> "
+                f"(repo-owned: {'yes' if verify.get('repo_owned') else 'no'})</dd>",
+                f"<dt>Test result</dt><dd>{'PASS' if test.get('passed') else 'not PASS'}</dd>",
+                f"<dt>Commit</dt><dd><code>{esc(commit.get('sha') or '-')}</code></dd>",
+                f"<dt>Verification result</dt><dd>{esc(result.get('result') or 'not recorded')}</dd>",
+                f"<dt>Reviewer</dt><dd>{esc(result.get('reviewer_verdict') or 'not decided')} "
+                f"({esc(result.get('reviewer_provider') or '?')} / {esc(result.get('reviewer_model') or '?')})</dd>",
+                f"<dt>Eval</dt><dd>{esc(evaluation.get('result') or 'not required/recorded')}</dd>",
+                "</dl>",
+            ]
+            artifacts = manifest.get("artifacts") or []
+            if artifacts:
+                evidence.append(
+                    "<table><thead><tr><th>Kind</th><th>Path</th><th>SHA-256</th><th>Produced by</th></tr></thead><tbody>"
+                )
+                for item in artifacts:
+                    evidence.append(
+                        f"<tr><td>{esc(item.get('kind', ''))}</td><td><code>{esc(item.get('path', ''))}</code></td>"
+                        f"<td><code>{esc(item.get('sha256') or '-')}</code></td><td>{esc(item.get('produced_by', ''))}</td></tr>"
+                    )
+                evidence.append("</tbody></table>")
+            else:
+                evidence.append("<p>No artifact paths/hashes were attached.</p>")
         sections.append(self._report_part(
             "evidence", "Evidence",
             "What the host recorded, independently of the agent's own words.", evidence,

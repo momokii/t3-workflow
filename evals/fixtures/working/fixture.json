@@ -1,0 +1,6 @@
+{
+  "id": "working",
+  "purpose": "A working flow must produce PASS with build/commit and artifact evidence.",
+  "expected_verdict": "PASS",
+  "precondition": "app runs on a test URL with the seeded fixture"
+}

@@ -15,7 +15,14 @@
     "enabled": false,
     "remote": "origin",
     "mode": "branch",
-    "baseBranch": "main"
+    "baseBranch": "main",
+    "pullRequest": {
+      "enabled": false
+    },
+    "autoMerge": {
+      "enabled": false,
+      "method": "squash"
+    }
   },
   "verification": {
     "enabled": true,
@@ -25,5 +32,18 @@
     "cli": "/home/CHANGE_ME/.local/bin/t3",
     "dbPath": "/home/CHANGE_ME/.t3/userdata/statev2.sqlite",
     "timeoutSeconds": 180
+  },
+  "risk": {
+    "defaultTier": "high"
+  },
+  "trust": {
+    "default": "T0",
+    "projects": {}
+  },
+  "evals": {
+    "maxRounds": 3,
+    "maxWorkers": 2,
+    "maxMinutes": 30,
+    "requireDifferentJudge": true
   }
 }

@@ -156,6 +156,23 @@ class VerificationTests(unittest.TestCase):
         kinds = [event["kind"] for event in self.store.events(self.ticket["id"])]
         self.assertIn("verify-started", kinds)
 
+    def test_verification_profile_can_use_a_different_model_reviewer(self) -> None:
+        config = json.loads(json.dumps(CONFIG))
+        config["verification"]["profile"] = "deep"
+        fake = FakeT3()
+        message = watcher.verification_step(self.store, self.store.get(self.ticket["id"]), config, "/bin/true", runner=fake)
+        self.assertIn("review started", message)
+        stored = self.store.get(self.ticket["id"])
+        self.assertEqual(
+            (stored["verify_provider"], stored["verify_model"]),
+            ("pi", "opencode-go/qwen3.8-max"),
+        )
+        # The manifest records the reviewer model; it does not claim a guarantee.
+        from evidence import write_manifest
+        path = write_manifest(self.store, self.ticket["id"], config)
+        manifest = json.loads(Path(path).read_text())
+        self.assertEqual(manifest["verification"]["reviewer_model"], "opencode-go/qwen3.8-max")
+
     def test_a_reviewer_that_cannot_start_blocks_the_ticket(self) -> None:
         fake = FakeT3(start_rc=3)
         with self.assertRaises(TicketError):

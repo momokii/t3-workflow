@@ -669,6 +669,30 @@ class BoardApiTests(unittest.TestCase):
         self.assertEqual(ticket["test_cmd"], "")
         self.assertEqual(ticket["test_discovery"], 0)
 
+    def test_ticket_risk_and_trust_are_created_validated_and_edited(self) -> None:
+        response, raw = self.request(
+            "POST", "/api/tickets",
+            {"title": "low change", "project": "t3-workflow", "profile": "fast",
+             "risk_tier": "low", "trust_level": "T2"},
+            token="secret",
+        )
+        self.assertEqual(response.status, 200, raw)
+        ticket = json.loads(raw)["ticket"]
+        self.assertEqual((ticket["risk_tier"], ticket["trust_level"]), ("low", "T2"))
+        response, raw = self.request(
+            "POST", "/api/tickets",
+            {"title": "bad", "project": "t3-workflow", "profile": "fast", "risk_tier": "critical"},
+            token="secret",
+        )
+        self.assertEqual(response.status, 409, raw)
+        response, raw = self.request(
+            "POST", f"/api/tickets/{ticket['id']}/edit",
+            {"risk_tier": "medium", "trust_level": "T3"}, token="secret",
+        )
+        self.assertEqual(response.status, 200, raw)
+        edited = json.loads(raw)["ticket"]
+        self.assertEqual((edited["risk_tier"], edited["trust_level"]), ("medium", "T3"))
+
     def test_edit_endpoint_updates_a_ticket(self) -> None:
         response, raw = self.request(
             "POST", "/api/tickets/T-0001/edit",
@@ -1582,6 +1606,24 @@ class BoardApiTests(unittest.TestCase):
         self.assertAlmostEqual(samples["t3_board_last_backup_age_seconds"], 900, delta=2)
         self.assertGreaterEqual(samples["t3_board_uptime_seconds"], 0)
         self.assertNotIn(str(self.tmp), raw)
+
+    def test_metrics_export_risk_gate_events_and_manual_false_accept(self) -> None:
+        store = TicketStore(self.db, self.config)
+        store.set_verification_result("T-0001", "BLOCKED", "fixture missing")
+        store.set_eval_result("T-0001", "PASS", "eval.json")
+        store.record_false_accept("T-0001", "escaped defect")
+        store.record_event("T-0001", "metrics", "wall_seconds=42 dev_attempts=2 eval=PASS")
+        store.set_auto_merge("T-0001", "requested", "queued")
+        store.close()
+        response, raw = self.request("GET", "/metrics")
+        self.assertEqual(response.status, 200)
+        samples = self.metric_samples(raw)
+        self.assertEqual(samples['t3_workflow_eval_results{result="PASS"}'], 1)
+        self.assertEqual(samples['t3_workflow_auto_merge{status="requested"}'], 1)
+        self.assertEqual(samples["t3_workflow_false_accept_total"], 1)
+        self.assertEqual(samples["t3_workflow_wall_seconds_total"], 42)
+        self.assertGreaterEqual(samples['t3_workflow_events_total{kind="eval"}'], 1)
+        self.assertNotIn("fixture missing", raw)
 
     def test_metrics_omit_ages_without_a_heartbeat_or_backup(self) -> None:
         response, raw = self.request("GET", "/metrics")

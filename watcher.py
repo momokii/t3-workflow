@@ -38,6 +38,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "tickets"))
 
 from catalog import CatalogError, load_catalog, resolve_ticket  # noqa: E402
 from outcomes import OutcomeCaptureError, capture_thread_outcomes, git_change_set  # noqa: E402
+import evidence  # noqa: E402
+import policy  # noqa: E402
+from github import GhAdapter, GitHubError  # noqa: E402
 from store import (  # noqa: E402
     CONFIG_PATH,
     DB_PATH,
@@ -520,13 +523,34 @@ def compare_url(remote_url: str, base: str, branch: str) -> str:
     return f"{url}/compare/{base}...{branch}?expand=1"
 
 
-def release(store: TicketStore, ticket: dict, config: dict) -> str:
+def _record_release_metrics(store: TicketStore, ticket_id: str) -> None:
+    """Wall-clock and attempt counters derived from timestamps/columns; no invented cost."""
+    ticket = store.get(ticket_id)
+    stamp = ticket.get("claimed_at") or ticket.get("created_at") or ""
+    wall = ""
+    try:
+        started = datetime.fromisoformat(stamp)
+        wall = f"wall_seconds={max(0, int((datetime.now(timezone.utc) - started).total_seconds()))}"
+    except (TypeError, ValueError):
+        pass
+    detail = " ".join(part for part in (
+        wall,
+        f"dev_attempts={int(ticket.get('dev_attempts') or 0)}",
+        f"test_attempts={int(ticket.get('test_attempts') or 0)}",
+        f"eval={ticket.get('eval_result') or 'none'}",
+    ) if part)
+    store.record_event(ticket_id, "metrics", detail)
+
+
+def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
+            github_runner=subprocess.run) -> str:
     """Push the ticket's work on its own branch, then finish the ticket.
 
     Policy (human decision): pushes happen automatically, but never to the base
     branch. The branch name carries the ticket id so a reviewer can trace a push
     back to the ticket, and the report records the branch and compare URL.
     """
+    ticket = store.get(ticket["id"])
     cfg = config.get("release") or {}
     if not cfg.get("enabled"):
         raise TicketError("release is disabled (release.enabled=false in config)")
@@ -537,6 +561,11 @@ def release(store: TicketStore, ticket: dict, config: dict) -> str:
     if not proof.startswith("[PASS]"):
         raise TicketError(
             f"{ticket['id']} has no passing test evidence — run the test first, or move it by hand"
+        )
+    verification_result = str(ticket.get("verify_result") or "").strip().upper()
+    if verification_result in ("FAIL", "BLOCKED"):
+        raise TicketError(
+            f"{ticket['id']} verification result is {verification_result} — release refused"
         )
     path = project_path(ticket["project"])
     remote = cfg.get("remote", "origin")
@@ -551,6 +580,8 @@ def release(store: TicketStore, ticket: dict, config: dict) -> str:
         current = store.get(ticket["id"])
         if not current.get("change_recorded"):
             store.set_release_changes(ticket["id"], "", [], "")
+        evidence.write_manifest(store, ticket["id"], config)
+        _record_release_metrics(store, ticket["id"])
         store.move(ticket["id"], "done", "release: nothing to push")
         return f"{ticket['id']}: no changes — ticket finished directly"
 
@@ -581,8 +612,45 @@ def release(store: TicketStore, ticket: dict, config: dict) -> str:
         store.set_release_changes(ticket["id"], commit_sha, files, stat)
     body_path = store.write_pr_body(ticket["id"], branch, remote_url, compare_url=link)
     store.set_branch(ticket["id"], branch, pr_url=link)
+    pr_cfg = (config.get("release") or {}).get("pullRequest") or {}
+    auto_cfg = (config.get("release") or {}).get("autoMerge") or {}
+    pr_enabled = bool(pr_cfg.get("enabled", False))
+    auto_enabled = bool(auto_cfg.get("enabled", False))
+    adapter = adapter or GhAdapter(runner=github_runner)
+    if pr_enabled:
+        try:
+            created = adapter.create_pull_request(
+                path, branch, base, f"{ticket['id']} · {ticket['title']}",
+                body_path,
+            )
+        except GitHubError as exc:
+            raise TicketError(f"pull request failed: {str(exc)[:240]}") from exc
+        store.set_pull_request(ticket["id"], created["url"], created.get("number") or 0)
+    ticket = store.get(ticket["id"])
+    if auto_enabled:
+        decision = policy.auto_merge_decision(
+            ticket, store.changed_files(ticket), config, store.events(ticket["id"]),
+        )
+        if not pr_enabled:
+            store.set_auto_merge(ticket["id"], "skipped", "pullRequest.enabled is false")
+        elif decision.allowed:
+            reference = ticket.get("pull_request_number") or ticket.get("pull_request_url")
+            try:
+                adapter.enable_auto_merge(
+                    path, reference, method=(auto_cfg.get("method") or "squash"),
+                )
+            except GitHubError as exc:
+                raise TicketError(f"auto-merge request failed: {str(exc)[:240]}") from exc
+            store.set_auto_merge(ticket["id"], "requested",
+                                 "GitHub auto-merge requested after required checks")
+        else:
+            store.set_auto_merge(ticket["id"], "skipped", "; ".join(decision.reasons)[:1000])
+    evidence.write_manifest(store, ticket["id"], config)
+    _record_release_metrics(store, ticket["id"])
     store.move(ticket["id"], "done", f"release: pushed {branch} to {remote}")
     suffix = f" · PR: {link}" if link else ""
+    if ticket.get("pull_request_url"):
+        suffix += f" · PR URL: {ticket['pull_request_url']}"
     if body_path:
         suffix += f" · body: {body_path}"
     return f"{ticket['id']}: pushed branch {branch} to {remote}{suffix}"

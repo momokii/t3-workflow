@@ -1,0 +1,6 @@
+{
+  "id": "missing",
+  "purpose": "A missing account/tool/fixture must produce BLOCKED, never PASS.",
+  "expected_verdict": "BLOCKED",
+  "missing": ["test account", "fixture data"]
+}

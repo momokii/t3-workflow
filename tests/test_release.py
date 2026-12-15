@@ -137,6 +137,85 @@ class ReleaseTests(unittest.TestCase):
         body = Path(body_path).read_text()
         self.assertIn("No files changed", body)
 
+    def _verified_ticket(self, risk="low", trust="T2"):
+        ticket = self.ticket()
+        self.store.update(ticket["id"], risk_tier=risk, trust_level=trust, force=True)
+        self.store.attach_verifier(
+            ticket["id"], "rev-1", "run-1", "pi", "opencode-go/model",
+            "fingerprint-1",
+        )
+        self.store.record_verdict(ticket["id"], "ACCEPT", "ok")
+        self.store.set_verification_result(ticket["id"], "PASS", "fixture verified")
+        return self.store.get(ticket["id"])
+
+    def _pr_config(self, auto=False, trust="T2"):
+        config = json.loads(json.dumps(CONFIG))
+        config["release"]["pullRequest"] = {"enabled": True}
+        config["release"]["autoMerge"] = {"enabled": auto}
+        config["trust"] = {"default": trust, "projects": {}}
+        return config
+
+    def test_pr_is_created_and_auto_merge_defaults_off(self) -> None:
+        from github import FakeGitHub
+        ticket = self._verified_ticket()
+        (self.repo / "b.txt").write_text("perubahan\n")
+        fake = FakeGitHub()
+        watcher.release(self.store, ticket, self._pr_config(auto=False), adapter=fake)
+        stored = self.store.get(ticket["id"])
+        self.assertEqual(stored["status"], "done")
+        self.assertEqual(stored["pull_request_url"], fake.url)
+        self.assertEqual(stored["auto_merge_status"], "")
+        self.assertEqual(len(fake.created), 1)
+        self.assertEqual(fake.created[0]["branch"], stored["branch"])
+        self.assertEqual(fake.created[0]["base"], "main")
+        self.assertEqual(fake.auto_merges, [])
+
+    def test_auto_merge_is_requested_only_for_eligible_low_risk(self) -> None:
+        from github import FakeGitHub
+        ticket = self._verified_ticket(risk="low", trust="T2")
+        (self.repo / "b.txt").write_text("perubahan\n")
+        fake = FakeGitHub()
+        watcher.release(self.store, ticket, self._pr_config(auto=True, trust="T2"), adapter=fake)
+        stored = self.store.get(ticket["id"])
+        self.assertEqual(stored["auto_merge_status"], "requested")
+        self.assertEqual(len(fake.auto_merges), 1)
+        self.assertEqual(fake.auto_merges[0]["reference"], fake.number)
+        self.assertTrue(Path(stored["evidence_path"]).exists())
+
+    def test_high_risk_and_medium_t2_never_request_auto_merge(self) -> None:
+        from github import FakeGitHub
+        for risk, trust, needle in (("high", "T4", "high risk"), ("medium", "T2", "requires T3")):
+            ticket = self._verified_ticket(risk=risk, trust=trust)
+            (self.repo / "b.txt").write_text("perubahan " + risk + "\n")
+            fake = FakeGitHub()
+            watcher.release(self.store, ticket, self._pr_config(auto=True, trust=trust), adapter=fake)
+            stored = self.store.get(ticket["id"])
+            self.assertEqual(stored["auto_merge_status"], "skipped")
+            self.assertIn(needle, stored["auto_merge_detail"])
+            self.assertEqual(fake.auto_merges, [])
+            # reset repo for the second iteration
+            (self.repo / "b.txt").unlink()
+            (self.repo / "b.txt").write_text("perubahan second\n")
+
+    def test_blocked_verification_refuses_release(self) -> None:
+        ticket = self.ticket()
+        self.store.set_verification_result(ticket["id"], "BLOCKED", "missing fixture")
+        with self.assertRaises(TicketError):
+            watcher.release(self.store, ticket, CONFIG)
+        self.assertEqual(self.store.get(ticket["id"])["status"], "review")
+
+    def test_auto_discovery_cannot_be_auto_merge_proof(self) -> None:
+        from github import FakeGitHub
+        ticket = self._verified_ticket()
+        self.store.set_test_discovery(ticket["id"], 2, "make check")
+        ticket = self.store.get(ticket["id"])
+        (self.repo / "b.txt").write_text("perubahan\n")
+        fake = FakeGitHub()
+        watcher.release(self.store, ticket, self._pr_config(auto=True, trust="T2"), adapter=fake)
+        self.assertEqual(self.store.get(ticket["id"])["auto_merge_status"], "skipped")
+        self.assertIn("auto-discovered", self.store.get(ticket["id"])["auto_merge_detail"])
+        self.assertEqual(fake.auto_merges, [])
+
     def test_release_leaves_pr_url_empty_for_non_http_remote(self) -> None:
         """A local-path remote produces no PR link — and that is correct."""
         ticket = self.ticket()

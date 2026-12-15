@@ -28,6 +28,9 @@ from backup import (  # noqa: E402
     default_reports_dir,
 )
 from outcomes import OutcomeCaptureError, capture_thread_outcomes, git_change_set  # noqa: E402
+import eval_gate  # noqa: E402
+import evidence  # noqa: E402
+import policy  # noqa: E402
 from project_test import detect_test_command_info  # noqa: E402
 from store import (  # noqa: E402
     CONFIG_PATH,
@@ -92,10 +95,13 @@ def print_ticket(ticket: dict, events: list[dict] | None = None) -> None:
     print(f"{ticket['id']}  [{ticket['status']}]  p{ticket['priority']}  {ticket['title']}")
     print(f"  project : {ticket['project']}")
     print(f"  profile : {ticket['model_profile'] or '(config default)'}")
+    print(f"  risk    : {ticket.get('risk_tier') or 'high'} · trust {ticket.get('trust_level') or 'T0'}")
     if ticket["test_cmd"]:
         print(f"  test    : {ticket['test_cmd']}")
     if ticket["thread_id"]:
         print(f"  thread  : {ticket['thread_id']}")
+    if ticket.get("verify_result"):
+        print(f"  verify  : {ticket['verify_result']} {ticket.get('verify_result_detail') or ''}".rstrip())
     if ticket.get("verify_verdict") or ticket.get("verify_attempt"):
         verdict = ticket.get("verify_verdict") or "pending"
         reviewer = " / ".join(part for part in (ticket.get("verify_provider"), ticket.get("verify_model")) if part)
@@ -153,6 +159,8 @@ def main() -> int:
     add.add_argument("--test", dest="test_cmd", default="")
     add.add_argument("--priority", type=int, default=3)
     add.add_argument("--status", default="backlog", choices=STATUSES)
+    add.add_argument("--risk-tier", default="", help="low|medium|high; empty = config default")
+    add.add_argument("--trust-level", default="", help="T0..T4; empty = project/default setting")
 
     listing = sub.add_parser("list", help="list tickets")
     listing.add_argument("--status", default=None, choices=STATUSES)
@@ -188,6 +196,8 @@ def main() -> int:
     edit.add_argument("--provider")
     edit.add_argument("--model")
     edit.add_argument("--attachment")
+    edit.add_argument("--risk-tier")
+    edit.add_argument("--trust-level")
     edit.add_argument("--force", action="store_true", help="edit a ticket a stage is working on")
 
     delete = sub.add_parser("delete", help="delete a ticket, keeping its report and history")
@@ -203,6 +213,36 @@ def main() -> int:
     )
     backfill.add_argument("tickets", nargs="*", help="ticket ids; empty = every done ticket")
     backfill.add_argument("--base", default="", help="release base branch; default config release.baseBranch")
+
+    verification = sub.add_parser("verify-result", help="record a verification skill/flow verdict")
+    verification.add_argument("ticket")
+    verification.add_argument("result", choices=("PASS", "FAIL", "BLOCKED"))
+    verification.add_argument("--details", default="")
+
+    artifact = sub.add_parser("artifact", help="attach an evidence artifact path and SHA-256")
+    artifact.add_argument("ticket")
+    artifact.add_argument("--type", dest="kind", required=True)
+    artifact.add_argument("--path", required=True)
+    artifact.add_argument("--produced-by", default="host")
+    artifact.add_argument("--build-sha", default="")
+
+    evaluation = sub.add_parser("eval-result", help="validate and record an eval report for a ticket")
+    evaluation.add_argument("ticket")
+    evaluation.add_argument("--file", required=True)
+    evaluation.add_argument("--key", default="")
+
+    manifest = sub.add_parser("evidence-manifest", help="write the structured evidence manifest")
+    manifest.add_argument("ticket")
+
+    false_accept = sub.add_parser("false-accept", help="record reviewer ACCEPT that later proved wrong")
+    false_accept.add_argument("ticket")
+    false_accept.add_argument("--detail", default="reviewer ACCEPT was wrong")
+
+    trust = sub.add_parser("trust", help="manual project trust promotion (config + audit)")
+    trust.add_argument("--project", required=True)
+    trust.add_argument("--level", required=True, choices=policy.TRUST_LEVELS)
+    trust.add_argument("--reason", default="")
+    trust.add_argument("--show", action="store_true", help="show the audit rows without changing config")
 
     args = parser.parse_args()
     backfill_failed = False
@@ -226,6 +266,8 @@ def main() -> int:
                 test_cmd=test_cmd,
                 priority=args.priority,
                 status=args.status,
+                risk_tier=args.risk_tier,
+                trust_level=args.trust_level,
             )
             print_ticket(ticket)
         elif args.command == "list":
@@ -258,6 +300,8 @@ def main() -> int:
                 provider=args.provider,
                 model=args.model,
                 attachment_path=args.attachment,
+                risk_tier=args.risk_tier,
+                trust_level=args.trust_level,
             )
             print_ticket(ticket)
         elif args.command == "delete":
@@ -275,6 +319,53 @@ def main() -> int:
                 print(f"report written: {out}")
             else:
                 print(text)
+        elif args.command == "verify-result":
+            print_ticket(store.set_verification_result(args.ticket, args.result, args.details))
+        elif args.command == "artifact":
+            try:
+                ticket = evidence.add_artifact(
+                    store, args.ticket, args.kind, args.path,
+                    produced_by=args.produced_by, build_sha=args.build_sha,
+                )
+            except ValueError as exc:
+                print(f"artifact rejected: {exc}", file=sys.stderr)
+                return 2
+            print_ticket(ticket)
+        elif args.command == "eval-result":
+            config = load_config(Path(args.config))
+            result = eval_gate.validate_report_file(
+                args.file, config, key_path=args.key or None,
+            )
+            store.set_eval_result(args.ticket, result["result"], args.file,
+                                  "; ".join(result.get("reasons") or []))
+            evidence.add_artifact(store, args.ticket, "eval", args.file, produced_by="host")
+            print(f"{args.ticket}: eval {result['result']}")
+            for reason in result.get("reasons") or []:
+                print(f"  - {reason}", file=sys.stderr)
+            if not result["ok"]:
+                return 1
+        elif args.command == "evidence-manifest":
+            config = load_config(Path(args.config))
+            print(evidence.write_manifest(store, args.ticket, config))
+        elif args.command == "false-accept":
+            print_ticket(store.record_false_accept(args.ticket, args.detail))
+        elif args.command == "trust":
+            if args.show:
+                for row in store.trust_audit():
+                    print(f"{row['at'][:19]}  {row['project']}  {row['trust_level']}  {row['reason']}")
+                return 0
+            try:
+                change = policy.promote_project_trust(
+                    Path(args.config), args.project, args.level, args.reason,
+                )
+            except (OSError, ValueError) as exc:
+                print(f"trust update failed: {exc}", file=sys.stderr)
+                return 2
+            store.record_trust_audit(args.project, change["new"], args.reason)
+            print(
+                f"{args.project}: trust {change['old']} → {change['new']} "
+                f"({args.reason or 'no reason'})"
+            )
         elif args.command == "backfill":
             config = load_config(Path(args.config))
             base = args.base or (config.get("release") or {}).get("baseBranch") or "main"
