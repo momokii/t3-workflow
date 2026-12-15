@@ -359,8 +359,19 @@ t3_board_tickets{status="ready"} 1
 t3_board_heartbeat_age_seconds 41
 t3_board_pending_approvals 0
 t3_board_last_backup_age_seconds 4300
+t3_workflow_events_total{kind="eval"} 2
+t3_workflow_eval_results{result="PASS"} 1
+t3_workflow_auto_merge{status="requested"} 1
+t3_workflow_blocked_tickets 0
+t3_workflow_attempts_total{kind="dev"} 3
+t3_workflow_wall_seconds_total 42
+t3_workflow_false_accept_total 0
 t3_board_uptime_seconds 86400
 ```
+
+The `t3_workflow_*` lines are event/ticket aggregates: retry/blocked events, eval results, auto-merge
+status, attempts, wall-clock recorded at release and manual false-accept evidence. Token/cost is not
+available in the current provider path and is deliberately not exported.
 
 The heartbeat and backup lines are omitted when their source is missing, so alert on absence too:
 

@@ -43,7 +43,7 @@ Everything runs on one machine, without a daemon on the target side of T3 and wi
 | Piece | Responsibility |
 |---|---|
 | `tickets/store.py` | SQLite source of truth: tickets, allowed transitions, atomic claim, approvals, proofs, reports, edits and deletions |
-| `watcher.py` | Four stages: start a thread for `ready` tickets, test `testing` tickets, review `review` tickets with a fresh thread, release on `VERDICT: ACCEPT` |
+| `watcher.py` | Four stages: start a thread for `ready` tickets, test `testing` tickets, review `review` tickets with a fresh thread, release on `VERDICT: ACCEPT`; optional PR and GitHub auto-merge for eligible low/medium changes |
 | `bridge/t3_bridge.py` | Telegram ⇄ T3 over long polling: read, send, create tickets, decide approvals |
 | `board/` | Local kanban on the tailnet: drag and drop, per-card move control, approvals, ticket and project creation, thread adoption, and a read-only **Second Brain** view of the vault |
 | `scripts/alert.py` | One Telegram message when a `t3-*` unit fails |
@@ -190,6 +190,11 @@ python3 tickets/cli.py move T-0001 ready [--note "..."] [--force]
 python3 tickets/cli.py report T-0001 [--out reports/T-0001.md]
 python3 tickets/cli.py backfill T-0001 T-0002   # capture outcomes/changes and rewrite reports
 python3 tickets/cli.py backup [--out DIR] [--keep 7]
+python3 tickets/cli.py verify-result T-0001 PASS --details "fixture + build match"
+python3 tickets/cli.py artifact T-0001 --type screenshot --path ./shot.png
+python3 tickets/cli.py eval-result T-0001 --file eval.json
+python3 tickets/cli.py trust --project t3-workflow --level T2 --reason "manual review"
+python3 tickets/cli.py evidence-manifest T-0001
 
 python3 watcher.py --once [--dry-run]
 python3 watcher.py --loop [--interval 120]
@@ -217,8 +222,15 @@ installation; the values below are illustrative.
   "defaults": { "profile": "agent" },
   "watcher": { "enabled": true, "intervalSeconds": 120, "maxConcurrent": 1 },
   "limits":  { "maxInProgressMinutes": 180 },
-  "release": { "enabled": false, "remote": "origin", "mode": "branch", "baseBranch": "main" },
-  "t3":      { "cli": "/home/you/.local/bin/t3", "dbPath": "/home/you/.t3/userdata/statev2.sqlite" }
+  "release": {
+    "enabled": false, "remote": "origin", "mode": "branch", "baseBranch": "main",
+    "pullRequest": { "enabled": false },
+    "autoMerge": { "enabled": false, "method": "squash" }
+  },
+  "risk":  { "defaultTier": "high" },
+  "trust": { "default": "T0", "projects": {} },
+  "evals": { "maxRounds": 3, "maxWorkers": 2, "maxMinutes": 30, "requireDifferentJudge": true },
+  "t3":    { "cli": "/home/you/.local/bin/t3", "dbPath": "/home/you/.t3/userdata/statev2.sqlite" }
 }
 ```
 
@@ -235,7 +247,12 @@ installation; the values below are illustrative.
 | `release.enabled` | enables the push stage |
 | `release.remote` | git remote to push to, default `origin` |
 | `release.mode` | only `branch` is implemented; anything else fails loudly |
-| `release.baseBranch` | used for the compare link |
+| `release.baseBranch` | used for the compare link and PR base |
+| `release.pullRequest.enabled` | create a GitHub PR via `gh` after pushing the ticket branch; default `false` |
+| `release.autoMerge.enabled` | request GitHub auto-merge when the risk × trust gate passes; default `false` |
+| `risk.defaultTier` | fallback ticket tier; default `high` (protected paths still force high) |
+| `trust.default`, `trust.projects` | per-project/flow trust level `T0..T4`; manual promotion via `tickets/cli.py trust` |
+| `evals.*` | eval budget (`maxRounds`, `maxWorkers`, `maxMinutes`) and judge diversity |
 | `t3.cli`, `t3.dbPath` | the T3 binary and its SQLite database |
 
 Telegram credentials live in `~/.config/t3-wa-notify/config.json` and are inherited by both the bridge and `scripts/alert.py`; the bridge config may override the token and allowlist.
@@ -254,19 +271,49 @@ backlog → ready → in-progress → testing → review → done
 | sync | every loop | a ticket in `in-progress` whose thread reports `completed`/`idle` moves to `testing`; `failed`/`cancelled` moves to `blocked` |
 | test | ticket in `testing` | if `test_cmd` is empty, ask the dev thread for one `TEST COMMAND:` line (adding tests is allowed); then run that command in the project directory and store the exit code/output as proof; `review` on 0; a failure goes **into the dev thread**, the ticket returns to `in-progress`, and testing waits for the next run (`retry.maxTestAttempts`) |
 | review | ticket in `review`, verification enabled | start a second thread in a fresh context with the ticket's harness and model (`verification.profile` overrides); it gets the ticket, the proof, `git status` and `git diff HEAD`, and must end with `VERDICT: ACCEPT` or `VERDICT: REJECT`; a rejection sends the findings into the dev thread and spends one of `verification.maxAttempts`; a missing verdict, a failed reviewer, a timeout or a tree that changed mid-review blocks the ticket |
-| release | ticket in `review` with a passing proof and an accepted review | create `ticket/T-xxxx-<slug>`, commit, push, store branch and compare link, write the PR body, finish the ticket and write the report |
+| release | ticket in `review` with a passing proof and an accepted review | create `ticket/T-xxxx-<slug>`, commit, push, store branch and compare link, write the PR body, optionally create a PR and request GitHub auto-merge for eligible low/medium changes, write the evidence manifest, finish the ticket and write the report |
 
 Stages are drained in that order, so a ticket waiting in `testing` is tested before a new thread is started, and `review` verifies before it releases.
 
 Failures that a retry can fix are not dumped as `blocked`: a crashed `t3` call or a dead thread sends the ticket back to `ready`, a failing test sends its output into the dev thread, and both are bounded (`retry.maxThreadAttempts`, `retry.maxTestAttempts`). Configuration errors and reviewer rejections are not retried blindly — see the table in [docs/usage.md](docs/usage.md#when-something-fails-and-how-it-comes-back).
+
+## Risk tier, trust and auto-merge (V1)
+
+Tickets carry `risk_tier` (`low|medium|high`, default `high`) and a `trust_level` snapshot
+(`T0..T4`). Trust is configured per project (`trust.default: T0`, `trust.projects`) and promoted
+manually with an audit row:
+
+```bash
+python3 tickets/cli.py trust --project t3-workflow --level T2 --reason "manual review"
+```
+
+Auto-merge is **off by default** and requires `release.pullRequest.enabled` and
+`release.autoMerge.enabled`. When enabled, low risk needs T2+ and medium T3+; high risk, protected
+paths, approval/forced moves, auto-discovered test commands, missing host proof, missing verification
+`PASS`, missing reviewer `ACCEPT`, or missing eval for skill/rule/feature-map changes are refused.
+Release still pushes only the ticket branch and requests GitHub auto-merge via `gh pr merge --auto`;
+it never pushes base and never deploys. Verification results are `PASS|FAIL|BLOCKED`; `BLOCKED` is
+never treated as PASS. Evidence and eval details are in
+[docs/usage.md](docs/usage.md#risk-trust-evidence-and-auto-merge-v1),
+[docs/report-structure.md](docs/report-structure.md) and
+[ADR-001](docs/adr-001-risk-trust-v1.md).
 
 ## Release and push policy
 
 - Pushes are automatic, but **never to the base branch**: every release goes to `ticket/T-xxxx-<slug>` on `origin`.
 - A ticket without a `[PASS]` (passing) proof is refused; a human can still move it by hand.
 - After the push the ticket stores `branch`, `pr_url` (a `…/compare/main...branch?expand=1` link when the remote is HTTP or SSH) and a PR body file (`T-xxxx.pr.md`) containing the summary and the test evidence.
-- Creating the pull request itself needs `gh` or a GitHub token; neither is required for the push to work.
+- Creating the pull request needs `gh` and an authenticated GitHub CLI; when
+  `release.pullRequest.enabled` is false the push and compare link still work.
 - `release.mode` is validated: an unsupported value is an error, not a silent fallback.
+- Auto-merge is default off (`release.autoMerge.enabled=false`). When enabled, it only requests
+  GitHub's own auto-merge for low T2+ or medium T3+ changes; high risk, protected paths,
+  approval/forced moves, missing proof, auto-discovered test commands, missing reviewer ACCEPT,
+  missing verification PASS or missing required eval are refused. It never pushes the base branch
+  and never deploys.
+- The evidence manifest (`T-xxxx.json`) records the risk/trust decision inputs, commit, files,
+  test proof, verification result, reviewer, eval and artifact hashes; see
+  [docs/report-structure.md](docs/report-structure.md) and [ADR-001](docs/adr-001-risk-trust-v1.md).
 
 ## Limits and budgets
 
@@ -392,6 +439,8 @@ docs/           architecture, API, operations
 | [SECURITY.md](SECURITY.md) | supported versions and the private channel for reporting a vulnerability |
 | [AGENTS.md](AGENTS.md) | invariants an agent must keep when changing this code |
 | [docs/autonomy.md](docs/autonomy.md) | the autonomous loop: decisions, enforcement, out of scope |
+| [docs/adr-001-risk-trust-v1.md](docs/adr-001-risk-trust-v1.md) | V1 risk tier × trust level, evidence, eval and PR/auto-merge decisions |
+| [spec/SPEC-risk-trust-v1.md](spec/SPEC-risk-trust-v1.md) | V1 feature contract and success criteria |
 | [docs/retry-evidence.md](docs/retry-evidence.md) | what a failed run records, and which failures may retry |
 | [docs/test-command-detection.md](docs/test-command-detection.md) | what each project declares as its test command, and which declarations are safe unattended |
 | [docs/ui-live-status.md](docs/ui-live-status.md) | what a running thread actually updates, heartbeat and upload measurements |
@@ -401,13 +450,13 @@ docs/           architecture, API, operations
 ## Known limitations
 
 1. **A repository without a remote cannot release.** The stage fails loudly instead of skipping; CI runs on GitHub Actions for `main`.
-2. **No pull-request creation.** The push works; opening the PR needs `gh` or a token. The compare link and `T-xxxx.pr.md` are provided instead.
-3. **No deploy step.** The pipeline ends at a pushed branch; there is no deploy target or rollback path.
+2. **PR/auto-merge is opt-in and asynchronous.** With `gh` authenticated, `release.pullRequest.enabled` creates the PR and `release.autoMerge.enabled` requests GitHub auto-merge; this repo does not provision rulesets/branch protection or poll merge state.
+3. **No deploy step.** The pipeline ends at a pushed branch/PR; there is no auto-deploy, canary or rollback path.
 4. **Wall-clock budget only.** No token accounting, no provider quota guard, no cost report. Retries are bounded by counts (`retry.*`), not by spend.
 5. **Editing is bounded.** A `done` ticket is final (its report is the record); a ticket a stage is working on needs `force`. Deleting keeps the report and an audit snapshot — there is no undelete.
 6. **Attachments are copied paths, not binary ticket fields.** The board copies uploads to the state folder and passes their paths to the agent; images are not sent through `t3 thread send` itself. The finished report is delivered to Telegram as a markdown document, not a PDF.
 7. **Telegram-only approvals.** WhatsApp was planned as a fallback and is not implemented.
-8. **Metrics are text-only and process-local.** `GET /healthz` reports ticket counts, watcher heartbeat age, pending approvals and backup age, and `GET /metrics` exports the same aggregates in Prometheus text format for a tailnet scraper. Nothing stores history and no alert rules ship with the repository; failures still reach the operator through `OnFailure=` and the bridge.
+8. **Metrics are process-local event aggregates.** `GET /healthz` reports ticket counts, watcher heartbeat age, pending approvals and backup age; `GET /metrics` adds event counts, eval/auto-merge status, attempts, recorded wall-clock and manual false-accept count. Nothing stores external history and no alert rules ship with the repository; failures still reach the operator through `OnFailure=` and the bridge. Token/cost data is not exposed by the current provider path and is not fabricated.
 9. **Model options are not applied per ticket.** The catalogue shows `thinking`/`variant`/`effort`,
    but `t3 thread start` has no flag for them, so the thread uses the project defaults.
 10. **The Docker deployment uses host networking.** See [docs/docker.md](docs/docker.md) for the trade-off; the systemd units avoid it.

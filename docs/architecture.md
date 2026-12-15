@@ -55,7 +55,7 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 
 | Column | Type | Meaning |
 |---|---|---|
-| `id` | text | `T-0001`, assigned from the row count |
+| `id` | text | `T-0001`, assigned from a monotonic sequence; deleted ids are never reused |
 | `title`, `body` | text | what to do |
 | `status` | text | one of the seven states |
 | `priority` | integer | 1 (highest) … 5 |
@@ -71,6 +71,12 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `proof` | text | exit status plus output tail from the test stage |
 | `report_path`, `pr_body_path` | text | the markdown report's path (its `.html` page is written beside it) and the PR body |
 | `commit_sha`, `changed_files`, `change_stat`, `change_recorded` | text/integer | release commit and name-status/diffstat; `change_recorded=1` means the release/backfill captured the set, `0` means no release change set is known |
+| `risk_tier`, `trust_level` | text | `low|medium|high` (default `high`) and `T0..T4` snapshot; protected paths can raise risk, project config clamps trust |
+| `verify_result`, `verify_result_detail` | text | verification skill/flow `PASS|FAIL|BLOCKED`, separate from the reviewer verdict |
+| `eval_result`, `eval_report_path` | text | eval gate result and report path for skill/rule/feature-map changes |
+| `evidence_path` | text | structured evidence manifest path |
+| `pull_request_url`, `pull_request_number` | text/integer | PR created through `gh` when enabled |
+| `auto_merge_status`, `auto_merge_detail` | text | `requested|skipped`, with the policy reasons |
 | `verify_thread_id`, `verify_run_id` | text | the reviewer thread and run of the current attempt |
 | `verify_provider`, `verify_model`, `verify_attempt` | text, integer | who reviews, and how many attempts were used |
 | `verify_verdict`, `verify_findings` | text | `ACCEPT`/`REJECT`/`FAILED`/`TIMEOUT`, and the reviewer's words |
@@ -81,7 +87,7 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `note` | text | last human or stage note |
 | `created_at`, `updated_at` | text | ISO-8601 UTC |
 
-`events` — append-only history: `created`, `moved`, `forced`, `claimed`, `thread`, `continued`, `test-discovery`, `dev-outcome`, `dev-outcome-error`, `dev-outcome-truncated`, `changes`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`.
+`events` — append-only history: `created`, `moved`, `forced`, `claimed`, `thread`, `continued`, `test-discovery`, `dev-outcome`, `dev-outcome-error`, `dev-outcome-truncated`, `changes`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`, `verify-result`, `eval`, `artifact`, `evidence`, `pull-request`, `auto-merge`, `metrics`, `false-accept`.
 
 `dev_outcomes` — one row per dev run: `ticket_id`, `run_id`, `ordinal`, the final assistant `text`
 (bounded) and `created_at`. The key is `(ticket_id, run_id)`, so a later review/fix run adds a row and
@@ -92,6 +98,11 @@ cannot replace the original research conclusion. The report renders these before
 `sequences` — a monotonic ticket counter. The next id is higher than every live ticket and every
 `deleted` event snapshot, so deleting a ticket never lets a new ticket reuse its id or its stored
 `dev_outcomes` rows.
+
+`evidence_artifacts` — per-ticket artifact pointers: `kind`, `path`, `sha256`, `produced_by`,
+`build_sha`, `created_at`. Missing files have an empty hash, never invented bytes.
+
+`trust_audit` — manual project trust promotions: `at`, `project`, `trust_level`, `reason`.
 
 Migrations run on open (`MIGRATIONS` in `store.py`); a column is added with `alter table` when missing, so an older database keeps working.
 
@@ -257,10 +268,21 @@ sequenceDiagram
     W->>G: add -A && commit
     W->>G: push -u origin <branch>
     W->>S: set_branch + write_pr_body
+    opt pullRequest.enabled
+        W->>S: gh pr create → pull_request_url/number
+    end
+    opt autoMerge.enabled
+        W->>S: policy decision (risk × trust × evidence)
+        W->>S: eligible? gh pr merge --auto : skipped
+    end
+    W->>S: write evidence manifest + metrics event
     W->>S: move(id, done) → report written
 ```
 
-The base branch is never pushed. `compare_url()` turns an HTTPS or SSH remote into a `…/compare/<base>...<branch>?expand=1` link; a local path yields no link.
+The base branch is never pushed. `compare_url()` turns an HTTPS or SSH remote into a
+`…/compare/<base>...<branch>?expand=1` link; a local path yields no link. PR and auto-merge are
+opt-in (`release.pullRequest.enabled`, `release.autoMerge.enabled`); high-risk and protected paths
+never auto-merge, and no deploy step exists. See `docs/adr-001-risk-trust-v1.md`.
 
 ## How the harness and model are chosen
 

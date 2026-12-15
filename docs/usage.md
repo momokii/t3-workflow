@@ -479,3 +479,56 @@ merging remains yours.
 - **Do not** put secrets in the ticket body: it is stored in SQLite and echoed in reports.
 - **Do not** expect the watcher to merge or deploy; those steps are deliberate gaps.
 - **Do not** run the systemd watcher and the compose watcher at the same time.
+
+## Risk, trust, evidence and auto-merge (V1)
+
+A ticket has `risk_tier` (`low|medium|high`, default `high`) and a `trust_level` snapshot
+(`T0..T4`). Trust is configured per project in `trust.projects` with a safe `trust.default: T0`;
+the ticket can lower but never raise it. Promotion is manual:
+
+```bash
+python3 tickets/cli.py trust --project t3-workflow --level T2 --reason "manual review"
+python3 tickets/cli.py trust --project t3-workflow --level T2 --show
+```
+
+The command updates config atomically and appends a `trust_audit` row. PR/agent counts never
+promote trust.
+
+### Auto-merge matrix
+
+| Risk | Minimum trust | Auto-merge |
+|---|---|---|
+| `low` | `T2` | only when all gates pass |
+| `medium` | `T3` | only when all gates pass |
+| `high` | any | **never** |
+
+Protected paths (`.github/**`, `Dockerfile`, `docker-compose.yml`, `deploy/**`, `migrations/**`,
+`auth/**`, `payment/**`, `**/.env*`, config/cloudbuild) force effective high risk. Override
+`risk.protectedPaths` only when the operator accepts the blast radius.
+
+`release.pullRequest.enabled` and `release.autoMerge.enabled` both default `false`. Auto-merge
+needs all of: a PR, repo-owned `test_cmd` (not `TEST COMMAND:` auto-discovery), `[PASS]` host proof,
+verification result `PASS`, reviewer `VERDICT: ACCEPT` anchored to the run/tree, no approval/forced
+move, and a passing eval when `AGENTS.md`/skills/prompts/feature-map/eval paths changed. It requests
+GitHub's `gh pr merge --auto` and never pushes base or deploys.
+
+```bash
+python3 tickets/cli.py add "Low change" --project t3-workflow --profile fast \
+  --risk-tier low --trust-level T2 --test "make check"
+python3 tickets/cli.py verify-result T-0001 PASS --details "fixture + build match"
+python3 tickets/cli.py artifact T-0001 --type screenshot --path ./shot.png --produced-by browser
+python3 tickets/cli.py eval-result T-0001 --file eval.json
+python3 tickets/cli.py evidence-manifest T-0001
+```
+
+- `verify-result` accepts `PASS|FAIL|BLOCKED`; `BLOCKED` is never PASS and `FAIL`/`BLOCKED` refuse
+  release. This is separate from reviewer `ACCEPT|REJECT`.
+- `artifact` records a path and SHA-256 (an absent file gets no hash).
+- `eval-result` runs the stdlib gate in `tickets/eval_gate.py` / `evals/run_eval.py`: broken FAIL,
+  working PASS, missing BLOCKED, frozen holdout, rubric 0–2 (10/10 required), no hard failures,
+  3 rounds/2 workers/30 minutes, different-model judge by default. 10/10 is evidence, not
+  certification.
+- `evidence-manifest` rewrites `T3_EVIDENCE_DIR/T-xxxx.json` (default state `evidence/`); release
+  does it automatically before `done`.
+- `tickets/cli.py false-accept T-0001 --detail "..."` records a manually observed reviewer false
+  accept for `/metrics`.

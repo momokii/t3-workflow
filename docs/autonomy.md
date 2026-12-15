@@ -36,7 +36,10 @@ enforced rather than promised, and what is deliberately out of scope.
    `runCount > 1` blocks (`docs/verification-assumptions.md`).
 6. **Reports are markdown.** Telegram receives the file itself; a PDF renderer is a dependency without
    a need.
-7. **Nothing is merged or deployed.** Release stops at a pushed branch, a compare link and a PR body.
+7. **PR/auto-merge is opt-in; nothing is deployed.** Release still pushes only the ticket branch.
+   With `release.pullRequest.enabled` and an authenticated `gh`, it creates a PR. With
+   `release.autoMerge.enabled` it requests GitHub auto-merge only when the V1 risk × trust gate
+   passes; both settings default off. Auto-deploy does not exist.
 
 ## What is enforced vs. promised
 
@@ -74,9 +77,38 @@ board remains impossible here (AppArmor blocks the sandbox), and deleting a tick
 thread: only `t3 project remove --force` deletes threads, which is why that action is project-wide and
 typed-confirmation only.
 
+## Risk × trust + evidence + eval + PR/auto-merge (V1)
+
+The V1 contract is in `spec/SPEC-risk-trust-v1.md` and the decision record is
+`docs/adr-001-risk-trust-v1.md`.
+
+- **Risk tier** `low|medium|high` defaults to `high`; protected paths force high. High never
+  auto-merges.
+- **Trust level** `T0..T4` is owned by config per project/flow (`trust.projects`) and stored as a
+  ticket snapshot that may lower, never raise, the project level. Promotion is manual:
+  `tickets/cli.py trust --project <name> --level <T> --reason "..."` updates config and writes a
+  `trust_audit` row. No automatic promotion from PR/agent counts.
+- **Matrix**: low auto-merges at T2+, medium at T3+; auto-merge is default off and requires a PR.
+  It also requires a repo-owned `test_cmd` (auto-discovery never counts), `[PASS]` proof,
+  verification result `PASS`, reviewer `VERDICT: ACCEPT` anchored to run/tree, no approval/forced
+  move, and eval PASS for skill/rule/prompt/feature-map paths.
+- **Verification verdict** is `PASS|FAIL|BLOCKED` (`tickets/cli.py verify-result`); `BLOCKED` is
+  never PASS and `FAIL`/`BLOCKED` refuse release. Reviewer `ACCEPT|REJECT` is separate.
+- **Evidence** is a structured manifest in `T3_EVIDENCE_DIR` with commit/files, proof,
+  verification, reviewer model/thread/tree, eval and artifact paths/hashes. Missing artifacts have
+  no hash; agent prose stays in Result.
+- **Eval** is required for skill/rule/prompt/feature-map changes: `evals/` has broken/working/
+  missing fixtures and a frozen holdout key; `tickets/eval_gate.py` rejects wrong verdicts, hard
+  failures, incomplete rubric, over-budget runs and (by default) a same-model judge. 10/10 is not
+  certification.
+- **PR/auto-merge** uses `tickets/github.py` (production `gh`, tests fake). It calls
+  `gh pr merge --auto`; never pushes base and never merges locally. GitHub rulesets/required checks
+  remain the operator's responsibility. Metrics are event/ticket aggregates; token/cost is not
+  invented.
+
 ## Out of scope for this effort
 
-Pull-request creation (needs `gh` or a token), deploy + rollback (needs a real target), token/cost
-reporting (T3 exposes cumulative counters only), per-ticket model options (no CLI flag), image
-attachments (`thread send` is text), and a browser-driven test for the board JS (the host blocks the
-browser automation is host-specific; see `docs/operations.md`).
+Auto-deploy production, canary/rollback platform, deploy pipelines, automated trust promotion,
+GitHub ruleset provisioning, read-only sandbox, token/cost accounting (T3 exposes cumulative
+counters only), per-ticket model options (no CLI flag), image attachments (`thread send` is text),
+and a browser-driven test in CI (the optional smoke is documented in `docs/browser-smoke.md`).

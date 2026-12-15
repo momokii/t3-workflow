@@ -53,10 +53,23 @@ schema or state machine → `docs/architecture.md`, procedures → `docs/operati
     (the dev thread returns a `TEST COMMAND:` line); an unknown model, a missing remote and a review
     rejection never retry blindly.
 
+14. **Risk × trust gates auto-merge, never auto-deploy.** High-risk/protected paths never auto-merge;
+    low requires T2+, medium T3+; `release.autoMerge.enabled` is off by default. The gate also
+    requires a repo-owned `test_cmd` (never auto-discovery), `[PASS]` proof, verification result
+    `PASS`, reviewer `VERDICT: ACCEPT` anchored to a run/tree, and eval PASS for skill/rule/feature-map
+    changes. Auto-merge is requested through GitHub's own auto-merge (`gh pr merge --auto`), never a
+    direct base push or local merge. There is no deploy step.
+15. **Evidence is structured and honest.** The manifest records commit/files, proof, verification,
+    reviewer, eval and artifact paths/hashes; missing artifacts get no hash, and prose agent stays
+    in Result. Never hand-edit reports/evidence or claim a 10/10 eval is certification.
+16. **Verification has three honest verdicts.** `PASS|FAIL|BLOCKED`; BLOCKED never counts as PASS,
+    and release refuses `FAIL`/`BLOCKED`. The reviewer ACCEPT/REJECT verdict stays separate.
+
 ## Environment
 
 - Tests: `make test` (bridge suite + tickets/board/watcher suite). Keep them hermetic:
-  no network, no real Telegram, no real T3 calls, and `T3_REPORTS_DIR` pointed at a temp dir.
+  no network, no real Telegram, no real T3 calls, and `T3_REPORTS_DIR` pointed at a temp dir;
+  tests that write evidence also set `T3_EVIDENCE_DIR` (or inherit the reports sibling).
 - Python 3.12, standard library only. Do not add Python dependencies. The only browser dependency is
   the vendored MIT Cytoscape.js 3.35.0; no runtime CDN and no build step.
 - The board binds the Tailscale interface; do not change it to `0.0.0.0`.

@@ -110,6 +110,13 @@ t3_board_tickets{status="ready"} 1
 t3_board_heartbeat_age_seconds 41
 t3_board_pending_approvals 0
 t3_board_last_backup_age_seconds 4300
+t3_workflow_events_total{kind="eval"} 2
+t3_workflow_eval_results{result="PASS"} 1
+t3_workflow_auto_merge{status="requested"} 1
+t3_workflow_blocked_tickets 0
+t3_workflow_attempts_total{kind="dev"} 3
+t3_workflow_wall_seconds_total 42
+t3_workflow_false_accept_total 0
 t3_board_uptime_seconds 86400
 ```
 
@@ -236,6 +243,8 @@ curl -s -X POST http://127.0.0.1:8787/api/tickets \
 | `priority` | no | `3` |
 | `status` | no | `backlog` |
 | `requires_approval` | no | `false` |
+| `risk_tier` | no | `low` / `medium` / `high`; config `risk.defaultTier`, itself `high` |
+| `trust_level` | no | `T0..T4`; config project/default trust, itself `T0` |
 
 Returns `{"ticket": {…}}`. Rejections with `409`:
 
@@ -260,7 +269,7 @@ curl -s -X POST http://127.0.0.1:8787/api/tickets/T-0001/edit \
 ```
 
 Editable fields: `title`, `body`, `test_cmd`, `priority`, `requires_approval`, `attachment_path`, `attachments`,
-`model_profile`, `provider`, `model`, `project`. A `done` ticket is refused (`409`); a ticket a stage is
+`model_profile`, `provider`, `model`, `project`, `risk_tier`, `trust_level`. A `done` ticket is refused (`409`); a ticket a stage is
 working on (`in-progress`, `testing`, `review`) needs `"force": true`, which is the human override and is
 recorded as an `edited` event. An explicit provider/model pair is validated against the catalogue like
 creation.
