@@ -714,6 +714,12 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       <option value="5">5 — Someday</option>
     </select></label>
     <p class="hint">The watcher always takes the lowest number first, then the oldest wait.</p>
+    <label>Risk tier <select name="risk_tier" required>
+      <option value="low">Low — docs/typo/internal refactor</option>
+      <option value="medium">Medium — feature, bug fix, additive API</option>
+      <option value="high" selected>High — auth, payment, data, infra, ambiguous (never auto-merge)</option>
+    </select></label>
+    <p class="hint">Protected paths always raise the effective tier to high. Trust level comes from project config; auto-merge is off unless both PR and auto-merge settings are enabled.</p>
     <label class="check"><input type="checkbox" name="requires_approval"> Needs my approval before work starts</label>
     <p class="hint">Tick this when the ticket touches something sensitive; the watcher waits for /approve before starting.</p>
     <div class="row actions"><button class="btn danger" id="delete-ticket" type="button" hidden>Delete</button><span class="spacer"></span><button class="btn" value="cancel" type="button" data-close>Cancel</button><button class="btn primary" type="submit" id="ticket-submit">Create ticket</button></div>
@@ -762,6 +768,11 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     <label>Test command (optional) <input name="test_cmd" placeholder="make check" autocomplete="off" list="test-suggestions"></label>
     <p class="hint">Runs in the project folder after the thread finishes; exit code 0 is the proof, anything else sends the ticket back. <a href="/guide#test-command">Why this field exists</a>.</p>
     <p class="hint" id="adopt-test-warning">Leave empty to let the agent choose and add tests automatically; the host still runs the returned command.</p>
+    <label>Risk tier <select name="risk_tier" required>
+      <option value="low">Low — docs/typo/internal refactor</option>
+      <option value="medium">Medium — feature, bug fix, additive API</option>
+      <option value="high" selected>High — auth, payment, data, infra, ambiguous (never auto-merge)</option>
+    </select></label>
     <div class="row actions"><button class="btn" value="cancel" type="button" data-close>Cancel</button><button class="btn primary" type="submit">Adopt</button></div>
   </form>
 </dialog>
@@ -2246,6 +2257,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     customTest.checked = Boolean(ticket.test_cmd);
     syncTestMode();
     form.priority.value = String(ticket.priority || 3);
+    form.risk_tier.value = ticket.risk_tier || 'high';
     form.attachment_path.value = '';
     attachmentPaths = Array.isArray(ticket.attachments) ? [...ticket.attachments] :
       (ticket.attachment_path ? [ticket.attachment_path] : []);
@@ -2648,6 +2660,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       attachments: attachmentPaths,
       test_cmd: document.getElementById('custom-test').checked ? form.test_cmd.value : '',
       priority: Number(form.priority.value),
+      risk_tier: form.risk_tier.value,
       requires_approval: form.requires_approval.checked,
     };
     if (!editingId && document.getElementById('custom-test').checked &&
@@ -2746,6 +2759,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
           profile: form.profile.value,
           body: form.body.value,
           test_cmd: form.test_cmd.value,
+          risk_tier: form.risk_tier.value,
         }),
       }));
       form.closest('dialog').close();
