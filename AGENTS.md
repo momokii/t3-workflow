@@ -24,6 +24,9 @@ schema or state machine → `docs/architecture.md`, procedures → `docs/operati
 4. **Approvals are one-shot.** `decide_approval()` refuses a second decision; the first
    answer wins across all channels.
 5. **Test stage decides from exit codes**, not from prose. No output, no advance.
+   A ticket claims only a clean git workspace; `start_sha` is recorded and release refuses if HEAD
+   moved. The release commit contains only the ticket's own delta, never a previous blocked ticket's
+   dirty files. A dirty workspace blocks the next claim instead of being auto-reset.
 6. **Reports are evidence.** Do not hand-edit `~/.local/state/t3-workflow/reports/`;
    regenerate them from the ticket. A deleted ticket keeps its report file and a `deleted` event
    with a row snapshot; deletion never destroys evidence.
@@ -64,6 +67,9 @@ schema or state machine → `docs/architecture.md`, procedures → `docs/operati
     in Result. Never hand-edit reports/evidence or claim a 10/10 eval is certification.
 16. **Verification has three honest verdicts.** `PASS|FAIL|BLOCKED`; BLOCKED never counts as PASS,
     and release refuses `FAIL`/`BLOCKED`. The reviewer ACCEPT/REJECT verdict stays separate.
+17. **Blocked tickets keep their evidence.** A blocked move writes the report and evidence manifest;
+    reviewer infrastructure failures preserve the sanitized T3 failure class/message and retry only
+    within `verification.maxInfraAttempts`; they are never a code ACCEPT or PASS.
 
 ## Environment
 

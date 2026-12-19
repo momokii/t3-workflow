@@ -747,6 +747,19 @@ class BoardApiTests(unittest.TestCase):
             response, _ = self.request("GET", f"/api/fs?path={blocked}", token="secret")
             self.assertEqual(response.status, 403, blocked)
 
+    def test_the_board_has_a_visible_test_gate_and_honest_help(self) -> None:
+        response, raw = self.request("GET", "/")
+        self.assertEqual(response.status, 200)
+        for marker in (
+            'id="test-gate-label"', 'id="test-gate-help"', 'id="custom-test"',
+            'id="custom-test-fields"', 'id="test-source"', 'id="test-warning"',
+            'id="auto-test-hint"', 'aria-describedby="test-gate-help test-mode-help"',
+            'role="alert"',
+        ):
+            self.assertIn(marker, raw)
+        self.assertIn("not accepted as auto-merge proof", raw)
+        self.assertNotIn('id="custom-test-fields" hidden', raw)
+
     def test_the_board_has_readers_for_reports_threads_and_folders(self) -> None:
         _, raw = self.request("GET", "/")
         for element in ("dlg-report", "dlg-thread", "dlg-fs", "data-browse", "test-warning", "project-rows"):

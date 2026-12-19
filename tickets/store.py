@@ -28,6 +28,7 @@ from pathlib import Path
 
 import policy
 import evidence as evidence_lib
+from textutil import strip_control
 
 HOME = Path.home()
 DB_PATH = Path(os.environ.get("T3_TICKETS_DB", HOME / ".local/state/t3-workflow/tickets.sqlite"))
@@ -163,6 +164,8 @@ MIGRATIONS = [
     ("tickets", "pull_request_number", "integer not null default 0"),
     ("tickets", "auto_merge_status", "text not null default ''"),
     ("tickets", "auto_merge_detail", "text not null default ''"),
+    ("tickets", "start_sha", "text not null default ''"),
+    ("tickets", "verify_infra_attempts", "integer not null default 0"),
 ]
 
 
@@ -534,7 +537,7 @@ class TicketStore:
         kind = "moved" if allowed else "forced"
         self._event(ticket_id, kind, f"{ticket['status']} → {status} {note}".strip())
         self.con.commit()
-        if status == "done":
+        if status in ("done", "blocked"):
             self.write_report(ticket_id)
         return self.get(ticket_id)
 
@@ -631,6 +634,14 @@ class TicketStore:
         reports_dir = Path(os.environ.get("T3_REPORTS_DIR", REPORTS_DIR))
         target = reports_dir / f"{ticket_id}.pr.md"
         target.parent.mkdir(parents=True, exist_ok=True)
+        config = self._config_optional()
+        declared = str(ticket.get("risk_tier") or "high").strip().lower() or "high"
+        risk_text = declared
+        risk_reasons: list[str] = []
+        if config:
+            risk = policy.effective_risk(ticket, self.changed_files(ticket), config)
+            risk_text = risk.tier
+            risk_reasons = list(risk.reasons)
         lines = [
             f"## {ticket_id} · {ticket['title']}",
             "",
@@ -638,8 +649,10 @@ class TicketStore:
             "",
             f"- Branch: `{branch}`",
             f"- Model profile: `{ticket['model_profile'] or 'default'}`",
-            f"- Risk tier: `{ticket.get('risk_tier') or 'high'}` · trust `{ticket.get('trust_level') or 'T0'}`",
+            f"- Risk tier: `{risk_text}` · trust `{ticket.get('trust_level') or 'T0'}`",
         ]
+        if risk_reasons:
+            lines.append(f"- Risk reasons: {'; '.join(risk_reasons)}")
         if ticket["thread_id"]:
             lines.append(f"- Thread: `{ticket['thread_id']}`")
         lines.append(f"- Remote: `{remote_url}`")
@@ -652,7 +665,7 @@ class TicketStore:
         elif view["empty"]:
             lines += ["", f"_{view['empty']}_"]
         if ticket["proof"]:
-            lines += ["", "### Test evidence", "", "```", ticket["proof"], "```"]
+            lines += ["", "### Test evidence", "", "```", strip_control(ticket["proof"]), "```"]
         if ticket["test_cmd"]:
             lines += ["", f"Test command: `{ticket['test_cmd']}`"]
         target.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -685,6 +698,11 @@ class TicketStore:
         reports_dir = Path(os.environ.get("T3_REPORTS_DIR", REPORTS_DIR))
         target = reports_dir / f"{ticket_id}.md"
         target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            config = load_config(self.config_path)
+            evidence_lib.write_manifest(self, ticket_id, config)
+        except (OSError, TicketError, ValueError):
+            pass
         ticket = self.get(ticket_id)
         events = self.events(ticket_id)
         target.write_text(self.report(ticket_id, ticket=ticket, events=events), encoding="utf-8")
@@ -698,26 +716,27 @@ class TicketStore:
         self.con.commit()
         return str(target)
 
-    def claim(self, ticket_id: str, worker: str) -> dict:
-        """Atomic claim. Returns the ticket, or raises when somebody else won."""
+    def claim(self, ticket_id: str, worker: str, start_sha: str = "") -> dict:
+        """Atomic claim. Records the workspace base SHA when supplied."""
         stamp = now()
         cursor = self.con.execute(
-            "update tickets set status='in-progress', claimed_at=?, claimed_by=?, updated_at=?"
-            " where id=? and status='ready'",
-            (stamp, worker, stamp, ticket_id),
+            "update tickets set status='in-progress', claimed_at=?, claimed_by=?,"
+            " start_sha=?, updated_at=? where id=? and status='ready'",
+            (stamp, worker, str(start_sha or ""), stamp, ticket_id),
         )
         if cursor.rowcount != 1:
             self.con.rollback()
             current = self.get(ticket_id)["status"]
             raise TicketError(f"ticket {ticket_id} cannot be claimed (current status: {current})")
-        self._event(ticket_id, "claimed", worker)
+        self._event(ticket_id, "claimed", worker + (f" base={start_sha[:12]}" if start_sha else ""))
         self.con.commit()
         return self.get(ticket_id)
 
     def attach_proof(self, ticket_id: str, ok: bool, output: str) -> dict:
         """Store test evidence: result, output tail and timestamp."""
         stamp = now()
-        proof = f"[{'PASS' if ok else 'FAIL'}] {stamp}\n{output.strip()[:4000]}"
+        clean = strip_control(output).strip()
+        proof = f"[{'PASS' if ok else 'FAIL'}] {stamp}\n{clean[:4000]}"
         self.con.execute(
             "update tickets set proof=?, updated_at=? where id=?", (proof, stamp, ticket_id)
         )
@@ -831,6 +850,14 @@ class TicketStore:
             (verdict, findings[:8000], now(), now(), ticket_id),
         )
         self._event(ticket_id, f"verify-{verdict.lower()}", findings[:200])
+        self.con.commit()
+        return self.get(ticket_id)
+
+    def set_verify_infra_attempts(self, ticket_id: str, attempts: int) -> dict:
+        self.con.execute(
+            "update tickets set verify_infra_attempts=?, updated_at=? where id=?",
+            (max(0, int(attempts)), now(), ticket_id),
+        )
         self.con.commit()
         return self.get(ticket_id)
 
@@ -1283,19 +1310,41 @@ class TicketStore:
             "empty": empty,
         }
 
-    @staticmethod
-    def report_facts(ticket: dict) -> list[tuple[str, str, bool]]:
+    def _config_optional(self) -> dict | None:
+        try:
+            return load_config(self.config_path)
+        except (OSError, TicketError, ValueError):
+            return None
+
+    def report_facts(self, ticket: dict) -> list[tuple[str, str, bool]]:
         """(label, value, monospace) for the header, in one place for both renderers."""
+        config = self._config_optional()
+        declared = str(ticket.get("risk_tier") or "high").strip().lower() or "high"
+        if config:
+            risk = policy.effective_risk(ticket, self.changed_files(ticket), config)
+            effective_risk = risk.tier
+            reasons = list(risk.reasons)
+            effective_trust = policy.effective_trust(ticket, config)
+        else:
+            effective_risk, reasons, effective_trust = declared, [], ticket.get("trust_level") or "T0"
         facts = [
             ("Status", ticket["status"], True),
             ("Project", ticket["project"], False),
             ("Model profile", ticket["model_profile"] or "(default config)", False),
             ("Priority", str(ticket["priority"]), False),
-            ("Risk tier", ticket.get("risk_tier") or "high", True),
-            ("Trust level", ticket.get("trust_level") or "T0", True),
+            ("Risk tier", effective_risk, True),
+            ("Trust level", effective_trust, True),
+            ("Verification", (ticket.get("verify_result") or "not recorded").upper()
+             if ticket.get("verify_result") else "not recorded", True),
             ("Created", ticket["created_at"], False),
             ("Updated", ticket["updated_at"], False),
         ]
+        if declared != effective_risk:
+            facts.insert(5, ("Declared risk", declared, True))
+        if reasons:
+            facts.insert(7, ("Risk reasons", "; ".join(reasons), False))
+        if ticket.get("start_sha"):
+            facts.insert(8, ("Start SHA", ticket["start_sha"], True))
         if ticket["thread_id"]:
             facts.append(("Thread", ticket["thread_id"], True))
         if ticket.get("branch"):
@@ -1459,7 +1508,7 @@ class TicketStore:
             lines += ["", f"**Approval**: `{approval}`"]
         lines += ["", "## Evidence and notes", "", ticket["note"] or "_no evidence note yet_"]
         if ticket.get("proof"):
-            lines += ["", "### Test evidence", "", "```", ticket["proof"], "```"]
+            lines += ["", "### Test evidence", "", "```", strip_control(ticket["proof"]), "```"]
         manifest = evidence_lib.load_manifest(ticket.get("evidence_path"))
         if manifest:
             lines += ["", "### Evidence manifest", ""]
@@ -1472,6 +1521,8 @@ class TicketStore:
                 f"- **Manifest**: `{ticket.get('evidence_path')}`",
                 f"- **Risk / trust**: {manifest.get('ticket', {}).get('risk_tier', '?')} / "
                 f"{manifest.get('ticket', {}).get('trust_level', '?')}",
+                f"- **Risk reasons**: {'; '.join(manifest.get('ticket', {}).get('risk_reasons') or []) or 'none'}",
+                f"- **Start SHA**: `{(manifest.get('commit') or {}).get('start_sha') or '-'}`",
                 f"- **Verify command**: `{verify.get('command') or '-'}` "
                 f"(repo-owned: {'yes' if verify.get('repo_owned') else 'no'})",
                 f"- **Test result**: {'PASS' if test.get('passed') else 'not PASS'}",
@@ -1501,7 +1552,7 @@ class TicketStore:
             for label, value, mono in self.review_facts(ticket):
                 lines.append(f"- **{label}**: {f'`{value}`' if mono else value}")
             if ticket.get("verify_findings"):
-                lines += ["", "### Findings", "", ticket["verify_findings"]]
+                lines += ["", "### Findings", "", demote_markdown_headings(ticket["verify_findings"], 2)]
         lines += ["", "## History", "", "| Time | Event | Detail |", "|---|---|---|"]
         for event in events:
             detail = one_line(event["detail"]).replace("|", "/")
@@ -1573,7 +1624,7 @@ class TicketStore:
         if approval != "none":
             evidence.append(f"<p><strong>Approval</strong>: {esc(approval)}</p>")
         if ticket.get("proof"):
-            evidence += ["<h3>Test output</h3>", f"<pre>{esc(ticket['proof'])}</pre>"]
+            evidence += ["<h3>Test output</h3>", f"<pre>{esc(strip_control(ticket['proof']))}</pre>"]
         manifest = evidence_lib.load_manifest(ticket.get("evidence_path"))
         if manifest:
             verify = manifest.get("verify_command") or {}
@@ -1587,6 +1638,8 @@ class TicketStore:
                 f"<dt>Manifest</dt><dd><code>{esc(ticket.get('evidence_path'))}</code></dd>",
                 f"<dt>Risk / trust</dt><dd>{esc(manifest.get('ticket', {}).get('risk_tier', '?'))} / "
                 f"{esc(manifest.get('ticket', {}).get('trust_level', '?'))}</dd>",
+                f"<dt>Risk reasons</dt><dd>{esc('; '.join(manifest.get('ticket', {}).get('risk_reasons') or []) or 'none')}</dd>",
+                f"<dt>Start SHA</dt><dd><code>{esc((manifest.get('commit') or {}).get('start_sha') or '-')}</code></dd>",
                 f"<dt>Verify command</dt><dd><code>{esc(verify.get('command') or '-')}</code> "
                 f"(repo-owned: {'yes' if verify.get('repo_owned') else 'no'})</dd>",
                 f"<dt>Test result</dt><dd>{'PASS' if test.get('passed') else 'not PASS'}</dd>",
@@ -1624,7 +1677,7 @@ class TicketStore:
             review.append("</dl>")
             if ticket.get("verify_findings"):
                 review += ["<h3>Findings</h3>",
-                           f'<div class="findings">{markdown_to_html(ticket["verify_findings"])}</div>']
+                           f'<div class="findings">{markdown_to_html(ticket["verify_findings"], heading_offset=2)}</div>']
             sections.append(self._report_part(
                 "review", "Independent review",
                 "A second thread, in a fresh context, judged the work against the ticket and the "
@@ -1652,9 +1705,10 @@ class TicketStore:
         links = "".join(f'<a href="#{s["id"]}">{esc(s["title"])}</a>' for s in sections)
         body: list[str] = [
             f"<h1>{esc(ticket['id'])} · {esc(ticket['title'])}</h1>",
-            '<p class="lead">The final report, generated when the ticket reached <code>done</code> '
-            "from the ticket, its evidence and its event history. The Independent review section is "
-            "one part of this record, not the whole report; nothing here is written by hand.</p>",
+            '<p class="lead">The report generated from the ticket, its evidence and its event history. '
+            "It is final when the ticket reaches <code>done</code>; blocked or in-flight tickets show "
+            "their current record. The Independent review section is one part of this record, not the "
+            "whole report; nothing here is written by hand.</p>",
             f'<nav class="toc-lite" aria-label="Report sections"><span>Jump to:</span>{links}</nav>',
         ]
         for section in sections:

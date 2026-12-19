@@ -1,6 +1,6 @@
 # Spec Delta: Ticket isolation, blocked-report honesty and board flow — V2
 
-Status: approved for implementation (owner asked to implement T-0015/T-0016/T-0017 and tune the ticket UI/flow)
+Status: implemented (2026-12-19)
 Trigger: `docs/ticket-run-audit-research.md`, `docs/next-actions-t0013-t0014-research.md`,
 `docs/ticket-workflow-ui-research.md`, and the T-0013/T-0014 incident.
 

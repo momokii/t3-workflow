@@ -26,7 +26,11 @@ enforced rather than promised, and what is deliberately out of scope.
    matches the tree is refused.
 3. **No read-only sandbox exists** in T3 0.1.9 (`docs/readonly-verifier.md`), so enforcement is evidence,
    not permissions: run anchoring, fingerprint, bounded attempts.
-4. **Retries are bounded and classified** (`docs/retry-evidence.md`, `docs/usage.md`): the failure
+4. **Workspace isolation and evidence are enforced.** A ticket claims only a clean git workspace,
+   records `start_sha`, and releases only from that base with the ticket's own change set; dirty
+   workspaces are refused, never auto-reset. Blocked tickets persist a report/evidence manifest;
+   reviewer transport failures retry within `verification.maxInfraAttempts` and keep their cause.
+   Retries are bounded and classified (`docs/retry-evidence.md`, `docs/usage.md`): the failure
    class is read from T3's `error` turn item. Transient failures (timeout, connection drop, 429, 5xx,
    DNS) retry with a counter; a usage limit, a context overflow, a missing model and a provider version
    mismatch block at once, because a retry would loop for days. Configuration errors and review
@@ -110,7 +114,8 @@ The V1 contract is in `spec/SPEC-risk-trust-v1.md` and the decision record is
 
 ## Out of scope for this effort
 
-Auto-deploy production, canary/rollback platform, deploy pipelines, automated trust promotion,
+Per-ticket git worktrees registered as separate T3 projects (clean-tree + start SHA is the V2
+guard), automatic cleanup of dirty workspaces, auto-deploy production, canary/rollback platform, deploy pipelines, automated trust promotion,
 GitHub ruleset provisioning, read-only sandbox, token/cost accounting (T3 exposes cumulative
 counters only), per-ticket model options (no CLI flag), image attachments (`thread send` is text),
 and a browser-driven test in CI (the optional smoke is documented in `docs/browser-smoke.md`).

@@ -1,20 +1,20 @@
-- [ ] Task: ANSI sanitizer + store report clarity fields
+- [x] Task: ANSI sanitizer + store report clarity fields
   - Acceptance: no ESC in proof/report/PR; effective risk + reasons; blocked report/manifest.
   - Verify: `python3 -m unittest tests.test_evidence tests.test_board tests.test_flow -v`
   - Files: tickets/text.py, tickets/store.py, tickets/evidence.py, tests
-- [ ] Task: Workspace isolation + per-ticket attribution
+- [x] Task: Workspace isolation + per-ticket attribution
   - Acceptance: dirty claim blocked; start_sha; base branch; explicit stage; own diff.
   - Verify: `python3 -m unittest tests.test_tickets tests.test_release tests.test_flow -v`
   - Files: watcher.py, tickets/store.py, tests
-- [ ] Task: Reviewer infra failure retry + blocked explainability
+- [x] Task: Reviewer infra failure retry + blocked explainability
   - Acceptance: detail preserved; bounded retry; permanent/REJECT separate; blocked report on disk.
   - Verify: `python3 -m unittest tests.test_verify tests.test_flow -v`
   - Files: watcher.py, tickets/store.py, tests
-- [ ] Task: Board test gate + honest state/accessibility flow
+- [x] Task: Board test gate + honest state/accessibility flow
   - Acceptance: visible test gate; project prefill; empty custom inline error; copy/ARIA/dark select.
   - Verify: `python3 -m unittest tests.test_board -v`; browser smoke
   - Files: board/static/index.html, board/static/guide.html, board/server.py, tests
-- [ ] Task: Docs/ADR + full verification
+- [x] Task: Docs/ADR + full verification
   - Acceptance: README/AGENTS/architecture/usage/report-structure/API updated; make check; review.
   - Verify: `make check`; T3 integration; browser smoke
   - Files: docs, spec, tasks

@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -236,11 +237,56 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(stored["status"], "blocked")
         self.assertEqual(stored["verify_verdict"], "FAILED")
 
-    def test_a_failed_reviewer_thread_blocks(self) -> None:
+    def test_a_failed_reviewer_thread_retries_then_blocks(self) -> None:
         self._attach()
         fake = FakeT3(status="failed")
+        first = watcher.verification_step(self.store, self.store.get(self.ticket["id"]), CONFIG, "/bin/true", runner=fake)
+        self.assertIn("retry 1/2", first)
+        stored = self.store.get(self.ticket["id"])
+        self.assertEqual(stored["status"], "review")
+        self.assertEqual(stored["verify_infra_attempts"], 1)
+        # The next start spends the second (final) attempt; the second failure blocks.
+        watcher.verification_step(self.store, stored, CONFIG, "/bin/true", runner=fake)
         watcher.verification_step(self.store, self.store.get(self.ticket["id"]), CONFIG, "/bin/true", runner=fake)
-        self.assertEqual(self.store.get(self.ticket["id"])["status"], "blocked")
+        stored = self.store.get(self.ticket["id"])
+        self.assertEqual(stored["status"], "blocked")
+        self.assertIn("infrastructure", stored["note"])
+
+    def test_reviewer_transport_failure_keeps_cause_and_blocks_after_budget(self) -> None:
+        self._attach()
+        db = self.tmp / "t3.sqlite"
+        con = sqlite3.connect(db)
+        con.executescript(
+            "create table orchestration_v2_projection_runs"
+            " (run_id text, thread_id text, ordinal integer, status text, payload_json text);"
+            "create table orchestration_v2_projection_turn_items"
+            " (run_id text, type text, status text, payload_json text);"
+        )
+        con.execute(
+            "insert into orchestration_v2_projection_runs values"
+            " ('run-1','rev-1',1,'failed',?)", (json.dumps({"rootNodeId": "n1"}),),
+        )
+        con.execute(
+            "insert into orchestration_v2_projection_turn_items values"
+            " ('run-1','error','failed',?)",
+            (json.dumps({"nodeId": "n1", "failure": {"class": "provider_error",
+                                                     "message": "connect timeout to reviewer"},
+                         "retry": {"attempt": 3, "maxAttempts": 3}}),),
+        )
+        con.commit(); con.close()
+        config = json.loads(json.dumps(CONFIG))
+        config["t3"] = {"dbPath": str(db)}
+        config["verification"]["maxInfraAttempts"] = 1
+        fake = FakeT3(status="failed")
+        watcher.verification_step(self.store, self.store.get(self.ticket["id"]), config, "/bin/true", runner=fake)
+        stored = self.store.get(self.ticket["id"])
+        self.assertEqual(stored["status"], "blocked")
+        self.assertIn("provider_error", stored["verify_findings"])
+        self.assertIn("connect timeout", stored["verify_findings"])
+        self.assertIn("infrastructure", stored["note"])
+        self.assertTrue(stored["report_path"])
+        self.assertTrue(stored["evidence_path"])
+        self.assertIn("provider_error", Path(stored["report_path"]).read_text())
 
     def test_a_reviewer_thread_deleted_in_t3_blocks(self) -> None:
         self._attach()
@@ -262,14 +308,17 @@ class VerificationTests(unittest.TestCase):
 
     def test_a_silent_reviewer_times_out(self) -> None:
         self._attach()
+        config = json.loads(json.dumps(CONFIG))
+        config["verification"]["maxInfraAttempts"] = 1
         self.store.con.execute(
             "update tickets set verify_started_at=? where id=?",
             ((datetime.now(timezone.utc) - timedelta(minutes=90)).isoformat(), self.ticket["id"]),
         )
         self.store.con.commit()
         fake = FakeT3(status="running")
-        watcher.verification_step(self.store, self.store.get(self.ticket["id"]), CONFIG, "/bin/true", runner=fake)
+        watcher.verification_step(self.store, self.store.get(self.ticket["id"]), config, "/bin/true", runner=fake)
         self.assertEqual(self.store.get(self.ticket["id"])["status"], "blocked")
+        self.assertIn("reviewer infrastructure failure", self.store.get(self.ticket["id"])["note"])
         self.assertEqual(fake.calls, [])  # no point asking a thread that is over budget
 
     def test_a_project_that_changed_during_review_blocks(self) -> None:

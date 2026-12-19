@@ -45,6 +45,7 @@ from outcomes import (  # noqa: E402
 )
 import evidence  # noqa: E402
 import policy  # noqa: E402
+from textutil import strip_control  # noqa: E402
 from github import GhAdapter, GitHubError  # noqa: E402
 from store import (  # noqa: E402
     CONFIG_PATH,
@@ -401,6 +402,58 @@ def send_dev_text(store: TicketStore, ticket: dict, config: dict, text: str,
 # ---------------------------------------------------------------- dev stage
 
 
+def _workspace_preflight(path: str) -> tuple[bool, str, str]:
+    """Require a clean git workspace; non-git paths keep legacy behavior.
+
+    Returns (ok, reason, head_sha). A dirty tree is refusal, never an automatic reset.
+    """
+    if not Path(path).is_dir():
+        return True, "", ""
+    code, inside = _git(["rev-parse", "--is-inside-work-tree"], path)
+    if code != 0 or inside.strip().lower() != "true":
+        return True, "", ""
+    code, status = _git(["status", "--porcelain=v1", "-uall"], path)
+    if code != 0:
+        return False, "workspace status could not be read", ""
+    if status.strip():
+        sample = ", ".join(line[3:].strip() for line in status.splitlines()[:3])
+        return False, f"workspace dirty before claim ({sample})", ""
+    code, head = _git(["rev-parse", "HEAD"], path)
+    return True, "", head.strip() if code == 0 else ""
+
+
+def _staged_workspace_paths(path: str) -> list[str]:
+    """Paths currently changed in the workspace, parsed from NUL-delimited status."""
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--porcelain=v1", "-z", "-uall"],
+            cwd=path, capture_output=True, text=True, timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise TicketError(f"cannot inspect workspace status before staging: {exc}") from exc
+    if proc.returncode != 0:
+        raise TicketError("cannot inspect workspace status before staging")
+    raw = proc.stdout or ""
+    parts = raw.split("\0")
+    paths: list[str] = []
+    index = 0
+    while index < len(parts):
+        entry = parts[index]
+        index += 1
+        if len(entry) < 4:
+            continue
+        state = entry[:2]
+        current = entry[3:]
+        if current:
+            paths.append(current)
+        if state[:1] in ("R", "C") and index < len(parts):
+            old = parts[index]
+            index += 1
+            if old:
+                paths.append(old)
+    return list(dict.fromkeys(paths))
+
+
 def run_once(
     store: TicketStore,
     config: dict,
@@ -449,7 +502,16 @@ def run_once(
             f"  prompt: {prompt.splitlines()[0][:70]}"
         )
 
-    store.claim(ticket["id"], worker)
+    workspace_ok, workspace_reason, head_sha = _workspace_preflight(
+        project_path(ticket["project"], (config.get("t3") or {}).get("dbPath"))
+    )
+    if not workspace_ok:
+        if dry_run:
+            return f"[dry-run] {ticket['id']} · {workspace_reason}"
+        store.move(ticket["id"], "blocked", workspace_reason[:200])
+        return f"{ticket['id']}: {workspace_reason} → blocked"
+
+    store.claim(ticket["id"], worker, start_sha=head_sha)
 
     if ticket.get("thread_id"):
         # The ticket carries a thread: continue it, never start a second one.
@@ -573,6 +635,14 @@ def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
             f"{ticket['id']} verification result is {verification_result} — release refused"
         )
     path = project_path(ticket["project"])
+    start_sha = str(ticket.get("start_sha") or "").strip()
+    if start_sha:
+        code, head = _git(["rev-parse", "HEAD"], path)
+        if code != 0 or head.strip() != start_sha:
+            raise TicketError(
+                f"workspace HEAD moved since claim ({head.strip()[:12] or 'unknown'} != {start_sha[:12]}); "
+                "refusing to attribute changes to this ticket"
+            )
     remote = cfg.get("remote", "origin")
     code, _ = _git(["remote", "get-url", remote], path)
     if code != 0:
@@ -591,7 +661,6 @@ def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
             raise TicketError(
                 f"{ticket['id']} has a skill/rule/feature-map change without a passing eval"
             )
-        evidence.write_manifest(store, ticket["id"], config)
         _record_release_metrics(store, ticket["id"])
         store.move(ticket["id"], "done", "release: nothing to push")
         return f"{ticket['id']}: no changes — ticket finished directly"
@@ -605,7 +674,11 @@ def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
             if code != 0:
                 raise TicketError(f"cannot switch to branch {branch}: {out[:200]}")
 
-    _git(["add", "-A"], path)
+    changed_paths = _staged_workspace_paths(path)
+    if changed_paths:
+        code, out = _git(["add", "-A", "--", *changed_paths], path)
+        if code != 0:
+            raise TicketError(f"staging failed: {out[:200]}")
     code, staged = _git(["diff", "--cached", "--name-status"], path)
     if code != 0:
         raise TicketError("cannot inspect the staged change set")
@@ -628,7 +701,12 @@ def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
     _, remote_url = _git(["remote", "get-url", remote], path)
     base = (config.get("release") or {}).get("baseBranch") or "main"
     link = compare_url(remote_url, base, branch)
-    commit_sha, files, stat = git_change_set(path, "HEAD", base)
+    change_base = start_sha or base
+    if start_sha:
+        code, _ = _git(["merge-base", "--is-ancestor", start_sha, "HEAD"], path)
+        if code != 0:
+            raise TicketError("recorded start SHA is not an ancestor of the release commit")
+    commit_sha, files, stat = git_change_set(path, "HEAD", change_base)
     if commit_sha:
         store.set_release_changes(ticket["id"], commit_sha, files, stat)
     body_path = store.write_pr_body(ticket["id"], branch, remote_url, compare_url=link)
@@ -666,7 +744,6 @@ def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
                                  "GitHub auto-merge requested after required checks")
         else:
             store.set_auto_merge(ticket["id"], "skipped", "; ".join(decision.reasons)[:1000])
-    evidence.write_manifest(store, ticket["id"], config)
     _record_release_metrics(store, ticket["id"])
     store.move(ticket["id"], "done", f"release: pushed {branch} to {remote}")
     suffix = f" · PR: {link}" if link else ""
@@ -685,6 +762,7 @@ VERIFICATION_DEFAULTS = {
     "maxAttempts": 2,
     "timeoutMinutes": 20,
     "maxDiffBytes": 60000,
+    "maxInfraAttempts": 2,
 }
 VERDICT_RE = re.compile(r"^VERDICT:\s*(ACCEPT|REJECT)$", re.IGNORECASE)
 VERDICT_TOKEN = re.compile(r"^[*_`\s]*VERDICT:\s*(ACCEPT|REJECT)[*_`\s]*[.!]?$", re.IGNORECASE)
@@ -906,6 +984,34 @@ def start_verification(store: TicketStore, ticket: dict, config: dict, t3_cli: s
     )
 
 
+def _review_infra_failure(store: TicketStore, ticket: dict, config: dict, thread_id: str,
+                          status: str, detail: str, settings: dict) -> str:
+    """Bounded retry for reviewer transport failure, then block with the real cause."""
+    failure = thread_failure(thread_id, (config.get("t3") or {}).get("dbPath"))
+    if failure:
+        detail = f"{failure.get('class') or status}: {failure.get('message') or status}"
+    detail = strip_control(detail)[:300] or status
+    attempts = int(ticket.get("verify_infra_attempts") or 0) + 1
+    store.set_verify_infra_attempts(ticket["id"], attempts)
+    max_infra = max(0, int(settings.get("maxInfraAttempts", 2) or 0))
+    max_attempts = max(1, int(settings.get("maxAttempts", 2) or 2))
+    attempt = int(ticket.get("verify_attempt") or 0)
+    permanent = bool(failure.get("permanent"))
+    if not permanent and attempts < max_infra and attempt < max_attempts:
+        store.record_verdict(ticket["id"], "FAILED", detail)
+        store.clear_verifier(ticket["id"])
+        return (
+            f"{ticket['id']}: reviewer infrastructure failure, retry "
+            f"{attempts}/{max_infra} ({detail[:100]})"
+        )
+    store.record_verdict(ticket["id"], "FAILED", detail)
+    store.move(
+        ticket["id"], "blocked",
+        f"review: reviewer infrastructure failure ({attempts}/{max_infra}): {detail[:140]}",
+    )
+    return f"{ticket['id']}: reviewer infrastructure failure → blocked ({detail[:100]})"
+
+
 def verification_step(store: TicketStore, ticket: dict, config: dict, t3_cli: str,
                       runner=subprocess.run) -> str | None:
     """Advance review. Returns a message when it handled the ticket, None when release may run."""
@@ -924,9 +1030,10 @@ def verification_step(store: TicketStore, ticket: dict, config: dict, t3_cli: st
         return start_verification(store, ticket, config, t3_cli, settings, runner=runner)
 
     if _verify_timed_out(ticket, int(settings["timeoutMinutes"])):
-        store.record_verdict(ticket_id, "TIMEOUT", f"no verdict within {settings['timeoutMinutes']} minutes")
-        store.move(ticket_id, "blocked", "review: reviewer timed out")
-        return f"{ticket_id}: review timed out → blocked"
+        return _review_infra_failure(
+            store, ticket, config, thread_id, "timeout",
+            f"no verdict within {settings['timeoutMinutes']} minutes", settings,
+        )
 
     # One `thread show` answers status, run anchors and text, so the three cannot disagree.
     data = thread_show(config, thread_id, messages=10, runner=runner)
@@ -945,9 +1052,9 @@ def verification_step(store: TicketStore, ticket: dict, config: dict, t3_cli: st
         store.move(ticket_id, "blocked", "review: reviewer is waiting for an answer")
         return f"{ticket_id}: reviewer needs input → blocked"
     if status in ("failed", "cancelled", "interrupted", "rolled_back"):
-        store.record_verdict(ticket_id, "FAILED", f"review thread status: {status}")
-        store.move(ticket_id, "blocked", f"review: reviewer {status}")
-        return f"{ticket_id}: reviewer {status} → blocked"
+        return _review_infra_failure(
+            store, ticket, config, thread_id, status, f"review thread status: {status}", settings,
+        )
     if status not in ("completed", "idle"):
         # A status this code has never seen fails closed with its own note, instead of
         # falling through to "no verdict line".

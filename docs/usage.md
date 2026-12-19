@@ -68,7 +68,7 @@ Use when an agent is already working, or when you want to continue an earlier th
 starting over.
 
 1. **Adopt thread** on the board, pick the thread from the list, and add context. Leave the test field
-   empty for automatic discovery, or choose a custom command.
+   empty for automatic discovery, or choose a repo-owned/custom command.
 2. The ticket is created as `ready` **with the thread id attached**.
 3. The watcher sends the ticket prompt **into that same thread** and records a `continued` event.
 4. The rest is identical: thread finishes → `testing` → `review` → release → `done`.
@@ -198,27 +198,28 @@ The watcher takes the lowest number first, then the oldest ticket at that priori
 
 ### Writing a test command
 
-By default a ticket has **no hand-written test command**. When it reaches `testing`, the watcher asks
-the dev thread to inspect the work, add or update tests when useful, and return exactly one line:
+The board's **Test gate** is always visible. When the selected project has a configured
+`projects.<title>.test_cmd` or a safe detected command, the field is prefilled with that command and
+its source is shown; edit it if the project needs a different repo-owned command. A command flagged
+`needs_setup` is shown as a warning but not auto-filled. The entered command runs from the project
+directory and ends with an exit code, for example `make check`, `go test ./...`, `npm test -- --run`
+or `python3 -m unittest discover -s tests`. Prefer the command CI runs. Only the last 40 lines are
+stored as proof, with terminal control sequences stripped.
+
+If no safe command exists, uncheck **Use a repo-owned or custom test command** to use automatic
+discovery: at `testing` the watcher asks the dev thread to inspect the work, add or update tests, and
+return exactly one line:
 
 ```
 TEST COMMAND: <one command for this project folder>
 ```
 
-The host then runs that command itself and uses the exit code as the proof; the agent's prose is never
-the proof. The agent chooses a shell command, so automatic discovery is for
-trusted repositories and agents; use the custom field or an approval gate when the agent or repository
-is untrusted. The wait is bounded by `limits.maxTestDiscoveryMinutes` (default 30) so a stuck thread cannot
-hold the test stage forever. This keeps the ticket simple while still allowing the model to create tests iteratively.
-
-Choose **Use a custom test command** only when you already know the command. Then the field is shown
-and accepts a command that runs from the project directory and ends with an exit code, for example
-`make check`, `go test ./...`, `npm test -- --run` or `python3 -m unittest discover -s tests`. Prefer
-the same command CI runs. Only the last 40 lines are stored as proof.
-
-The project detector still offers a suggestion when you enable the custom field; `projects.<title>.test_cmd`
-in config is also a suggestion and CLI default. It is not silently applied to new board tickets. The
-watcher never derives a command from ticket prose.
+The host still runs that command and uses the exit code as proof; the agent's prose is never proof.
+Auto-discovery is a manual fallback for trusted repositories/agents: because the agent chose the
+command, it is **not repo-owned and cannot satisfy the auto-merge gate**. The wait is bounded by
+`limits.maxTestDiscoveryMinutes` (default 30). A custom command left empty in the board is rejected
+inline; the watcher never derives a command from ticket prose. API callers that omit `test_cmd` still
+get automatic discovery.
 
 ### Context and attachments
 
@@ -251,15 +252,14 @@ A project can carry its own defaults, so creating a ticket is title + project:
 }
 ```
 
-The board applies the project's **profile** preset when selected. Its test command is only a suggestion
-when the custom field is enabled; automatic discovery is the default. `tickets/cli.py add` still uses
-`--test` / `--profile` when given. A provider/model pair in the defaults is validated like an explicit
-choice.
+The board applies the project's **profile** preset and safe test command when selected; the Test
+gate makes the chosen source explicit and editable. `tickets/cli.py add` still uses `--test` /
+`--profile` when given. A provider/model pair in the defaults is validated like an explicit choice.
 
 ### Editing and deleting
 
-- **Edit** changes the human-owned fields: title, context, custom test command, priority, attachments, preset,
-  provider/model and project. It goes through `store.update()`, is refused on a `done` ticket, needs
+- **Edit** changes the human-owned fields: title, context, test command/mode, priority, attachments, risk tier,
+  preset, provider/model and project. It goes through `store.update()`, is refused on a `done` ticket, needs
   `force` while a stage is working on it, and is recorded as an `edited` event.
 - **Delete** (board button with a confirmation, `tickets/cli.py delete T-0001 --yes`, `POST
   /api/tickets/<id>/delete` with `{"confirm": true}`) writes the report first, records a `deleted`
@@ -540,3 +540,20 @@ python3 tickets/cli.py evidence-manifest T-0001
   does it automatically before `done`.
 - `tickets/cli.py false-accept T-0001 --detail "..."` records a manually observed reviewer false
   accept for `/metrics`.
+
+## Ticket isolation, test gate and blocked reports (V2)
+
+- The board's **Test gate** is always visible. When a project has a configured command or a safe
+  detected command it is prefilled with the source; choosing automatic discovery is explicit and
+  says it is not repo-owned and cannot be used as auto-merge proof. An empty custom command is an
+  inline validation error, not a "create anyway" confirmation.
+- Before claiming a ready ticket in a git workspace, the watcher requires a clean `git status`.
+  It records `start_sha` at claim; release refuses if HEAD moved, creates the branch from that base,
+  stages only the workspace paths, and writes the ticket commit's own change set. A dirty workspace
+  blocks the ticket (`workspace dirty...`) rather than inheriting the previous ticket's work.
+- Blocked tickets get a persisted report and evidence manifest. Reviewer transport failures keep
+  the sanitized T3 failure class/message and retry only within `verification.maxInfraAttempts`
+  (default 2), then block; a missing/contradictory verdict or `VERDICT: REJECT` remains distinct.
+- Reports show declared vs effective risk and protected-path reasons, verification result separately
+  from reviewer verdict, start SHA, and ANSI-free test output. The board labels non-done reports as
+  current, not final.

@@ -70,7 +70,9 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `claimed_at`, `claimed_by` | text | set by the atomic claim |
 | `proof` | text | exit status plus output tail from the test stage |
 | `report_path`, `pr_body_path` | text | the markdown report's path (its `.html` page is written beside it) and the PR body |
-| `commit_sha`, `changed_files`, `change_stat`, `change_recorded` | text/integer | release commit and name-status/diffstat; `change_recorded=1` means the release/backfill captured the set, `0` means no release change set is known |
+| `commit_sha`, `changed_files`, `change_stat`, `change_recorded` | text/integer | release commit and ticket-owned name-status/diffstat; `change_recorded=1` means the release/backfill captured the set, `0` means no release change set is known |
+| `start_sha` | text | git HEAD recorded at claim; release must still match it and uses it as the ticket diff base |
+| `verify_infra_attempts` | integer | bounded retry count for reviewer transport failures |
 | `risk_tier`, `trust_level` | text | `low|medium|high` (default `high`) and `T0..T4` snapshot; protected paths can raise risk, project config clamps trust |
 | `verify_result`, `verify_result_detail` | text | verification skill/flow `PASS|FAIL|BLOCKED`, separate from the reviewer verdict |
 | `eval_result`, `eval_report_path` | text | eval gate result and report path for skill/rule/feature-map changes |
@@ -87,7 +89,7 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `note` | text | last human or stage note |
 | `created_at`, `updated_at` | text | ISO-8601 UTC |
 
-`events` — append-only history: `created`, `moved`, `forced`, `claimed`, `thread`, `continued`, `test-discovery`, `dev-outcome`, `dev-outcome-error`, `dev-outcome-truncated`, `changes`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`, `verify-result`, `eval`, `artifact`, `evidence`, `pull-request`, `auto-merge`, `metrics`, `false-accept`.
+`events` — append-only history: `created`, `moved`, `forced`, `claimed` (detail may include `base=<sha>`), `thread`, `continued`, `test-discovery`, `dev-outcome`, `dev-outcome-error`, `dev-outcome-truncated`, `changes`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`, `verify-result`, `eval`, `artifact`, `evidence`, `pull-request`, `auto-merge`, `metrics`, `false-accept`.
 
 `dev_outcomes` — one row per dev run: `ticket_id`, `run_id`, `ordinal`, the final assistant `text`
 (bounded) and `created_at`. The key is `(ticket_id, run_id)`, so a later review/fix run adds a row and
@@ -267,6 +269,7 @@ sequenceDiagram
     W->>G: checkout -b ticket/T-xxxx-<slug>
     W->>G: add -A && commit
     W->>G: push -u origin <branch>
+    W->>G: verify HEAD == start_sha; explicit paths only
     W->>S: set_branch + write_pr_body
     opt pullRequest.enabled
         W->>S: gh pr create → pull_request_url/number
@@ -276,10 +279,15 @@ sequenceDiagram
         W->>S: eligible? gh pr merge --auto : skipped
     end
     W->>S: write evidence manifest + metrics event
-    W->>S: move(id, done) → report written
+    W->>S: move(id, done) → report + evidence manifest written
 ```
 
-The base branch is never pushed. `compare_url()` turns an HTTPS or SSH remote into a
+The base branch is never pushed. A clean-tree claim gate blocks a ticket before claiming when the
+target git workspace has uncommitted changes; it never auto-resets user work. A blocked move also
+writes the report and evidence manifest so failures remain inspectable. The release branch starts
+from the recorded `start_sha`; committed changed files are the ticket's own delta, not earlier
+branch commits. Reviewer transport failures are retried only within `verification.maxInfraAttempts`
+and are reported separately from a REJECT verdict. `compare_url()` turns an HTTPS or SSH remote into a
 `…/compare/<base>...<branch>?expand=1` link; a local path yields no link. PR and auto-merge are
 opt-in (`release.pullRequest.enabled`, `release.autoMerge.enabled`); high-risk and protected paths
 never auto-merge, and no deploy step exists. See `docs/adr-001-risk-trust-v1.md`.

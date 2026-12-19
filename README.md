@@ -159,8 +159,9 @@ journalctl --user -u t3-watcher -f
 ### From the board
 
 - **＋ Ticket** — title, project, **harness and model chosen from T3's live catalogue** (or a preset
-  that fills both), context, multiple attachments (upload or path), an optional custom test command
-  (automatic test discovery is the default), priority (1 urgent … 5 later), and an optional approval gate.
+  that fills both), context, multiple attachments (upload or path), a visible **Test gate** (repo-owned
+  project/detected command prefilled when available; automatic discovery is an explicit fallback),
+  risk tier, priority (1 urgent … 5 later), and an optional approval gate.
 - **Register project** — writes through `t3 project add`; the path must be absolute and exist.
 - **Adopt thread** — turns an existing T3 thread into a `ready` ticket that keeps the thread; the
   watcher sends the ticket prompt into that same thread instead of starting a new one.
@@ -250,6 +251,7 @@ installation; the values below are illustrative.
 | `release.baseBranch` | used for the compare link and PR base |
 | `release.pullRequest.enabled` | create a GitHub PR via `gh` after pushing the ticket branch; default `false` |
 | `release.autoMerge.enabled` | request GitHub auto-merge when the risk × trust gate passes; default `false` |
+| `verification.maxInfraAttempts` | bounded retry for reviewer transport failures before blocking; default `2` |
 | `risk.defaultTier` | fallback ticket tier; default `high` (protected paths still force high) |
 | `trust.default`, `trust.projects` | per-project/flow trust level `T0..T4`; manual promotion via `tickets/cli.py trust` |
 | `evals.*` | eval budget (`maxRounds`, `maxWorkers`, `maxMinutes`) and judge diversity |
@@ -304,6 +306,7 @@ requires a passing eval, even when auto-merge is off. Verification results are `
 
 - Pushes are automatic, but **never to the base branch**: every release goes to `ticket/T-xxxx-<slug>` on `origin`.
 - A ticket without a `[PASS]` (passing) proof is refused; a human can still move it by hand.
+- A release starts from the ticket's recorded `start_sha`; if HEAD moved since claim, release refuses rather than attributing another ticket's work. The report's changed files are the ticket commit's own delta, while the compare link still points at the release base.
 - After the push the ticket stores `branch`, `pr_url` (a `…/compare/main...branch?expand=1` link when the remote is HTTP or SSH) and a PR body file (`T-xxxx.pr.md`) containing the summary and the test evidence.
 - Creating the pull request needs `gh` and an authenticated GitHub CLI; when
   `release.pullRequest.enabled` is false the push and compare link still work.
@@ -331,7 +334,7 @@ requires a passing eval, even when auto-merge is off. Verification results are `
 | `~/.local/state/t3-workflow/attachments/` | uploaded ticket files, token-guarded; not stored inside SQLite |
 | `~/.local/state/t3-workflow/reports/T-xxxx.md` | report, written automatically when a ticket reaches `done` |
 | `~/.local/state/t3-workflow/reports/T-xxxx.pr.md` | PR body |
-| `~/.local/state/t3-workflow/evidence/T-xxxx.json` | structured evidence manifest (override with `T3_EVIDENCE_DIR`) |
+| `~/.local/state/t3-workflow/evidence/T-xxxx.json` | structured evidence manifest, written for done and blocked tickets (override with `T3_EVIDENCE_DIR`) |
 | `~/.local/state/t3-workflow/backups/` | one snapshot: `tickets-YYYYMMDD-HHMMSS.sqlite`, a `reports-*` copy, an `attachments-*` copy and `audit-*.jsonl`; retention 7 per family |
 | `~/.local/state/t3-bridge/audit.jsonl` | every bridge command and decision; append-only |
 
@@ -444,6 +447,8 @@ docs/           architecture, API, operations
 | [docs/autonomy.md](docs/autonomy.md) | the autonomous loop: decisions, enforcement, out of scope |
 | [docs/adr-001-risk-trust-v1.md](docs/adr-001-risk-trust-v1.md) | V1 risk tier × trust level, evidence, eval and PR/auto-merge decisions |
 | [spec/SPEC-risk-trust-v1.md](spec/SPEC-risk-trust-v1.md) | V1 feature contract and success criteria |
+| [docs/adr-002-ticket-isolation-ui.md](docs/adr-002-ticket-isolation-ui.md) | V2 ticket isolation, blocked reports and test-gate decisions |
+| [spec/SPEC-ticket-flow-e2e.md](spec/SPEC-ticket-flow-e2e.md) | V2 ticket isolation/board flow contract |
 | [docs/retry-evidence.md](docs/retry-evidence.md) | what a failed run records, and which failures may retry |
 | [docs/test-command-detection.md](docs/test-command-detection.md) | what each project declares as its test command, and which declarations are safe unattended |
 | [docs/ui-live-status.md](docs/ui-live-status.md) | what a running thread actually updates, heartbeat and upload measurements |

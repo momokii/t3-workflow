@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import policy
+from textutil import strip_control
 
 HOME = Path.home()
 EVIDENCE_DIR = Path(os.environ.get("T3_EVIDENCE_DIR", HOME / ".local/state/t3-workflow/evidence"))
@@ -97,11 +98,12 @@ def build_manifest(store, ticket_id: str, config: dict) -> dict:
             "discovery": int(ticket.get("test_discovery") or 0),
         },
         "test": {
-            "proof": ticket.get("proof") or "",
+            "proof": strip_control(ticket.get("proof") or ""),
             "passed": (ticket.get("proof") or "").strip().startswith("[PASS]"),
         },
         "commit": {
             "sha": ticket.get("commit_sha") or "",
+            "start_sha": ticket.get("start_sha") or "",
             "branch": ticket.get("branch") or "",
             "compare_url": ticket.get("pr_url") or "",
             "changed_files": files,

@@ -26,7 +26,8 @@
   },
   "verification": {
     "enabled": true,
-    "maxAttempts": 2
+    "maxAttempts": 2,
+    "maxInfraAttempts": 2
   },
   "t3": {
     "cli": "/home/CHANGE_ME/.local/bin/t3",

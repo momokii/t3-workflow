@@ -150,16 +150,17 @@
 
   <section id="test-command">
     <h2>Test command</h2>
-    <p>This is the definition of "done" that a model cannot talk its way out of. By default a ticket has
-    <strong>no hand-written command</strong>. At <code>testing</code> the watcher asks the dev thread to
-    inspect the work, add or update tests when useful, and return one <code>TEST COMMAND:</code> line. The
-    <strong>watcher</strong> then runs that command itself, on this machine, in the project folder — the
-    exit code is the proof.</p>
-    <p>Choose <strong>Use a custom test command</strong> when you already know it. The repository detector
-    (<code>Makefile</code> check/test, <code>go.mod</code>, <code>package.json</code>, <code>Cargo.toml</code>,
-    pytest, <code>tests/</code>) is a suggestion only when that field is enabled. A command that needs setup
-    — a database, Docker, a browser, a watch process — is shown but never auto-filled. The watcher never
-    derives a command from ticket prose.</p>
+    <p>This is the definition of "done" that a model cannot talk its way out of. The board shows the
+    <strong>Test gate</strong> every time. When the project has a configured command or a safe detected
+    one (from <code>Makefile</code> check/test, <code>go.mod</code>, <code>package.json</code>,
+    <code>Cargo.toml</code>, pytest or <code>tests/</code>), it is prefilled and the source is shown.
+    A command that needs setup — a database, Docker, a browser, a watch process — is shown but never
+    auto-filled. The watcher never derives a command from ticket prose.</p>
+    <p>The repo-owned command is the default for the E2E workflow: it is reviewable before the work
+    exists and the host runs it with the exit code as proof. If no command is available, uncheck the
+    gate to use <strong>automatic discovery</strong>: the dev thread returns one
+    <code>TEST COMMAND:</code> line and the host runs it. Discovery is a manual fallback; it is
+    <strong>not repo-owned and cannot be used as auto-merge proof</strong>.</p>
     <table>
       <thead><tr><th>Exit code</th><th>What happens</th></tr></thead>
       <tbody>
@@ -273,9 +274,11 @@ npm test -- --run</code></pre>
     <code>GET /api/report/&lt;id&gt;</code> keeps serving the file — the evidence outlives the ticket.</p>
     <h3>Project defaults</h3>
     <p>A project can carry a test command and a preset in <code>~/.config/t3-workflow/config.json</code>
-    (<code>projects.&lt;title&gt;</code>). The dialog applies the profile when you pick the project; the test
-    command is only a suggestion when the custom field is enabled. <code>tickets/cli.py add</code> uses the
-    defaults when the flags are omitted. Automatic test discovery remains the board default.</p>
+    (<code>projects.&lt;title&gt;</code>). The board applies the profile and the configured/detected test
+    command when you pick the project (you can edit it before creating). <code>tickets/cli.py add</code>
+    uses the defaults when the flags are omitted. If the field is hidden by API callers, an omitted
+    <code>test_cmd</code> still means automatic discovery; the board always makes the chosen mode
+    explicit.</p>
   </section>
 
   <section id="priority">

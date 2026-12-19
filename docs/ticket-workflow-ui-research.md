@@ -24,7 +24,7 @@ Keep current dialogs/styles; no new dependencies.
 
 - **T-0015** supplies recorded base/start SHA and ticket-owned change set; the UI adds those only after store/API emit them. Do not present `main...HEAD` as the ticket diff meanwhile.
 - **T-0016** supplies persisted blocked report/evidence, failure class/detail and retry state; blocked cards, current-vs-final wording and the blocked-report tab depend on it. Until then live reports stay "current".
-- **T-0017** supplies effective risk+reasons, ANSI-free/compact proof and separate `verify_result`; card/list summaries and report tabs consume those fields. Frontend ships accessible slots/fallbacks now and lights up with backend fields; no backend change is claimed here.
+- **T-0017** supplies effective risk+reasons, ANSI-free/compact proof and separate `verify_result`; card/list summaries and report tabs consume those fields. Frontend ships accessible slots/fallbacks now; no backend change is claimed.
 
 ## 4. Priority and manual browser matrix
 

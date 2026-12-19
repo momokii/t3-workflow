@@ -11,10 +11,11 @@ No project test suite was executed for this document. Detection was run as a pur
 read (`tickets/project_test.py:69`), plus `sqlite3` reads through Python, `ss -ltn`,
 `docker ps`, `go env`, and `python3 -c "import pytest"`.
 
-> **Current board behavior:** detection is a suggestion, not a default. New tickets start with
-> automatic test discovery (the agent returns a `TEST COMMAND:` line); the detector is shown when
-> the custom test-command field is enabled. The watcher still runs the chosen command and judges its
-> exit code.
+> **Current board behavior (V2):** the Test gate is always visible. A configured project default or
+> a safe detected command is prefilled with its source; the owner can edit it. Automatic discovery
+> (the agent returns a `TEST COMMAND:` line) is an explicit fallback and is labelled non-repo-owned,
+> so it cannot satisfy the auto-merge gate. The watcher runs the chosen command and judges its exit
+> code. API callers that omit `test_cmd` still get automatic discovery.
 
 ## Summary
 

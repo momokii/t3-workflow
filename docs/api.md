@@ -258,9 +258,9 @@ Returns `{"ticket": {…}}`. Rejections with `409`:
 An explicit `provider`/`model` pair takes precedence over `profile`; a ticket with neither falls back
 to `defaults.profile`. A project may carry defaults (`projects.<title>` in config); `profile` and an
 explicit provider/model left out of the request are filled from them. **`test_cmd` is not auto-filled
-from project defaults**: the board starts in automatic discovery, and the detected/project command is
-only a suggestion when the custom field is enabled. `GET /api/tickets` returns the map as
-`projectDefaults` so the dialog can show that suggestion.
+from project defaults**: an omitted `test_cmd` remains automatic discovery for API callers. The
+board uses `projectDefaults` and `/api/projects` detection to prefill its visible Test gate and sends
+the chosen repo-owned command explicitly. A command flagged `needs_setup` is shown but not auto-filled.
 
 ## POST /api/tickets/<id>/edit
 
@@ -377,8 +377,10 @@ Read from T3's `statev2.sqlite`, `deleted_at is null`, ordered by title. Each en
 `package.json` script, `Cargo.toml`, pytest configuration resolved through the project's `.venv`, or a
 `tests/` directory), its `test_command_source`, and `test_command_needs_setup` when the declaration needs
 a database, Docker, a browser or a watch process. A configured `projects.<title>.test_cmd` wins and
-reports `project default`. An omitted `test_cmd` in `POST /api/tickets` is filled from the same order,
-but never from a command flagged `needs_setup`.
+reports `project default`. The board uses this to prefill the visible Test gate when a project is
+selected; a command flagged `needs_setup` is shown as a warning but not auto-filled. `POST
+/api/tickets` does **not** infer a command when `test_cmd` is omitted: an omitted/empty value still
+means automatic discovery for API callers. The board sends the chosen repo-owned command explicitly.
 
 ## GET /api/tickets/<id>/live
 

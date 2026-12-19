@@ -195,6 +195,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   dialog .check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); }
   dialog .hint { font-size: 11px; color: var(--ink-soft); margin: -2px 0 0; }
   .dialog-note { margin: 0; color: var(--ink-soft); font-size: 12px; }
+  .test-gate { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin: 10px 0; }
+  .test-gate h4 { margin: 0 0 4px; font-size: 14px; }
+  .test-gate .check { margin: 8px 0 2px; }
+  select option { background: var(--surface); color: var(--ink); }
   dialog textarea { min-height: 76px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
   dialog .check input { width: auto; margin-top: 0; }
   dialog.wide { width: min(900px, 94vw); }
@@ -692,14 +696,19 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       <div id="attachment-preview" hidden></div>
     </div>
 
-    <label class="check"><input type="checkbox" id="custom-test"> Use a custom test command</label>
-    <div id="custom-test-fields" hidden>
-      <label>Test command <input name="test_cmd" placeholder="make check" autocomplete="off" list="test-suggestions"></label>
-      <p class="hint">Run by the watcher in the project folder after the agent finishes: exit code 0 is the proof, anything else sends the ticket back. <a href="/guide#test-command">Why this field exists</a>.</p>
-      <p class="hint" id="test-source"></p>
-      <p class="hint warn" id="test-warning" hidden>A custom test command is selected but still empty.</p>
+    <div class="test-gate" role="group" aria-labelledby="test-gate-label">
+      <h4 id="test-gate-label">Test gate <span class="req" aria-hidden="true">*</span></h4>
+      <p class="hint" id="test-gate-help">How should this ticket be proven? The host runs one command after the agent finishes; exit code 0 is the proof. <a href="/guide#test-command">Why this gate exists</a>.</p>
+      <label class="check"><input type="checkbox" id="custom-test" aria-describedby="test-gate-help test-mode-help"> Use a repo-owned or custom test command</label>
+      <p class="hint" id="test-mode-help">Recommended: a project default or a command checked into the repository. Auto-discovery is a manual fallback and is <strong>not accepted as auto-merge proof</strong>.</p>
+      <div id="custom-test-fields">
+        <label>Test command <input name="test_cmd" placeholder="make check" autocomplete="off" spellcheck="false" list="test-suggestions" aria-describedby="test-command-help test-source test-warning"></label>
+        <p class="hint" id="test-command-help">Run by the watcher in the project folder after the agent finishes; anything other than exit 0 sends findings back to the dev thread.</p>
+        <p class="hint" id="test-source" role="status"></p>
+        <p class="hint warn" id="test-warning" role="alert" hidden>Enter a test command, or uncheck the box to use automatic discovery.</p>
+      </div>
+      <p class="hint" id="auto-test-hint">Automatic discovery: the agent inspects the work, adds or updates tests, and returns one <code>TEST COMMAND:</code> line. The host still runs it, but because the agent chose the command it is not repo-owned and cannot satisfy the auto-merge gate.</p>
     </div>
-    <p class="hint" id="auto-test-hint">Automatic test discovery: the agent inspects the work, adds or updates tests when useful, and returns one <code>TEST COMMAND:</code> line. The host runs that command and uses its exit code as proof.</p>
     <datalist id="test-suggestions">
       <option value="make check"></option>
       <option value="python3 -m unittest discover -s tests"></option>
@@ -765,9 +774,9 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     <p class="hint">A thread already has its harness and model, and this dialog cannot change them. The preset is stored on the ticket for the record and for the report, so pick the one that matches the thread.</p>
     <label>Additional context <textarea name="body" placeholder="What should this thread finish?"></textarea></label>
     <p class="hint">Sent into the thread verbatim, together with the title. Write the acceptance criteria here: this is the whole contract the agent receives.</p>
-    <label>Test command (optional) <input name="test_cmd" placeholder="make check" autocomplete="off" list="test-suggestions"></label>
-    <p class="hint">Runs in the project folder after the thread finishes; exit code 0 is the proof, anything else sends the ticket back. <a href="/guide#test-command">Why this field exists</a>.</p>
-    <p class="hint" id="adopt-test-warning">Leave empty to let the agent choose and add tests automatically; the host still runs the returned command.</p>
+    <label>Test command <input name="test_cmd" placeholder="make check" autocomplete="off" spellcheck="false" list="test-suggestions" aria-describedby="adopt-test-help adopt-test-warning"></label>
+    <p class="hint" id="adopt-test-help">Recommended: a repo-owned command. Runs in the project folder after the thread finishes; exit code 0 is the proof, anything else sends the ticket back. <a href="/guide#test-command">Why this gate exists</a>.</p>
+    <p class="hint" id="adopt-test-warning">Leave empty to let the agent discover one. The host runs it, but auto-discovery is not repo-owned and cannot be used as auto-merge proof.</p>
     <label>Risk tier <select name="risk_tier" required>
       <option value="low">Low — docs/typo/internal refactor</option>
       <option value="medium">Medium — feature, bug fix, additive API</option>
@@ -1085,6 +1094,13 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     proj.className = 'tag';
     proj.textContent = t.project;
     meta.appendChild(proj);
+    if (t.risk_tier) {
+      const risk = document.createElement('span');
+      risk.className = 'tag';
+      risk.textContent = `risk ${t.risk_tier}`;
+      risk.title = 'Declared risk tier; protected paths can raise the effective tier in the report';
+      meta.appendChild(risk);
+    }
     if (t.provider && t.model) {
       const choice = document.createElement('span');
       choice.className = 'tag profile';
@@ -1096,6 +1112,13 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       prof.className = 'tag profile';
       prof.textContent = t.model_profile;
       meta.appendChild(prof);
+    }
+    if (t.verify_result) {
+      const verified = document.createElement('span');
+      verified.className = 'tag';
+      verified.textContent = `verify ${t.verify_result}`;
+      verified.title = 'Recorded verification-skill/flow result; separate from the reviewer verdict and never inferred';
+      meta.appendChild(verified);
     }
     if (t.verify_verdict || t.verify_attempt) {
       const verdict = (t.verify_verdict || 'pending').toLowerCase();
@@ -1141,8 +1164,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     const report = document.createElement('a');
     report.className = 'thread';
     report.href = `/api/report/${t.id}`;
-    report.textContent = 'report';
-    report.title = 'Read the report';
+    report.textContent = t.status === 'done' ? 'report' : 'current report';
+    report.title = t.status === 'done'
+      ? 'Read the final report'
+      : 'Read the current report (not a final completion record)';
     report.addEventListener('click', (e) => { e.preventDefault(); openReport(t); });
     meta.appendChild(report);
     if (t.status !== 'done') {
@@ -1182,7 +1207,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     if (t.status === 'blocked') {
       const retry = document.createElement('p');
       retry.className = 'hint';
-      retry.textContent = 'Blocked: pick Ready in the Move control to retry, or Backlog to park it.';
+      const reason = (t.note || '').trim();
+      retry.textContent = reason
+        ? `Blocked — ${reason}. Fix the cause, then move to Ready or park it in Backlog.`
+        : 'Blocked — inspect the current report, then move to Ready to retry or Backlog to park it.';
       el.appendChild(retry);
     }
 
@@ -1504,44 +1532,57 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   }
 
   let autoTest = '';
+  let testModeTouched = false;
   const customTest = document.getElementById('custom-test');
   const customTestFields = document.getElementById('custom-test-fields');
   const autoTestHint = document.getElementById('auto-test-hint');
 
   function syncTestMode() {
+    const form = document.getElementById('form-ticket');
     const custom = customTest.checked;
-    customTestFields.hidden = !custom;
+    customTestFields.hidden = false;
+    form.test_cmd.disabled = !custom;
     autoTestHint.hidden = custom;
     if (!custom) {
-      document.getElementById('form-ticket').test_cmd.value = '';
+      form.test_cmd.value = '';
       autoTest = '';
     }
     updateTestWarning();
   }
 
   customTest.addEventListener('change', () => {
+    testModeTouched = true;
     if (customTest.checked) applyProjectDefaults(document.getElementById('form-ticket'));
     syncTestMode();
   });
 
-  function applyProjectDefaults(form) {
-    const project = form.project.value;
+  function projectTestInfo(project) {
     const defaults = ((state.projectDefaults || {})[project]) || {};
     const declared = projectCache.find((item) => item.title === project) || {};
-    const command = defaults.test_cmd || declared.test_command || '';
-    const source = defaults.test_cmd ? 'project default' : (declared.test_command_source || 'detected');
-    const needsSetup = !defaults.test_cmd && Boolean(declared.test_command_needs_setup);
-    if (customTest.checked && command && !needsSetup &&
-        (!form.test_cmd.value.trim() || form.test_cmd.value === autoTest)) {
+    return {
+      defaults,
+      command: defaults.test_cmd || declared.test_command || '',
+      source: defaults.test_cmd ? 'project default' : (declared.test_command_source || 'detected'),
+      needsSetup: !defaults.test_cmd && Boolean(declared.test_command_needs_setup),
+    };
+  }
+
+  function applyProjectDefaults(form) {
+    const project = form.project.value;
+    const { defaults, command, source, needsSetup } = projectTestInfo(project);
+    const usable = Boolean(command) && !needsSetup;
+    if (usable && (!form.test_cmd.value.trim() || form.test_cmd.value === autoTest)) {
       form.test_cmd.value = command;
       autoTest = command;
     }
-    document.getElementById('test-source').textContent = !customTest.checked || !command
-      ? ''
+    if (usable && !testModeTouched && !editingId) customTest.checked = true;
+    const sourceEl = document.getElementById('test-source');
+    sourceEl.textContent = !command
+      ? 'No project or detected command found. Type one, or uncheck the box for automatic discovery.'
       : needsSetup
         ? `Detected ${command} (${source}) but it needs setup (database, Docker or a browser). ` +
           'Type the command you trust instead of letting the watcher retry it.'
-        : `Using ${command} (${source}). Change it if this project needs something else.`;
+        : `Using ${command} (${source}). Edit it if this project needs a different repo-owned command.`;
     if (defaults.profile && !form.profile.value) {
       form.profile.value = defaults.profile;
       form.profile.dispatchEvent(new Event('change'));
@@ -1564,6 +1605,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     const note = document.getElementById('ticket-load');
     const submit = form.querySelector('button[type="submit"]');
     editingId = null;
+    testModeTouched = false;
     form.reset();
     attachmentPaths = readAttachmentDraft();
     attachmentFiles.clear();
@@ -1597,6 +1639,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       fillModels(form, preferred ? preferred.model : '');
       if (projectSel.value) form.project.value = projectSel.value;
       applyProjectDefaults(form);
+      syncTestMode();
       updateTestWarning();
       ready = enabledProviders().length > 0 && titles.length > 0;
       note.textContent = ready
@@ -1630,6 +1673,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       fillPresets(form.profile);
       ready = threads.length > 0;
       if (!ready) form.thread_id.innerHTML = '<option value="">(no recent thread)</option>';
+      else applyAdoptTestDefault();
       note.textContent = ready ? '' : 'T3 returned no recent thread.';
     } catch (err) {
       note.textContent = 'Could not load threads: ' + (err.message || err) + '. Close and try again.';
@@ -1748,6 +1792,12 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   async function openReport(ticket) {
     const dlg = document.getElementById('dlg-report');
     document.getElementById('dlg-report-title').textContent = `${ticket.id} · report`;
+    const intro = document.getElementById('report-intro');
+    intro.innerHTML = ticket.status === 'done'
+      ? 'The final report, written when the ticket reached <code>done</code>. Each tab is one section; <strong>Independent review</strong> is the reviewer\'s verdict and findings, not the whole report.'
+      : ticket.status === 'blocked'
+        ? 'The current report for a <strong>blocked</strong> ticket; this is not a completion record. Fix the cause before retrying.'
+        : 'The live report for a ticket still in progress; it becomes the final report when the ticket reaches <code>done</code>.';
     document.getElementById('report-body').textContent = '';
     document.getElementById('report-tabs').textContent = '';
     setStatus(document.getElementById('report-status'), 'Loading the report…', true);
@@ -1783,7 +1833,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
             'Showing the markdown report: no rendered page was saved for this ticket.');
         } catch {
           setStatus(document.getElementById('report-status'),
-            'Could not load the report: ' + (err.message || err));
+            'Could not load the report: ' + (err.message || err) + '. Reload the board or check the ticket report link.');
         }
       }
     }
@@ -2229,7 +2279,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   function updateTestWarning() {
     const form = document.getElementById('form-ticket');
     const warning = document.getElementById('test-warning');
-    warning.hidden = !customTest.checked || Boolean(form.test_cmd.value.trim());
+    const missing = customTest.checked && !form.test_cmd.value.trim();
+    warning.hidden = !missing;
+    form.test_cmd.setAttribute('aria-invalid', missing ? 'true' : 'false');
+    return !missing;
   }
   document.getElementById('form-ticket').test_cmd.addEventListener('input', () => {
     autoTest = '';
@@ -2241,6 +2294,16 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     document.getElementById('adopt-test-warning').hidden = Boolean(form.test_cmd.value.trim());
   }
   document.getElementById('form-adopt').test_cmd.addEventListener('input', updateAdoptWarning);
+
+  function applyAdoptTestDefault() {
+    const form = document.getElementById('form-adopt');
+    const option = form.thread_id.selectedOptions[0];
+    const project = option ? option.textContent.split(' · ')[0].trim() : '';
+    const { command, needsSetup } = projectTestInfo(project);
+    if (command && !needsSetup && !form.test_cmd.value.trim()) form.test_cmd.value = command;
+    updateAdoptWarning();
+  }
+  document.getElementById('form-adopt').thread_id.addEventListener('change', applyAdoptTestDefault);
 
   async function openEditDialog(ticket) {
     const dlg = document.getElementById('dlg-ticket');
@@ -2254,7 +2317,9 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     form.title.value = ticket.title || '';
     form.body.value = ticket.body || '';
     form.test_cmd.value = ticket.test_cmd || '';
+    autoTest = ticket.test_cmd || '';
     customTest.checked = Boolean(ticket.test_cmd);
+    testModeTouched = true;
     syncTestMode();
     form.priority.value = String(ticket.priority || 3);
     form.risk_tier.value = ticket.risk_tier || 'high';
@@ -2623,7 +2688,11 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   document.getElementById('adopt-thread').addEventListener('click', () =>
     openAdoptDialog().catch(err => say(err.message, true)));
   const ticketForm = document.getElementById('form-ticket');
-  ticketForm.project.addEventListener('change', () => { applyProjectDefaults(ticketForm); updateTestWarning(); });
+  ticketForm.project.addEventListener('change', () => {
+    applyProjectDefaults(ticketForm);
+    syncTestMode();
+    updateTestWarning();
+  });
   ticketForm.profile.addEventListener('change', () => syncPresetFields(ticketForm, true));
   ticketForm.provider.addEventListener('change', () => fillModels(ticketForm));
   ticketForm.model.addEventListener('change', describeModel);
@@ -2658,20 +2727,15 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       body: form.body.value,
       attachment_path: attachmentPaths[0] || '',
       attachments: attachmentPaths,
-      test_cmd: document.getElementById('custom-test').checked ? form.test_cmd.value : '',
+      test_cmd: customTest.checked ? form.test_cmd.value.trim() : '',
       priority: Number(form.priority.value),
       risk_tier: form.risk_tier.value,
       requires_approval: form.requires_approval.checked,
     };
-    if (!editingId && document.getElementById('custom-test').checked &&
-        !form.test_cmd.value.trim()) {
-      const proceed = await askConfirm({
-        title: 'Custom test command is empty',
-        body: 'Select automatic test discovery, or type the command the host should run.',
-        confirmLabel: 'Create anyway',
-        danger: false,
-      });
-      if (!proceed) return;
+    if (customTest.checked && !form.test_cmd.value.trim()) {
+      updateTestWarning();
+      form.test_cmd.focus();
+      return;
     }
     const submit = form.querySelector('button[type="submit"]');
     try {

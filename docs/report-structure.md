@@ -21,12 +21,12 @@ two are kept aligned by the tests that assert Result/Deliverables/empty states i
 
 | Tab | What it contains | Why it exists |
 |---|---|---|
-| **Summary** | Status, project, model profile, risk tier, trust level, timestamps, thread id, branch, changed-file totals, attachments, compare/PR link, pull-request/auto-merge state | The identifying facts and where the work is |
+| **Summary** | Status, project, model profile, declared/effective risk tier + reasons, trust level, verification result, timestamps, thread id, branch, start SHA, ticket-owned changed-file totals, attachments, compare/PR link, pull-request/auto-merge state | The identifying facts and where the work is |
 | **Test command** | The command the host ran after the thread finished | Shows what “done” was tested with |
 | **What was asked** | The ticket body/context | The original request, verbatim |
 | **Result** | The final assistant message of every dev run, in run order, labelled as agent prose, with a total-size cap | The research conclusion, recommendations and later review fixes; not host proof |
 | **Deliverables** | Branch, compare/PR link (or an explicit “no compare URL” line), release commit, changed files and diffstat | The files and branch produced by the release stage |
-| **Evidence** | Host note, approval state, test output/proof, and the structured evidence manifest (verify command/result, risk/trust, commit/files, verification result, reviewer model/verdict, eval result, artifact paths/SHA-256, auto-merge request) | Independent proof, not agent prose |
+| **Evidence** | Host note, approval state, ANSI-free test output/proof, and the structured evidence manifest (verify command/result, effective risk/trust and reasons, start SHA, commit/files, verification result, reviewer model/verdict, eval result, artifact paths/SHA-256, auto-merge request) | Independent proof, not agent prose |
 | **Independent review** | Reviewer model, review thread, verdict, attempt, start/end, findings | The second thread's judgement; one section, not the whole report |
 | **History** | Every state change and stage event in order | The audit trail |
 
@@ -49,6 +49,8 @@ report is still the final report.
 
 A deleted ticket keeps its report file; the board serves the saved page or falls back to the
 markdown. The `deleted` event keeps a row snapshot, so deletion does not destroy the evidence.
+Blocked tickets also persist a current report and evidence manifest; the board labels these as
+not final until the ticket reaches `done`.
 
 ## What is not the final report
 
