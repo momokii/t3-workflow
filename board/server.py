@@ -40,6 +40,7 @@ sys.path.insert(0, str(ROOT / "tickets"))
 
 from catalog import CatalogError, load_catalog_cached, resolve_selection  # noqa: E402
 from project_test import detect_test_command_info  # noqa: E402
+import workspace  # noqa: E402
 from store import (  # noqa: E402
     CONFIG_PATH,
     DB_PATH,
@@ -1155,6 +1156,23 @@ class Handler(BaseHTTPRequestHandler):
                 store.close()
                 self._json(409, {"error": f"ticket {ticket_id} is {ticket['status']}; nothing is waiting"})
                 return
+            start_sha = ""
+            if ticket["status"] == "blocked":
+                project = str(ticket.get("project") or "")
+                if project.startswith("/"):
+                    project_dir = project
+                else:
+                    project_dir = next(
+                        (item.get("workspace_root", "") for item in
+                         t3_projects(Path(self.t3_db_path))
+                         if str(item.get("title", "")).lower() == project.lower()),
+                        "",
+                    )
+                ok, reason, start_sha = workspace.preflight(project_dir)
+                if not ok:
+                    store.close()
+                    self._json(409, {"error": reason})
+                    return
             config = load_config(Path(self.config_path))
             cli = (config.get("t3") or {}).get("cli", str(Path.home() / ".local/bin/t3"))
             try:
@@ -1175,7 +1193,7 @@ class Handler(BaseHTTPRequestHandler):
                 store.record_event(ticket_id, "answered", text[:200])
                 if ticket["status"] == "blocked":
                     store.move(ticket_id, "ready", "answer sent to the thread")
-                    store.claim(ticket_id, "board:answer")
+                    store.claim(ticket_id, "board:answer", start_sha=start_sha)
                 result = store.get(ticket_id)
             finally:
                 store.close()

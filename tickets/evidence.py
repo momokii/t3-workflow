@@ -84,7 +84,7 @@ def build_manifest(store, ticket_id: str, config: dict) -> dict:
         "generated_at": now(),
         "ticket": {
             "id": ticket["id"],
-            "title": ticket["title"],
+            "title": strip_control(ticket["title"]),
             "project": ticket["project"],
             "status": ticket["status"],
             "risk_tier": policy.effective_risk(ticket, files, config).tier,
@@ -112,7 +112,9 @@ def build_manifest(store, ticket_id: str, config: dict) -> dict:
         },
         "verification": {
             "result": ticket.get("verify_result") or "",
-            "detail": ticket.get("verify_result_detail") or "",
+            "detail": strip_control(ticket.get("verify_result_detail") or ""),
+            "findings": strip_control(ticket.get("verify_findings") or ""),
+            "infra_attempts": int(ticket.get("verify_infra_attempts") or 0),
             "reviewer_verdict": ticket.get("verify_verdict") or "",
             "reviewer_provider": ticket.get("verify_provider") or "",
             "reviewer_model": ticket.get("verify_model") or "",

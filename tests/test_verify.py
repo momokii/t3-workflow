@@ -287,6 +287,8 @@ class VerificationTests(unittest.TestCase):
         self.assertTrue(stored["report_path"])
         self.assertTrue(stored["evidence_path"])
         self.assertIn("provider_error", Path(stored["report_path"]).read_text())
+        manifest = json.loads(Path(stored["evidence_path"]).read_text())
+        self.assertIn("provider_error", manifest["verification"]["findings"])
 
     def test_a_reviewer_thread_deleted_in_t3_blocks(self) -> None:
         self._attach()
@@ -319,6 +321,7 @@ class VerificationTests(unittest.TestCase):
         watcher.verification_step(self.store, self.store.get(self.ticket["id"]), config, "/bin/true", runner=fake)
         self.assertEqual(self.store.get(self.ticket["id"])["status"], "blocked")
         self.assertIn("reviewer infrastructure failure", self.store.get(self.ticket["id"])["note"])
+        self.assertIn("no verdict within 20 minutes", self.store.get(self.ticket["id"])["note"])
         self.assertEqual(fake.calls, [])  # no point asking a thread that is over budget
 
     def test_a_project_that_changed_during_review_blocks(self) -> None:

@@ -1304,6 +1304,43 @@ class BoardApiTests(unittest.TestCase):
         self.assertIn("use PostgreSQL", answered["detail"])
         self.assertIn("th-1", self.args_file.read_text() or "")
 
+    def test_an_answer_refuses_a_dirty_blocked_workspace_and_records_start_sha_when_clean(self) -> None:
+        os.environ["T3_ARGS_FILE"] = str(self.args_file)
+        repo = self.tmp / "answer-repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        con = sqlite3.connect(self.t3_db)
+        con.execute("update projection_projects set workspace_root=? where title='t3-workflow'", (str(repo),))
+        con.commit(); con.close()
+        con = sqlite3.connect(self.db)
+        con.execute("update tickets set status='blocked', thread_id='th-1' where id='T-0001'")
+        con.commit(); con.close()
+        (repo / "dirty.txt").write_text("unowned\n")
+        response, raw = self.request(
+            "POST", "/api/tickets/T-0001/answer",
+            {"thread": "implementation", "text": "use PostgreSQL"}, token="secret",
+        )
+        self.assertEqual(response.status, 409, raw)
+        self.assertIn("workspace dirty", raw)
+        store = TicketStore(self.db, self.config)
+        self.assertEqual(store.get("T-0001")["status"], "blocked")
+        self.assertNotIn("answered", [event["kind"] for event in store.events("T-0001")])
+        store.close()
+        (repo / "dirty.txt").unlink()
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "base"], cwd=repo, check=True)
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+        response, raw = self.request(
+            "POST", "/api/tickets/T-0001/answer",
+            {"thread": "implementation", "text": "use PostgreSQL"}, token="secret",
+        )
+        self.assertEqual(response.status, 200, raw)
+        store = TicketStore(self.db, self.config)
+        self.assertEqual(store.get("T-0001")["start_sha"], head)
+        store.close()
+
     def test_list_tickets(self) -> None:
         response, raw = self.request("GET", "/api/tickets")
         self.assertEqual(response.status, 200)

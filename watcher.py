@@ -45,6 +45,7 @@ from outcomes import (  # noqa: E402
 )
 import evidence  # noqa: E402
 import policy  # noqa: E402
+import workspace  # noqa: E402
 from textutil import strip_control  # noqa: E402
 from github import GhAdapter, GitHubError  # noqa: E402
 from store import (  # noqa: E402
@@ -403,55 +404,14 @@ def send_dev_text(store: TicketStore, ticket: dict, config: dict, text: str,
 
 
 def _workspace_preflight(path: str) -> tuple[bool, str, str]:
-    """Require a clean git workspace; non-git paths keep legacy behavior.
-
-    Returns (ok, reason, head_sha). A dirty tree is refusal, never an automatic reset.
-    """
-    if not Path(path).is_dir():
-        return True, "", ""
-    code, inside = _git(["rev-parse", "--is-inside-work-tree"], path)
-    if code != 0 or inside.strip().lower() != "true":
-        return True, "", ""
-    code, status = _git(["status", "--porcelain=v1", "-uall"], path)
-    if code != 0:
-        return False, "workspace status could not be read", ""
-    if status.strip():
-        sample = ", ".join(line[3:].strip() for line in status.splitlines()[:3])
-        return False, f"workspace dirty before claim ({sample})", ""
-    code, head = _git(["rev-parse", "HEAD"], path)
-    return True, "", head.strip() if code == 0 else ""
+    return workspace.preflight(path)
 
 
 def _staged_workspace_paths(path: str) -> list[str]:
-    """Paths currently changed in the workspace, parsed from NUL-delimited status."""
     try:
-        proc = subprocess.run(
-            ["git", "status", "--porcelain=v1", "-z", "-uall"],
-            cwd=path, capture_output=True, text=True, timeout=60,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise TicketError(f"cannot inspect workspace status before staging: {exc}") from exc
-    if proc.returncode != 0:
-        raise TicketError("cannot inspect workspace status before staging")
-    raw = proc.stdout or ""
-    parts = raw.split("\0")
-    paths: list[str] = []
-    index = 0
-    while index < len(parts):
-        entry = parts[index]
-        index += 1
-        if len(entry) < 4:
-            continue
-        state = entry[:2]
-        current = entry[3:]
-        if current:
-            paths.append(current)
-        if state[:1] in ("R", "C") and index < len(parts):
-            old = parts[index]
-            index += 1
-            if old:
-                paths.append(old)
-    return list(dict.fromkeys(paths))
+        return workspace.changed_paths(path)
+    except workspace.WorkspaceError as exc:
+        raise TicketError(str(exc)) from exc
 
 
 def run_once(
@@ -988,7 +948,7 @@ def _review_infra_failure(store: TicketStore, ticket: dict, config: dict, thread
                           status: str, detail: str, settings: dict) -> str:
     """Bounded retry for reviewer transport failure, then block with the real cause."""
     failure = thread_failure(thread_id, (config.get("t3") or {}).get("dbPath"))
-    if failure:
+    if failure and (failure.get("class") or failure.get("message")):
         detail = f"{failure.get('class') or status}: {failure.get('message') or status}"
     detail = strip_control(detail)[:300] or status
     attempts = int(ticket.get("verify_infra_attempts") or 0) + 1

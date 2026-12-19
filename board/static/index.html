@@ -1575,11 +1575,16 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     if (usable && (!form.test_cmd.value.trim() || form.test_cmd.value === autoTest)) {
       form.test_cmd.value = command;
       autoTest = command;
+    } else if (!usable && form.test_cmd.value === autoTest) {
+      form.test_cmd.value = '';
+      autoTest = '';
     }
-    if (usable && !testModeTouched && !editingId) customTest.checked = true;
+    if (!testModeTouched && !editingId) customTest.checked = usable;
     const sourceEl = document.getElementById('test-source');
     sourceEl.textContent = !command
-      ? 'No project or detected command found. Type one, or uncheck the box for automatic discovery.'
+      ? (customTest.checked
+        ? 'No project or detected command found. Type one, or uncheck the box for automatic discovery.'
+        : 'Automatic discovery selected. No project or detected command is available.')
       : needsSetup
         ? `Detected ${command} (${source}) but it needs setup (database, Docker or a browser). ` +
           'Type the command you trust instead of letting the watcher retry it.'
@@ -1798,7 +1803,9 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       ? 'The final report, written when the ticket reached <code>done</code>. Each tab is one section; <strong>Independent review</strong> is the reviewer\'s verdict and findings, not the whole report.'
       : ticket.status === 'blocked'
         ? 'The current report for a <strong>blocked</strong> ticket; this is not a completion record. Fix the cause before retrying.'
-        : 'The live report for a ticket still in progress; it becomes the final report when the ticket reaches <code>done</code>.';
+        : ['in-progress', 'testing', 'review'].includes(ticket.status)
+          ? 'The live report for a ticket still in progress; it becomes the final report when the ticket reaches <code>done</code>.'
+          : 'The current report for this ticket; it is final only after the ticket reaches <code>done</code>.';
     document.getElementById('report-body').textContent = '';
     document.getElementById('report-tabs').textContent = '';
     setStatus(document.getElementById('report-status'), 'Loading the report…', true);
@@ -1838,6 +1845,17 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
         }
       }
     }
+  }
+
+  function openReportById(id) {
+    const found = (state.tickets || []).find((item) => item.id === id);
+    if (found) {
+      openReport(found);
+      return;
+    }
+    load()
+      .then(() => openReport((state.tickets || []).find((item) => item.id === id) || { id }))
+      .catch(() => openReport({ id }));
   }
 
   let threadsCache = null;
@@ -2850,7 +2868,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   const liveHash = location.hash.match(/^#live-(T-\d+)$/);
   if (liveHash) openLive({ id: liveHash[1] });
   const reportHash = location.hash.match(/^#report-(T-\d+)$/);
-  if (reportHash) openReport({ id: reportHash[1] });
+  if (reportHash) openReportById(reportHash[1]);
   function openDeepLink(hash) {
     const opener = deepLinks[hash];
     if (!opener) return;
@@ -2881,7 +2899,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     const liveHash = location.hash.match(/^#live-(T-\d+)$/);
     if (liveHash) openLive({ id: liveHash[1] });
     const reportHash = location.hash.match(/^#report-(T-\d+)$/);
-    if (reportHash) openReport({ id: reportHash[1] });
+    if (reportHash) openReportById(reportHash[1]);
     openDeepLink(location.hash);
   });
   load().catch(err => say('load failed: ' + err.message, true));

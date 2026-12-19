@@ -213,7 +213,8 @@ def ticket_row(row) -> dict:
 
 def one_line(text: str) -> str:
     """Collapse event detail so a newline cannot become a report heading or table row."""
-    return " / ".join(part.strip() for part in str(text or "").splitlines() if part.strip())
+    clean = strip_control(text)
+    return " / ".join(part.strip() for part in clean.splitlines() if part.strip())
 
 
 def demote_markdown_headings(text: str, levels: int = 3) -> str:
@@ -531,11 +532,12 @@ class TicketStore:
         self.con.execute(
             "update tickets set status=?, updated_at=?, note=?, retry_after=?,"
             " test_discovery=case when ?='ready' then 0 else test_discovery end where id=?",
-            (status, now(), note or ticket["note"], "" if status == "ready" else ticket.get("retry_after", ""),
-             status, ticket_id),
+            (status, now(), strip_control(note) if note else ticket["note"],
+             "" if status == "ready" else ticket.get("retry_after", ""), status, ticket_id),
         )
         kind = "moved" if allowed else "forced"
-        self._event(ticket_id, kind, f"{ticket['status']} → {status} {note}".strip())
+        clean_note = strip_control(note)
+        self._event(ticket_id, kind, f"{ticket['status']} → {status} {clean_note}".strip())
         self.con.commit()
         if status in ("done", "blocked"):
             self.write_report(ticket_id)
@@ -643,9 +645,9 @@ class TicketStore:
             risk_text = risk.tier
             risk_reasons = list(risk.reasons)
         lines = [
-            f"## {ticket_id} · {ticket['title']}",
+            f"## {ticket_id} · {strip_control(ticket['title'])}",
             "",
-            ticket["body"] or "",
+            strip_control(ticket["body"]) or "",
             "",
             f"- Branch: `{branch}`",
             f"- Model profile: `{ticket['model_profile'] or 'default'}`",
@@ -844,12 +846,13 @@ class TicketStore:
         return self.get(ticket_id)
 
     def record_verdict(self, ticket_id: str, verdict: str, findings: str = "") -> dict:
+        clean = strip_control(findings)
         self.con.execute(
             "update tickets set verify_verdict=?, verify_findings=?, verify_finished_at=?, updated_at=?"
             " where id=?",
-            (verdict, findings[:8000], now(), now(), ticket_id),
+            (verdict, clean[:8000], now(), now(), ticket_id),
         )
-        self._event(ticket_id, f"verify-{verdict.lower()}", findings[:200])
+        self._event(ticket_id, f"verify-{verdict.lower()}", clean[:200])
         self.con.commit()
         return self.get(ticket_id)
 
@@ -882,7 +885,7 @@ class TicketStore:
         changed = 0
         for item in outcomes:
             run_id = str(item.get("run_id") or "").strip()
-            text = str(item.get("text") or "").strip()
+            text = strip_control(item.get("text") or "").strip()
             if not run_id or not text:
                 continue
             if len(text) > MAX_OUTCOME_CHARS:
@@ -1418,7 +1421,7 @@ class TicketStore:
                 label = ordinal or str(outcome.get("run_id") or "?")
                 parts += [
                     f"<h3>Run {escape(label)}</h3>",
-                    f'<div class="findings">{markdown_to_html(outcome.get("text") or "", heading_offset=3)}</div>',
+                    f'<div class="findings">{markdown_to_html(strip_control(outcome.get("text") or ""), heading_offset=3)}</div>',
                 ]
         else:
             parts.append(
@@ -1461,7 +1464,7 @@ class TicketStore:
         """Markdown report for a finished (or in-flight) ticket."""
         ticket = ticket or self.get(ticket_id)
         events = self.events(ticket_id) if events is None else events
-        lines = [f"# {ticket['id']} · {ticket['title']}", ""]
+        lines = [f"# {ticket['id']} · {strip_control(ticket['title'])}", ""]
         for label, value, mono in self.report_facts(ticket):
             lines.append(f"- **{label}**: {f'`{value}`' if mono else value}")
         if t3_link:
@@ -1473,7 +1476,7 @@ class TicketStore:
         if ticket["test_cmd"]:
             lines += ["", "## Test command", "", "```bash", ticket["test_cmd"], "```"]
         if ticket["body"]:
-            lines += ["", "## Description", "", ticket["body"]]
+            lines += ["", "## Description", "", strip_control(ticket["body"])]
         outcomes = self.report_outcomes(ticket_id)
         lines += ["", "## Result", ""]
         if outcomes:
@@ -1482,7 +1485,7 @@ class TicketStore:
                     lines += ["", f"_{outcome['text']}_", ""]
                     continue
                 label = str(outcome.get("ordinal") or outcome.get("run_id") or "?")
-                lines += [f"### Run {label}", "", demote_markdown_headings(outcome["text"]), ""]
+                lines += [f"### Run {label}", "", demote_markdown_headings(strip_control(outcome["text"])), ""]
         else:
             lines += ["_No dev-run outcome was captured for this ticket; open the thread or regenerate the report._", ""]
         lines += ["", "## Deliverables", ""]
@@ -1506,7 +1509,7 @@ class TicketStore:
         approval = self.approval_state(ticket_id)
         if approval != "none":
             lines += ["", f"**Approval**: `{approval}`"]
-        lines += ["", "## Evidence and notes", "", ticket["note"] or "_no evidence note yet_"]
+        lines += ["", "## Evidence and notes", "", strip_control(ticket["note"]) or "_no evidence note yet_"]
         if ticket.get("proof"):
             lines += ["", "### Test evidence", "", "```", strip_control(ticket["proof"]), "```"]
         manifest = evidence_lib.load_manifest(ticket.get("evidence_path"))
@@ -1552,7 +1555,7 @@ class TicketStore:
             for label, value, mono in self.review_facts(ticket):
                 lines.append(f"- **{label}**: {f'`{value}`' if mono else value}")
             if ticket.get("verify_findings"):
-                lines += ["", "### Findings", "", demote_markdown_headings(ticket["verify_findings"], 2)]
+                lines += ["", "### Findings", "", demote_markdown_headings(strip_control(ticket["verify_findings"]), 2)]
         lines += ["", "## History", "", "| Time | Event | Detail |", "|---|---|---|"]
         for event in events:
             detail = one_line(event["detail"]).replace("|", "/")
@@ -1614,12 +1617,12 @@ class TicketStore:
             sections.append(self._report_part(
                 "description", "What was asked",
                 "The ticket body, handed to the agent verbatim.",
-                [f"<p>{esc(ticket['body'])}</p>"],
+                [f"<p>{esc(strip_control(ticket['body']))}</p>"],
             ))
         sections.extend(self._result_sections(ticket_id, ticket))
         sections.extend(self._deliverable_section(ticket))
 
-        evidence = [f"<p>{esc(ticket['note'] or 'no evidence note yet')}</p>"]
+        evidence = [f"<p>{esc(strip_control(ticket['note']) or 'no evidence note yet')}</p>"]
         approval = self.approval_state(ticket_id)
         if approval != "none":
             evidence.append(f"<p><strong>Approval</strong>: {esc(approval)}</p>")
@@ -1677,7 +1680,7 @@ class TicketStore:
             review.append("</dl>")
             if ticket.get("verify_findings"):
                 review += ["<h3>Findings</h3>",
-                           f'<div class="findings">{markdown_to_html(ticket["verify_findings"], heading_offset=2)}</div>']
+                           f'<div class="findings">{markdown_to_html(strip_control(ticket["verify_findings"]), heading_offset=2)}</div>']
             sections.append(self._report_part(
                 "review", "Independent review",
                 "A second thread, in a fresh context, judged the work against the ticket and the "
@@ -1704,7 +1707,7 @@ class TicketStore:
         sections = self.report_sections(ticket_id, ticket=ticket, events=events)
         links = "".join(f'<a href="#{s["id"]}">{esc(s["title"])}</a>' for s in sections)
         body: list[str] = [
-            f"<h1>{esc(ticket['id'])} · {esc(ticket['title'])}</h1>",
+            f"<h1>{esc(ticket['id'])} · {esc(strip_control(ticket['title']))}</h1>",
             '<p class="lead">The report generated from the ticket, its evidence and its event history. '
             "It is final when the ticket reaches <code>done</code>; blocked or in-flight tickets show "
             "their current record. The Independent review section is one part of this record, not the "
