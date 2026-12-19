@@ -739,9 +739,9 @@ class BoardApiTests(unittest.TestCase):
         payload = json.loads(raw)
         self.assertEqual(payload["path"], str(folder.resolve()))
         self.assertIn("child", [entry["name"] for entry in payload["directories"]])
-        # outside home is allowed when the filesystem allows it (the process runs as the owner)
-        response, _ = self.request("GET", "/api/fs?path=/tmp", token="secret")
-        self.assertEqual(response.status, 200)
+        # The temp folder itself is outside home, so the outside-home path is already
+        # covered without listing all of /tmp (which can hold tens of thousands of dirs).
+        self.assertFalse(str(folder).startswith(str(Path.home()) + "/"))
         # system and hidden trees are refused before any listing
         for blocked in ("/proc", "/sys", f"{folder}/.hidden"):
             response, _ = self.request("GET", f"/api/fs?path={blocked}", token="secret")
