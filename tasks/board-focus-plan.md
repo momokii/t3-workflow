@@ -48,25 +48,25 @@ there is a trade-off, fewer visible controls and calmer hierarchy win over extra
 ## Task List
 
 ### Phase 1: Active focus and state
-- [ ] Task 1: URL state, default Active scope, Backlog/Done shelves, List parity, hidden-match hint.
-- [ ] Task 2: One-row header + overflow menu, Gate rail, flat lane layout, mobile stage switching.
+- [x] Task 1: URL state, default Active scope, Backlog/Done shelves, List parity, hidden-match hint.
+- [x] Task 2: One-row header + overflow menu, Gate rail, flat lane layout, mobile stage switching.
 
 ### Checkpoint: Quiet shell
-- [ ] Default load shows active work only with counted shelves; URL/reload/shared state works; List shares filters.
-- [ ] Header/card measurements and screenshots at 1440×900 and 390×844 confirm calmer hierarchy.
-- [ ] Focused tests + updated smoke base assertions pass; no console/CSP errors.
+- [x] Default load shows active work only with counted shelves; URL/reload/shared state works; List shares filters.
+- [x] Header/card measurements and screenshots at 1440×900 and 390×844 confirm calmer hierarchy.
+- [x] Focused tests + updated smoke base assertions pass; no console/CSP errors.
 
 ### Phase 2: Card density and honest states
-- [ ] Task 3: Compact card anatomy, contextual primary action, accessible overflow and Move control.
-- [ ] Task 4: Loading/error/empty/no-match states, mobile/accessibility polish, expanded browser smoke.
+- [x] Task 3: Compact card anatomy, contextual primary action, accessible overflow and Move control.
+- [x] Task 4: Loading/error/empty/no-match states, mobile/accessibility polish, expanded browser smoke.
 
 ### Checkpoint: Complete behavior
-- [ ] Normal cards meet height and tab-stop limits; all ticket actions remain reachable and permissioned.
-- [ ] Browser smoke passes at 390/768/1440 in light and dark with state/overflow/keyboard checks.
-- [ ] Manual visual review confirms less clutter; fix findings before docs sign-off.
+- [x] Normal cards meet height and tab-stop limits; all ticket actions remain reachable and permissioned.
+- [x] Browser smoke passes at 390/768/1440 in light and dark with state/overflow/keyboard checks.
+- [x] Manual visual review confirms less clutter; fix findings before docs sign-off.
 
 ### Phase 3: Documentation and final verification
-- [ ] Task 5: Guide/owner docs, spec status, full `make check`, browser smoke and final spec audit.
+- [x] Task 5: Guide/owner docs, spec status, full `make check`, browser smoke and final spec audit.
 
 ## Risks and Mitigations
 

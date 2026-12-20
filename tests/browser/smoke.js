@@ -26,7 +26,7 @@ const WIDTHS = (process.env.T3_SMOKE_WIDTHS || '')
   .filter((value) => Number.isInteger(value) && value > 0);
 const TIMEOUT = Number(process.env.T3_SMOKE_TIMEOUT || 15000) || 15000;
 const VIEWPORT_HEIGHT = 900;
-const SURFACES = ['board', 'report', 'brain'];
+const SURFACES = ['board', 'board-dark', 'report', 'brain'];
 
 const failures = [];
 const outcomes = [];
@@ -114,15 +114,245 @@ async function checkPresetFields(page) {
   return 'preset toggle checked';
 }
 
+function expect(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
 async function boardSurface(page) {
+  const width = page.viewportSize().width;
+  const mobile = width <= 660;
+  const activeStatuses = ['ready', 'in-progress', 'testing', 'review', 'blocked'];
+  const labels = new Set(['Backlog', 'Ready', 'In progress', 'Testing', 'Review', 'Done', 'Blocked']);
+  const selectStage = async (status) => {
+    if (!mobile) return;
+    await page.click(`#gate-rail .gate-btn[data-stage="${status}"]`);
+    await page.waitForSelector(`#board section.col[data-status="${status}"]:not([hidden])`);
+  };
+  const columns = () => page.$$eval('#board section.col', (cols) => cols.map((col) => ({
+    status: col.dataset.status, hidden: col.hidden, cards: col.querySelectorAll('article.card').length,
+  })));
+
   await page.waitForSelector('#board section.col');
-  const columns = await page.locator('#board section.col').count();
-  if (columns < 6) throw new Error(`only ${columns} status columns rendered`);
-  const cards = await page.locator('#board article.card').count();
-  const brainHref = await page.locator('#nav-brain').getAttribute('href');
-  if (brainHref !== '#brain') throw new Error(`the Second Brain link points at ${brainHref}`);
+  const data = await page.evaluate(async () => {
+    const response = await fetch('/api/tickets');
+    return response.ok ? response.json() : { tickets: [] };
+  });
+  const tickets = Array.isArray(data.tickets) ? data.tickets : [];
+  const hiddenTicket = tickets.find((ticket) => ticket.status === 'backlog' || ticket.status === 'done');
+  const dark = await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  const layout = await page.evaluate(() => {
+    const rect = (selector) => {
+      const element = document.querySelector(selector);
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return { top: Math.round(box.top), height: Math.round(box.height), width: Math.round(box.width), left: Math.round(box.left), right: Math.round(box.right) };
+    };
+    return {
+      header: rect('header.top'),
+      topWrap: rect('.top-wrap'),
+      board: rect('#board'),
+      toolbar: rect('#board-toolbar'),
+      gate: rect('#gate-rail'),
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+    };
+  });
+
+  const rendered = await columns();
+  expect(!rendered.some((col) => col.status === 'backlog' || col.status === 'done'),
+    `default Active scope leaked parked columns: ${rendered.map((col) => col.status).join(', ')}`);
+  expect(activeStatuses.every((status) => rendered.some((col) => col.status === status)),
+    `missing active status columns: ${rendered.map((col) => col.status).join(', ')}`);
+  expect(await page.locator('#toggle-backlog').count() && await page.locator('#toggle-done').count(),
+    'Backlog and Done shelves are not discoverable');
+  expect(!(await page.locator('#toggle-backlog').getAttribute('aria-pressed') !== 'false') &&
+    !(await page.locator('#toggle-done').getAttribute('aria-pressed') !== 'false'),
+  'shelves start pressed');
+  for (const label of await page.locator('#toggle-backlog, #toggle-done').allTextContents()) {
+    expect(/\d+/.test(label), `shelf count is missing: ${label}`);
+  }
+  for (const selector of ['#new-ticket', '#q', '#project', '#view-toggle', '#board-menu', '#toggle-backlog', '#toggle-done', '#theme-toggle']) {
+    expect(await page.locator(selector).isVisible(), `primary control hidden: ${selector}`);
+  }
+  for (const selector of ['#adopt-thread', '#new-project', '#check-now', '#watcher', '#timezone', '#legend', 'a[href="/guide"]']) {
+    expect(await page.locator(selector).count(), `secondary control missing: ${selector}`);
+  }
+  expect(layout.scrollWidth <= layout.innerWidth + 1,
+    `horizontal page overflow: ${layout.scrollWidth}px in ${layout.innerWidth}px`);
+  expect(layout.bg === (dark ? '#0f1115' : '#f3f5f4'),
+    `theme tokens wrong: ${layout.bg} (${dark ? 'dark' : 'light'})`);
+  if (mobile) {
+    expect(layout.header.height <= 56, `mobile header is ${layout.header.height}px (max 56)`);
+    expect(layout.board.top <= 160, `mobile board starts at ${layout.board.top}px (max 160)`);
+    const visible = rendered.filter((col) => !col.hidden);
+    expect(visible.length === 1, `mobile should show one stage, got ${visible.map((col) => col.status).join(', ')}`);
+    await selectStage('testing');
+    const switched = await columns();
+    expect(switched.filter((col) => !col.hidden).length === 1 &&
+      switched.find((col) => !col.hidden).status === 'testing',
+    'Gate rail did not switch the mobile stage');
+    await selectStage('ready');
+    const selected = await page.locator('#gate-rail .gate-btn[aria-pressed="true"]').getAttribute('data-stage');
+    expect(selected === 'ready', `Gate rail selected state is ${selected}`);
+  } else if (width > 1100) {
+    expect(layout.topWrap.height <= 64, `desktop header row is ${layout.topWrap.height}px (max 64)`);
+  }
+
+  // Header menu is discoverable, keyboard-closable and does not leak layout.
+  await page.click('#board-menu summary');
+  await page.waitForSelector('#board-menu[open]');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('board-menu').open);
+
+  if (hiddenTicket) {
+    await page.fill('#q', hiddenTicket.id);
+    await page.waitForSelector('#hidden-match-hint:not([hidden])');
+    await page.waitForSelector('#no-match:not([hidden])');
+    expect((await page.locator('#hidden-match-hint').innerText()).includes('hidden'), 'hidden-match copy is missing');
+    await page.click('#hidden-match-hint button');
+    await page.waitForSelector(`#board section.col[data-status="${hiddenTicket.status}"]:not([hidden])`);
+    expect(!(await page.locator('#no-match').isVisible()), 'no-match state stayed visible after showing a shelf');
+    expect(new URL(page.url()).searchParams.get('show') === hiddenTicket.status,
+      'hidden-match action did not update ?show');
+    await page.click('#q-clear');
+    await page.waitForFunction(() => document.getElementById('q').value === '');
+    await page.click(`#toggle-${hiddenTicket.status}`);
+    await page.waitForFunction((status) => !document.querySelector(`#board section.col[data-status="${status}"]`), hiddenTicket.status);
+  }
+
+  // No-match -> Clear filters.
+  await page.fill('#q', 'zzz-no-such-ticket');
+  await page.waitForSelector('#no-match:not([hidden])');
+  expect(await page.locator('#board').isHidden(), 'board stayed visible on no-match');
+  await page.click('#clear-filters');
+  await page.waitForSelector('#board section.col');
+  expect(await page.inputValue('#q') === '', 'Clear filters did not empty the search');
+  expect(await page.locator('#no-match').isHidden(), 'no-match stayed visible after clearing');
+
+  // Shelf plus URL + localStorage + reload.
+  const shelf = Number(await page.locator('#shelf-backlog-count').innerText()) > 0 ? 'backlog' : 'done';
+  await page.click(`#toggle-${shelf}`);
+  await page.waitForSelector(`#board section.col[data-status="${shelf}"]`);
+  expect(new URL(page.url()).searchParams.get('show') === shelf, `shelf toggle did not update ?show: ${page.url()}`);
+  expect(await page.evaluate((key) => localStorage.getItem('boardShow'), shelf) !== null, 'boardShow was not stored');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`#board section.col[data-status="${shelf}"]`, { state: 'attached' });
+  expect(await page.locator(`#toggle-${shelf}`).getAttribute('aria-pressed') === 'true', 'shelf did not restore after reload');
+  await selectStage(shelf);
+
+  // Shared URL wins over stored boardShow.
+  await page.goto(new URL('/?show=done', page.url()).href, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#board section.col[data-status="done"]', { state: 'attached' });
+  expect(await page.locator('#toggle-done').getAttribute('aria-pressed') === 'true', 'URL show=done lost to storage');
+  expect(await page.locator('#toggle-backlog').getAttribute('aria-pressed') === 'false', 'URL show=done leaked stored backlog');
+
+  // List shares the filtered scope and survives reload.
+  await page.goto(new URL(`/?show=${shelf}`, page.url()).href, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`#board section.col[data-status="${shelf}"]`, { state: 'attached' });
+  await selectStage(shelf);
+  const shelfTicket = await page.evaluate((status) => {
+    const card = document.querySelector(`#board section.col[data-status="${status}"] article.card`);
+    return card ? card.dataset.id : '';
+  }, shelf);
+  expect(Boolean(shelfTicket), `no ${shelf} ticket available for card checks`);
+  await page.fill('#q', shelfTicket);
+  await page.click('#view-toggle');
+  await page.waitForSelector('#list-view:not([hidden])');
+  expect(await page.locator('#list-view tbody tr').count() >= 1, 'List did not follow the search filter');
+  expect(new URL(page.url()).searchParams.get('view') === 'list', 'List view did not update ?view');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#list-view:not([hidden])');
+  expect(await page.locator('#list-view tbody tr').count() >= 1, 'List search did not survive reload');
+  expect(await page.inputValue('#q') === shelfTicket, 'search did not survive reload');
+  await page.click('#view-toggle');
+  await page.waitForSelector('#board section.col');
+  await page.click('#q-clear');
+  await page.waitForFunction(() => document.getElementById('q').value === '');
+  await selectStage(shelf);
+
+  // Card density, accessible actions, overflow bounds and report dialog.
+  const cardInfo = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('#board article.card')];
+    const card = cards.find((item) => !item.querySelector('.card-exception, .approval, .tag.verdict, .tag.missing')) || cards[0];
+    if (!card) return null;
+    const title = card.querySelector('.card-title-btn');
+    const original = title.textContent;
+    title.textContent = 'W'.repeat(120);
+    const height = Math.round(card.getBoundingClientRect().height);
+    title.textContent = original;
+    const focusables = [...card.querySelectorAll('a, button, input, select, summary')]
+      .filter((element) => element.getClientRects().length).length;
+    return {
+      height,
+      focusables,
+      tabindex: card.tabIndex,
+      hasFaceDelete: Boolean(card.querySelector('.card-actions > button.act, .card-actions > select')),
+      faceText: card.innerText,
+      titleLabel: title.getAttribute('aria-label') || '',
+      moreLabel: card.querySelector('.card-more > summary')?.getAttribute('aria-label') || '',
+    };
+  });
+  expect(Boolean(cardInfo), 'no card rendered for card checks');
+  expect(cardInfo.height <= 120.5, `normal card is ${cardInfo.height}px tall with a 120-character title`);
+  expect(cardInfo.tabindex < 0, 'ticket card still has a no-action tab stop');
+  expect(cardInfo.focusables <= 3, `normal card has ${cardInfo.focusables} focusable controls`);
+  expect(!cardInfo.hasFaceDelete, 'Delete or Move select is back on the card face');
+  expect(!/\brisk (low|medium|high)\b/.test(cardInfo.faceText), 'risk repeats on the card face');
+  expect(cardInfo.titleLabel.includes('Open') && cardInfo.moreLabel.includes('More actions'),
+    'card controls lack accessible names');
+
+  const firstCard = page.locator('#board article.card').first();
+  const more = firstCard.locator('.card-more > summary');
+  await more.click();
+  const morePanel = firstCard.locator('.card-more .menu-panel');
+  await morePanel.waitFor();
+  const panelBox = await morePanel.boundingBox();
+  expect(panelBox && panelBox.x >= -1 && panelBox.x + panelBox.width <= width + 1,
+    'card overflow menu leaves the viewport');
+  const moreText = await morePanel.innerText();
+  expect(moreText.includes('Open') && moreText.includes('report'), 'card overflow lacks the report action');
+  expect(moreText.includes('Delete ticket') || moreText.includes('Edit'), 'card overflow lacks ticket actions');
+  if (await firstCard.locator('.force-move > summary').count()) {
+    expect(moreText.includes('Force move'), 'card overflow lacks Force move');
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('#board article.card .card-more[open]'));
+  expect(await page.evaluate(() => document.activeElement?.matches('.card-more > summary')), 'Escape did not return focus to More');
+
+  if (await firstCard.locator('.move-menu > summary').count()) {
+    await firstCard.locator('.move-menu > summary').click();
+    await firstCard.locator('.move-menu[open] .menu-panel').waitFor();
+    const allowed = await firstCard.locator('.move-menu[open] .menu-action').allTextContents();
+    expect(allowed.length > 0 && allowed.every((label) => labels.has(label)),
+      `Move menu does not list only allowed statuses: ${allowed.join(', ')}`);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('#board article.card .move-menu[open]'));
+  }
+
+  await firstCard.locator('.card-title-btn').click();
+  await page.waitForSelector('#dlg-report[open]');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('dlg-report').open);
+
   const preset = await checkPresetFields(page);
-  return `${columns} columns, ${cards} cards, Second Brain link wired${preset ? `, ${preset}` : ''}`;
+
+  // Error state + Retry without a network console error: a 200 non-ticket payload triggers the
+  // local validation path, which must show the banner instead of a blank board.
+  await page.route('**/api/tickets', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: '{}',
+  }));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#load-error:not([hidden])');
+  expect(await page.locator('#board').isHidden(), 'error state showed a board');
+  expect(await page.locator('#empty-state').isHidden(), 'error state showed the empty-board invitation');
+  await page.unroute('**/api/tickets');
+  await page.click('#retry-load');
+  await page.waitForSelector('#board section.col');
+  expect(await page.locator('#load-error').isHidden(), 'Retry did not clear the error banner');
+
+  const renderedAgain = (await columns()).length;
+  return `Active-first board, shelves/URL/List state, card density (${cardInfo.height}px, ${cardInfo.focusables} stops), overflow/Move/report, error Retry, dark=${dark}, header=${layout.header.height}px, boardTop=${layout.board.top}px, columns=${renderedAgain}${preset ? `, ${preset}` : ''}`;
 }
 
 /** `''` when the current document fits, else the measured horizontal overflow. */
@@ -198,10 +428,13 @@ async function brainSurface(page) {
  * One page, one width, one surface. Console, page and CSP errors plus horizontal
  * overflow are collected for the whole run and reported together.
  */
-async function runSurface(browser, width, surface, url, check) {
+async function runSurface(browser, width, surface, url, check, options = {}) {
   const problems = [];
   let detail = '';
-  const context = await browser.newContext({ viewport: { width, height: VIEWPORT_HEIGHT } });
+  const context = await browser.newContext({
+    viewport: { width, height: VIEWPORT_HEIGHT },
+    colorScheme: options.colorScheme || 'light',
+  });
   try {
     await context.exposeBinding('__smokeCsp', (_source, text) => problems.push(`CSP violation: ${text}`));
     await context.addInitScript(() => {
@@ -269,6 +502,7 @@ async function main() {
   try {
     for (const width of widths) {
       await runSurface(browser, width, 'board', `${BASE_URL}/`, boardSurface);
+      await runSurface(browser, width, 'board-dark', `${BASE_URL}/`, boardSurface, { colorScheme: 'dark' });
       if (reportTicket) {
         await runSurface(
           browser, width, 'report',

@@ -1,6 +1,6 @@
 # Spec Delta: Board focus and hierarchy — V1
 
-Status: approved (2026-12-20)
+Status: implemented (2026-12-20)
 Trigger: `docs/board-ux-research.md` (read-only research, live board measured 20 Dec 2026).
 Owner note (2026-12-20): the primary lens is visual neatness and lower cognitive load; when
 trade-offs arise, prefer fewer visible controls and a calmer hierarchy over adding features.

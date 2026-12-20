@@ -1275,6 +1275,25 @@ class BoardApiTests(unittest.TestCase):
                        "renderReportTabs", "renderList"):
             self.assertIn(needle, raw)
 
+    def test_the_board_focus_shell_states_and_card_actions(self) -> None:
+        _, raw = self.request("GET", "/")
+        for marker in (
+            'class="top-wrap"', 'id="board-toolbar"', 'id="toggle-backlog"', 'id="toggle-done"',
+            'id="q-clear"', 'id="result-count"', 'id="gate-rail"', 'id="board-scroll"',
+            'id="board-status"', 'id="load-error"', 'id="retry-load"', 'id="empty-state"',
+            'id="empty-new-ticket"', 'id="no-match"', 'id="clear-filters"', 'id="blocked-alert"',
+            'id="hidden-match-hint"', 'aria-label="Show parked or finished columns"',
+            "const ACTIVE_STATUSES = ['ready','in-progress','testing','review','blocked']",
+            "function writeBoardUrl", "function renderGateRail", "function renderBoard",
+            "function renderHiddenHint", "card-title-btn", "more-button",
+        ):
+            self.assertIn(marker, raw)
+        self.assertNotRegex(raw, r"\bel\.tabIndex\s*=")
+        self.assertNotIn("projectSel.addEventListener('change', render)", raw)
+        self.assertIn("projectSel.addEventListener('change', () =>", raw)
+        # The legend copy moved into the dialog so the board itself stays quiet.
+        self.assertIn('class="hint board-note"', raw)
+
     def test_findings_are_rendered_but_escaped(self) -> None:
         store = TicketStore(self.db, self.config)
         store.attach_verifier("T-0001", "rev-1", "run-1", "pi", "m", "base")

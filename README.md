@@ -45,7 +45,7 @@ Everything runs on one machine, without a daemon on the target side of T3 and wi
 | `tickets/store.py` | SQLite source of truth: tickets, allowed transitions, atomic claim, approvals, proofs, reports, edits and deletions |
 | `watcher.py` | Four stages: start a thread for `ready` tickets, test `testing` tickets, review `review` tickets with a fresh thread, release on `VERDICT: ACCEPT`; optional PR and GitHub auto-merge for eligible low/medium changes |
 | `bridge/t3_bridge.py` | Telegram ⇄ T3 over long polling: read, send, create tickets, decide approvals |
-| `board/` | Local kanban on the tailnet: drag and drop, per-card move control, approvals, ticket and project creation, thread adoption, and a read-only **Second Brain** view of the vault |
+| `board/` | Local kanban on the tailnet: an Active-first board with counted Backlog/Done shelves, compact cards with drag and an accessible Move control, approvals, ticket and project creation, thread adoption, and a read-only **Second Brain** view of the vault |
 | `scripts/alert.py` | One Telegram message when a `t3-*` unit fails |
 
 T3 keeps owning threads and projects; this repository owns the queue, the evidence and the release step. The board reads T3's `statev2.sqlite` to list projects and recent threads, and can adopt an existing thread as an `in-progress` ticket.
@@ -165,13 +165,15 @@ journalctl --user -u t3-watcher -f
 - **Register project** — writes through `t3 project add`; the path must be absolute and exist.
 - **Adopt thread** — turns an existing T3 thread into a `ready` ticket that keeps the thread; the
   watcher sends the ticket prompt into that same thread instead of starting a new one.
-- Drag a card between columns, or use the card's **Move** control (a single-pointer alternative required by WCAG 2.2 SC 2.5.7). **Force move** bypasses the state machine and is recorded as a `forced` event.
+- The board opens on **Active** (Ready, In progress, Testing, Review, Blocked). Backlog and Done stay as counted shelves in the toolbar and appear only when toggled; search, project and scope survive reloads in the URL, and List applies the same filters. On a phone the stage rail shows one active stage at a time.
+- A card shows its id, two-line title, project, priority and exceptions. The title opens the report; one contextual action is visible (**Move**, **Retry**, **Live** or **History**) and **More actions** holds the report, thread details, Edit, **Force move…**, Delete and the normal metadata. Drag a card between columns, or use **Move** as the keyboard/single-pointer alternative required by WCAG 2.2 SC 2.5.7. **Force move…** bypasses the state machine and is recorded as a `forced` event.
+- Loading, an initial load failure with **Retry**, an empty queue, no matches and hidden search matches each have their own state; blocked tickets raise a short alert with a **Review blocked** button.
 - **Report** opens the **final report** written at `done`: a tabbed reader (Summary, Test command,
   What was asked, Result, Deliverables, Evidence, Independent review, History) with the full page and
   raw markdown one click away. Result is the agent's per-run conclusion; Deliverables holds the branch,
   compare link and changed files; Independent review is one section, not the whole report; `/#list`,
-  `/#live-T-xxxx` and `/#report-T-xxxx` are deep links. Blocked cards offer **retry**, open cards
-  **delete** (the report and a snapshot are kept).
+  `/#live-T-xxxx` and `/#report-T-xxxx` are deep links. Blocked cards offer **Retry**; **Delete ticket**
+  lives in **More actions** with a confirmation and keeps the report and a snapshot.
 - **Second Brain** (`/#brain`) is a separate destination: a searchable note list plus an interactive
   graph of `~/brain`, read-only and token-guarded. Hover information, a graph-options help dialog,
   Preview/Raw Markdown, scrollable backlinks and a light/dark/system theme button are included. Desktop splits

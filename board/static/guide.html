@@ -99,8 +99,8 @@
   server you do not own; every step is a script on this machine.</p>
 
   <figure class="shot">
-    <img src="/static/shots/board.png" alt="The board: seven columns from Backlog to Blocked, each card showing its id, priority, project, profile and the release controls." width="1280" height="820" loading="lazy" decoding="async">
-    <figcaption>The board is the queue. Cards move by dragging or with the <strong>Move</strong> control; the header shows how many tickets sit in each status.</figcaption>
+    <img src="/static/shots/board.png" alt="The Active-first board: Ready, In progress, Testing, Review and Blocked columns, with a counted Backlog shelf toggled open and compact cards showing id, title, project and Move/More controls." width="1440" height="900" loading="lazy" decoding="async">
+    <figcaption>The board opens on Active work. Backlog and Done are counted shelves you can show when needed; each compact card has a title report link, one contextual action and <strong>More</strong> for everything else.</figcaption>
   </figure>
 
   <nav class="toc" aria-labelledby="toc-title">
@@ -145,7 +145,7 @@
       </tbody>
     </table>
     <p class="note">A ticket in <code>blocked</code> either waits for a quota window it scheduled, or waits for
-    you: fix the cause and use <strong>Move → Ready</strong>. The note and the event history keep the reason.</p>
+    you: fix the cause and use <strong>Retry</strong> (or <strong>More → Force move…</strong> for an override). The note and the event history keep the reason.</p>
   </section>
 
   <section id="test-command">
@@ -201,16 +201,29 @@ npm test -- --run</code></pre>
 
   <section id="fields">
     <h2>What each ticket field does</h2>
-    <p>The header shows when the watcher last checked and turns amber when that is stale; <strong>Check
-    now</strong> runs one step immediately. The live modal selects between the implementation and review
-    thread, shows their steps and messages in one timeline, and lets you answer a thread that is waiting.
-    Timestamps follow the header's time-zone selector; the API stays UTC. The watcher titles its threads
-    with the ticket id, so they are recognisable in T3 itself. Every card carries a stage line (queued,
-    running the test command, starting the reviewer, reviewer running, or the thread's last step and age)
-    and a <strong>live</strong> control — <strong>history</strong> once done —
-    that follows the thread's turn items and messages. The <strong>List</strong> switch shows the same
-    tickets as a table; blocked cards have <strong>retry</strong>, open cards have <strong>delete</strong>. The report is split into Summary, Test command, What was asked, Evidence,
-    Independent review and History, each with a sentence saying what it proves.</p>
+    <p>The board opens on <strong>Active</strong> (Ready, In progress, Testing, Review, Blocked). Backlog and
+    Done stay out of the way as counted shelves in the toolbar; showing one adds its column and updates
+    <code>?show=</code>, which survives reloads and shared URLs. Search (<code>?q=</code>), project
+    (<code>?project=</code>) and <code>?view=list</code> follow the same URL-first rule, and Board and List
+    use the same filters. A search matching only hidden tickets offers the shelf that contains them. On a
+    phone the stage rail switches one stage at a time.</p>
+    <p>The <strong>More</strong> menu holds Adopt thread, Register project, Check now, the watcher
+    heartbeat, the time zone selector, Board legend and Guide. The heartbeat turns amber when stale;
+    <strong>Check now</strong> runs one step immediately. Timestamps follow the time-zone selector; the API
+    stays UTC. The watcher titles its threads with the ticket id, so they are recognisable in T3 itself.
+    The live modal selects between the implementation and review thread, shows their steps and messages
+    in one timeline, and lets you answer a thread that is waiting.</p>
+    <p>A card shows its id, two-line title, project, p1/p2 priority and only exceptions (blocked reason,
+    pending approval, failed/rejected review, verification failure or missing project). The title opens
+    the report; one context action is visible (<strong>Move</strong> with only state-machine transitions,
+    <strong>Retry</strong> for blocked, <strong>Live</strong> while running, <strong>History</strong> once
+    done), and <strong>More actions</strong> holds the report, thread details, Edit, Force move…, Delete
+    and normal metadata. Drag still works; Move is the keyboard/single-pointer alternative. Running cards
+    carry a stage line (test running, reviewer starting/running, or the thread's last step and age). The
+    <strong>List</strong> switch shows the same filtered tickets as a table. Loading, load failure with
+    <strong>Retry</strong>, an empty queue, no matches and hidden matches each have their own state. The
+    report is split into Summary, Test command, What was asked, Evidence, Independent review and History,
+    each with a sentence saying what it proves.</p>
     <p class="note">The <strong>report</strong> is the final record written when the ticket reaches
     <code>done</code>: Summary, Test command, What was asked, Evidence, Independent review and History.
     <strong>Independent review</strong> is one tab (the reviewer's verdict/findings); the host proof lives in
@@ -339,7 +352,7 @@ npm test -- --run</code></pre>
       reason in the note; nothing is retried silently.</li>
       <li>Release pushes <code>ticket/T-xxxx-…</code> to <code>origin</code> and never the base branch; a
       repository without a remote fails loudly and the ticket stays in <code>review</code>.</li>
-      <li><strong>Force move</strong> is the human override. It skips the state machine and is recorded as a
+      <li><strong>More → Force move…</strong> is the human override. It skips the state machine and is recorded as a
       <code>forced</code> event, so a report can tell a decision from a normal transition.</li>
     </ul>
   </section>
@@ -425,8 +438,9 @@ npm test -- --run</code></pre>
   <section id="second-brain">
     <h2>Second Brain</h2>
     <p><strong>Second Brain</strong> in the header opens a read-only view of the <code>~/brain</code> vault
-    at <code>/#brain</code>. It is separate from the ticket queue: the ticket toolbar is hidden, the brand,
-    Guide link and board navigation stay, and <strong>Board</strong> returns to the queue.</p>
+    at <code>/#brain</code>. It is separate from the ticket queue: the ticket toolbar and <strong>More</strong>
+    menu are hidden, the brand, Board/Second Brain navigation and theme button stay, the view has its own
+    Guide link, and <strong>Board</strong> returns to the queue.</p>
     <figure class="shot">
       <img src="/static/shots/brain.png" alt="The Second Brain view: a sortable note list on the left and the vault graph on the right, with search, zone, type and project filters." width="1440" height="900" loading="lazy" decoding="async">
       <figcaption>Notes on the left, links on the right. The list is the text alternative to the canvas

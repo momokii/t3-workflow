@@ -261,51 +261,77 @@ gate makes the chosen source explicit and editable. `tickets/cli.py add` still u
 - **Edit** changes the human-owned fields: title, context, test command/mode, priority, attachments, risk tier,
   preset, provider/model and project. It goes through `store.update()`, is refused on a `done` ticket, needs
   `force` while a stage is working on it, and is recorded as an `edited` event.
-- **Delete** (board button with a confirmation, `tickets/cli.py delete T-0001 --yes`, `POST
-  /api/tickets/<id>/delete` with `{"confirm": true}`) writes the report first, records a `deleted`
-  event with a snapshot of the row, then removes it. `GET /api/report/<id>` keeps serving the file, so
-  the evidence outlives the ticket.
+- **Delete ticket** in a card's **More actions** menu (or `tickets/cli.py delete T-0001 --yes`, `POST
+  /api/tickets/<id>/delete` with `{"confirm": true}`) asks for confirmation, writes the report first,
+  records a `deleted` event with a snapshot of the row, then removes it. `GET /api/report/<id>` keeps
+  serving the file, so the evidence outlives the ticket.
 
-### Watching the watcher
+### The board, scopes and cards
 
-The header is grouped: ticket actions, watcher/operations, then search, project and **time zone**.
-Timestamps are stored and returned in UTC; the selector only changes the display (UTC, WIB, WITA, WIT or
-the browser's zone) and is remembered. A thread started by the watcher is titled `<ticket id> · <title>`
-(and `<ticket id> · review · …` for the reviewer), so T3's own sidebar shows which threads belong to the
+The first load opens the **Active** board: Ready, In progress, Testing, Review and Blocked. Backlog and
+Done stay out of the way as counted shelves in the toolbar (`Backlog 7`, `Done 6`); clicking a shelf adds
+that column and sets `?show=backlog`, `?show=done` or `?show=backlog,done`. The URL wins over stored
+state, and reloads restore the choice; search (`?q=…`), project (`?project=…`) and view (`?view=list`)
+follow the same URL-first rule. A search that only matches hidden Backlog/Done tickets says so and
+offers to show that shelf; search and project filter Board and List identically. On a phone the stage
+rail shows one active stage at a time and a selected shelf becomes the visible stage. A top row of
+columns plus a long stage rail scroll horizontally inside the board, never the page.
+
+The header holds the brand, Board/Second Brain links, **＋ Ticket**, a **More** menu (Adopt thread,
+Register project, Check now, watcher heartbeat, time zone, Board legend, Guide) and the theme button.
+The toolbar below it (inline on wide screens) holds search with a Clear button and match count, the
+project filter, the Backlog/Done shelves and the Board/List switch. Timestamps are stored and returned in
+UTC; the **Time zone** selector only changes the display (UTC, WIB, WITA, WIT or the browser's zone) and is
+remembered. A thread started by the watcher is titled `<ticket id> · <title>` (and
+`<ticket id> · review · …` for the reviewer), so T3's own sidebar shows which threads belong to the
 automation.
 
-The header carries the watcher's heartbeat (`watcher: 12s ago`), written by every loop and by a
+The **More** menu carries the watcher's heartbeat (`watcher: 12s ago`), written by every loop and by a
 one-shot step. While a step runs it says `checking (Ns)` — a step may legitimately take the test timeout,
 so that is not called stale until 2 000 seconds. Otherwise it turns amber with `(stale)` after three
 intervals, and its tooltip carries the last message. **Check now** runs `watcher.py --once` immediately
-(the claim is atomic, so it cannot double-start a ticket) and shows its last line. Cards for tickets with
-a thread gain a **history** control once done. The live modal has a thread selector (implementation or
-review), merges that thread's steps and messages in time order, and — when the thread is `waiting` —
-offers an answer box that sends the reply and resumes the ticket without re-sending the prompt. Every
-ticket's card carries a stage line: `queued for
-the watcher`, `running the test command…`, `review queued — starting the reviewer…`, `reviewer running ·
-…`, or `thread running · command execution · 3s ago`. The **list** switch in the header shows the same
-tickets as a table (id, title, status, priority, project, review, updated, actions), keeps the status
-counts and pending-approval buttons, and remembers the choice. Blocked cards have **retry** (back to
-Ready). **delete** is offered on backlog, ready, blocked and done tickets — never while a stage holds the
-ticket — and always keeps the report and a snapshot. A live modal follows the thread every five seconds — the last turn items
-(what it is doing now) and messages (what it said) — stops when closed or after three failures, pauses
-while the tab is hidden, and keeps a manual Refresh. The log is not an `aria-live` region, so a poll does
-not re-announce the conversation; the status line announces the change instead.
+(the claim is atomic, so it cannot double-start a ticket) and shows its last line.
+
+A card shows the id, a two-line title, the project, p1/p2 priority and only exceptions (blocked reason,
+pending approval, failed/rejected review, verification failure or missing project). The title opens the
+report; one context action is visible (**Move** with only state-machine transitions, **Retry** for
+blocked, **Live** while a thread runs, **History** once done), and **More actions** holds the report,
+thread details, Edit, Force move…, Delete and the normal metadata (priority/profile/risk/verification).
+Delete is offered on backlog, ready, blocked and done tickets — never while a stage holds the ticket —
+always keeps the report and a snapshot, and asks for confirmation. Every card still supports
+drag-and-drop; the Move control is the keyboard/single-pointer alternative. A running card carries a
+stage line (`running the test command…`, `review queued — starting the reviewer…`, `reviewer running · …`,
+or `thread running · command execution · 3s ago`).
+
+The **List** switch shows the same filtered envelope as a table (id, title, status, priority, project,
+review, updated, actions), remembering the choice. Pending approvals stay on the card with Approve and
+Reject. The live modal has a thread selector (implementation or review), merges that thread's steps and
+messages in time order, and — when the thread is `waiting` — offers an answer box that sends the reply
+and resumes the ticket without re-sending the prompt. A live modal follows the thread every five
+seconds — the last turn items (what it is doing now) and messages (what it said) — stops when closed or
+after three failures, pauses while the tab is hidden, and keeps a manual Refresh. The log is not an
+`aria-live` region, so a poll does not re-announce the conversation; the status line announces the
+change instead.
+
+Loading shows a status line; a failed initial load shows an error banner with **Retry** instead of an
+empty board. An empty queue offers **New ticket**, a filtered miss offers **Clear filters**, and hidden
+search matches offer the shelf that contains them. Blocked tickets also raise a short "needs a person"
+row with a **Review blocked** button when the Blocked count is non-zero.
 
 ### Reading in the board
 
-The header's **?** button opens a legend: what each column means, what `p1…p5` are, what the review
-badges say and what the move controls do — written for a phone, where hover does not exist. `/#projects`
-and `/#legend` open those dialogs directly (used for support links and screenshots).
+The **More** menu's **Board legend** button opens the legend: what each column means, what `p1…p5` are,
+what the review badges say and what the move controls do — written for a phone, where hover does not
+exist. `/#projects`, `/#legend`, `/#list` and `/#report-<id>` open those dialogs directly (used for
+support links and screenshots).
 
-- **report** on a card opens the **final report** reader: the whole record written at `done`, with a tab per section. The default tab is Summary; **Independent review** is the reviewer's verdict/findings, while **Evidence** holds the host's test proof — neither one is the whole report. The tabs are Summary, Test command, What was asked, Result, Deliverables, Evidence, Independent review and History; **Open full page** and **Open raw markdown** are one click away. A ticket deleted before sections existed still opens: the saved page's content is
+- **report** (the card title or **Open report** in More actions) opens the **final report** reader: the whole record written at `done`, with a tab per section. The default tab is Summary; **Independent review** is the reviewer's verdict/findings, while **Evidence** holds the host's test proof — neither one is the whole report. The tabs are Summary, Test command, What was asked, Result, Deliverables, Evidence, Independent review and History; **Open full page** and **Open raw markdown** are one click away. A ticket deleted before sections existed still opens: the saved page's content is
   shown, or the markdown if that page is missing. On `done` a standalone
   HTML page is written next to the markdown and sent to Telegram as the report document — that page is
   the lightweight, proper report; a PDF would only add a renderer. A report written before the page
   existed (or a ticket deleted before it) still opens: the dialog takes the saved page's `<main>` content,
   and falls back to the markdown only when that page is missing.
-- **thread** opens the thread's details — title, project, status, created time and the raw id — from
+- **thread** (in **More actions** when the ticket has a thread) opens the thread's details — title, project, status, created time and the raw id — from
   T3's own list, with a copy button. The board mirrors a thread; it does not own it.
 - **Drop one or more files** onto the attachment zone to copy them here (up to 20 MB each,
   token-guarded). Newly uploaded images show a thumbnail; saved paths show the file name and size. Every
@@ -330,7 +356,8 @@ and `/#legend` open those dialogs directly (used for support links and screensho
 Every request moves a thin progress bar at the top of the page, and the control that started it shows a
 spinner and disables itself, so a slow call never looks like a dead button. Errors that belong to a
 dialog appear **inside it** and leave the form intact (registering a folder that is already a T3 project
-says which project owns it, instead of a raw CLI error).
+says which project owns it, instead of a raw CLI error). A failed board load shows an error banner with
+**Retry** above the board area; it never masquerades as an empty queue.
 
 ### The test command, and when it can wait
 

@@ -14,10 +14,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
 <style>
   :root {
     color-scheme: light;
-    --bg: #f6f7f9;
+    --bg: #f3f5f4;
     --surface: #ffffff;
     --surface-2: #eef1f5;
-    --ink: #16181d;
+    --ink: #141b1d;
     --ink-soft: #5b6472;
     --line: #dfe3ea;
     --accent: #4f46e5;
@@ -317,7 +317,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .app-nav a:hover { color: var(--ink); }
   .app-nav a[aria-current="page"] { background: var(--surface); color: var(--ink);
     box-shadow: 0 1px 2px rgba(16, 24, 40, .08); }
-  .route-brain .controls, .route-brain .counts { display: none; }
+  .route-brain .controls, .route-brain .counts, .route-brain .board-only { display: none !important; }
   .route-brain .board, .route-brain .list-wrap, .route-brain main > .hint { display: none !important; }
   .route-brain footer { display: none; }
 
@@ -501,62 +501,237 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     .brain-table th:nth-child(1), .brain-table td:nth-child(1) { width: 64%; }
     .brain-table th:nth-child(3), .brain-table td:nth-child(3) { width: 36%; }
   }
+
+  /* ------------------------------------------------ board focus layout (V1) */
+  .top-wrap { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .top-row { max-width: 1600px; margin: 0 auto; padding: 8px 18px; display: flex; align-items: center; gap: 12px; min-height: 56px; }
+  header.top { position: static; flex: 0 0 auto; background: transparent; border: 0; backdrop-filter: none; }
+  .bar { max-width: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
+  .brand { gap: 7px; font-size: 15px; white-space: nowrap; }
+  .brand span { color: var(--ink-soft); font-weight: 450; }
+  .app-nav { flex: none; }
+  .header-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+  .theme-toggle { flex: none; }
+  .board-toolbar { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+  .search-wrap { position: relative; display: flex; align-items: center; flex: 1 1 190px; min-width: 110px; max-width: 260px; }
+  .search-wrap input[type="search"] { width: 100%; min-width: 0; padding: 7px 28px 7px 10px; font-size: 13px; border-radius: 8px; background: var(--surface-2); }
+  .search-wrap .clear-btn { position: absolute; right: 3px; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-soft); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+  .search-wrap .clear-btn:hover { color: var(--ink); background: var(--line); }
+  .board-toolbar .filter { font-size: 13px; padding: 7px 8px; border-radius: 8px; min-width: 0; max-width: 160px; background: var(--surface-2); }
+  .board-toolbar #project { width: 128px; }
+  .shelf-toggles { display: flex; gap: 4px; flex: none; }
+  .shelf-toggle { padding: 6px 8px; font-size: 12px; border-radius: 7px; background: transparent; color: var(--ink-soft); }
+  .shelf-toggle[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--accent); }
+  .shelf-toggle .n { font-size: 11px; font-variant-numeric: tabular-nums; margin-left: 2px; }
+  .result-count { font-size: 11px; color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .menu { position: relative; }
+  .menu > summary { list-style: none; cursor: pointer; }
+  .menu > summary::-webkit-details-marker { display: none; }
+  .menu:not([open]) > .menu-panel { display: none; }
+  .menu-panel { position: absolute; right: 0; top: calc(100% + 8px); width: min(300px, calc(100vw - 24px)); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px; box-shadow: var(--shadow); display: grid; gap: 5px; z-index: 30; }
+  .menu-panel .btn { width: 100%; justify-content: flex-start; padding: 7px 9px; font-size: 12px; }
+  .menu-panel .menu-field { display: grid; gap: 3px; font-size: 11px; color: var(--ink-soft); }
+  .menu-panel .menu-field select { width: 100%; min-width: 0; font-size: 12px; padding: 6px 8px; border-radius: 7px; background: var(--surface-2); }
+  .menu-panel .watcher { display: block; text-align: center; width: 100%; margin: 1px 0; }
+  .route-brain .board-only { display: none !important; }
+  main { max-width: 1600px; margin: 0 auto; padding: 12px 18px 40px; }
+  .board-status { display: flex; align-items: center; margin: 4px 0 10px; font-size: 12px; }
+  .board-notice { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 16px; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .board-notice h2 { margin: 0; font-size: 15px; }
+  .board-notice .hint { margin: 0; flex: 1 1 240px; }
+  .board-notice p { margin: 0; }
+  .board-notice.error-notice { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); background: color-mix(in srgb, var(--danger) 6%, var(--surface)); }
+  .blocked-alert { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-left: 3px solid var(--danger); background: color-mix(in srgb, var(--danger) 7%, var(--surface)); border-radius: 6px; padding: 7px 10px; margin: 0 0 10px; font-size: 12px; }
+  .blocked-alert .btn { padding: 4px 8px; font-size: 11px; }
+  .hidden-match { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; font-size: 12px; }
+  .hidden-match .btn { padding: 3px 8px; font-size: 11px; }
+  .board-scroll { overflow-x: auto; padding-bottom: 4px; }
+  .gate-rail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 0; overflow: visible; border-bottom: 1px solid var(--line); margin: 2px 0 10px; }
+  .gate-btn { appearance: none; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--ink-soft); font: inherit; font-size: 13px; padding: 6px 14px 8px; display: inline-flex; align-items: baseline; gap: 6px; cursor: pointer; white-space: nowrap; width: 100%; justify-content: flex-start; }
+  .gate-btn:first-child { padding-left: 4px; }
+  .gate-btn .n { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+  .gate-btn:hover { color: var(--ink); }
+  .gate-btn[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 650; }
+  .gate-btn[data-stage="blocked"].has-blocked { color: var(--danger); }
+  .gate-btn[data-stage="blocked"].has-blocked[aria-pressed="true"] { border-bottom-color: var(--danger); }
+  .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); grid-template-columns: none; gap: 0; align-items: start; overflow: visible; padding-bottom: 8px; scroll-snap-type: none; }
+  section.col { position: relative; scroll-snap-align: none; background: none; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 0 14px; min-height: 0; max-width: none; }
+  section.col:first-child { border-left: 0; padding-left: 0; }
+  section.col[data-drop="on"] { outline: 2px dashed var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .col-head { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .col-head h2 { font-size: 12px; text-transform: none; letter-spacing: 0; margin: 0; color: var(--ink-soft); font-weight: 600; }
+  .col-head .n { font-size: 11px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  article.card { position: relative; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid transparent; border-radius: 7px; padding: 7px 8px; margin-bottom: 8px; box-shadow: none; cursor: grab; transition: none; min-width: 0; }
+  article.card:active { cursor: grabbing; }
+  article.card.dragging { opacity: .45; }
+  article.card[data-priority="1"] { border-left-color: var(--danger); }
+  article.card[data-priority="2"] { border-left-color: var(--warn); }
+  .card-top { display: flex; gap: 6px; justify-content: space-between; align-items: center; min-height: 16px; }
+  .id { font: 600 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .prio { font-size: 10px; font-weight: 700; color: var(--danger); border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; line-height: 1.2; }
+  .card-title-btn { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; width: 100%; text-align: left; font: inherit; font-size: 13px; line-height: 1.32; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 2px 0 0; margin: 0; cursor: pointer; overflow-wrap: anywhere; }
+  .card-title-btn:hover { color: var(--accent); }
+  .card-meta { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-top: 3px; font-size: 11px; color: var(--ink-soft); min-height: 16px; }
+  .project-text { overflow-wrap: anywhere; }
+  .tag { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-soft); background: var(--surface-2); }
+  .tag.verdict { font-weight: 600; }
+  .tag.verdict.accept { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+  .tag.verdict.reject, .tag.verdict.failed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+  .tag.verdict.timeout, .tag.verdict.pending { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+  .tag.missing { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); font-weight: 600; }
+  .card-exception { font-size: 12px; color: var(--ink-soft); margin: 6px 0 0; overflow-wrap: anywhere; }
+  .blocked-note { color: var(--danger); }
+  .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; }
+  .card-actions { display: flex; align-items: center; gap: 5px; }
+  .link-action, .primary-action { font: inherit; font-size: 11px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 6px; padding: 4px 8px; cursor: pointer; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+  .primary-action { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent); font-weight: 600; }
+  .link-action:hover, .primary-action:hover { border-color: var(--accent); }
+  .inline-menu { position: relative; display: inline-block; }
+  .inline-menu > summary { list-style: none; cursor: pointer; }
+  .inline-menu > summary::-webkit-details-marker { display: none; }
+  .inline-menu:not([open]) > .menu-panel { display: none; }
+  .inline-menu[open] > summary { border-color: var(--accent); color: var(--accent); }
+  .more-button { width: 26px; min-height: 24px; padding: 4px 0; line-height: 1; font-size: 14px; letter-spacing: 1px; color: var(--ink-soft); background: transparent; }
+  .inline-menu .menu-panel { left: auto; right: 0; top: calc(100% + 4px); width: min(220px, calc(100vw - 32px)); max-height: 60vh; overflow-y: auto; padding: 6px; gap: 3px; }
+  .card-more { position: static; }
+  .card-more .menu-panel { left: 8px; right: 8px; width: auto; top: calc(100% + 4px); }
+  article.card:has(details[open]) { z-index: 6; }
+  .move-menu .menu-panel { left: 0; right: auto; width: auto; min-width: 130px; }
+  .menu-action { font: inherit; font-size: 12px; text-align: left; width: 100%; padding: 6px 8px; background: none; border: 0; border-radius: 5px; color: var(--ink); cursor: pointer; min-height: 28px; }
+  .menu-action:hover, .menu-action:focus-visible { background: var(--surface-2); }
+  .menu-action.danger { color: var(--danger); }
+  .menu-label { font-size: 10px; color: var(--ink-soft); padding: 4px 8px 1px; font-weight: 600; }
+  .meta-note { font-size: 11px; color: var(--ink-soft); padding: 5px 8px; border-top: 1px solid var(--line); margin-top: 2px; overflow-wrap: anywhere; line-height: 1.4; }
+  .force-move { border-top: 1px solid var(--line); margin-top: 2px; padding-top: 2px; }
+  .force-move > summary { cursor: pointer; font-size: 11px; color: var(--ink-soft); padding: 5px 8px; }
+  .force-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 6px 4px; }
+  .force-row button { font: inherit; font-size: 11px; padding: 4px 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 5px; min-height: 24px; cursor: pointer; }
+  .force-row button:hover { border-color: var(--accent); color: var(--accent); }
+  .approval { margin-top: 7px; padding: 6px 7px; border: 1px dashed color-mix(in srgb, var(--warn) 55%, var(--line)); border-radius: 6px; background: color-mix(in srgb, var(--warn) 8%, transparent); }
+  .approval p { margin: 0 0 5px; font-size: 11px; color: var(--ink-soft); overflow-wrap: anywhere; }
+  .approval .row { display: flex; gap: 6px; }
+  .approval button { font: inherit; font-size: 11px; padding: 4px 9px; min-height: 24px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .approval button.yes { border-color: var(--ok); color: var(--ok); }
+  .approval button.no { border-color: var(--danger); color: var(--danger); }
+  .state-line { margin-top: 5px; font-size: 11px; }
+  .empty { color: var(--ink-soft); font-size: 11px; padding: 4px 0; margin: 0; }
+  .list-wrap { border-radius: 8px; }
+  table.list th { text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 11px; }
+  @media (max-width: 1100px) {
+    .top-wrap { position: static; background: transparent; border: 0; backdrop-filter: none; }
+    .top-row { display: block; padding: 0; min-height: 0; }
+    header.top { position: sticky; top: 0; z-index: 12; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+    header.top .bar { padding: 8px 12px; min-height: 55px; gap: 8px; }
+    header.top .bar .brand { gap: 6px; font-size: 14px; }
+    .board-toolbar { padding: 6px 12px 7px; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; gap: 5px; border-bottom: 1px solid var(--line); background: var(--bg); }
+    .board-toolbar .search-wrap { flex: 1 1 100px; max-width: none; min-width: 80px; }
+    .board-toolbar .filter { padding: 6px 6px; font-size: 12px; }
+    .board-toolbar #project { width: 96px; }
+    .board-toolbar .btn { padding: 6px 8px; font-size: 12px; }
+    .board-toolbar .result-count { display: none; }
+    .app-nav a { font-size: 12px; padding: 4px 7px; }
+    main { padding: 8px 12px 32px; }
+  }
+  @media (max-width: 660px) {
+    .brand .brand-name, .brand .brand-sub { display: none; }
+    .brand { gap: 0; }
+    .brand img { width: 24px; height: 24px; }
+    header.top .bar { gap: 6px; }
+    .board { grid-template-columns: 1fr; }
+    section.col { border-left: 0; padding: 0; }
+    section.col[hidden] { display: none; }
+    .board-scroll { overflow: visible; }
+    .gate-rail { display: flex; overflow-x: auto; margin: 2px 0 8px; }
+    .gate-btn { width: auto; padding: 5px 9px 7px; font-size: 12px; }
+    .board { display: grid; grid-template-columns: 1fr; grid-auto-flow: row; grid-auto-columns: auto; }
+  }
+
 </style>
 </head>
 <body>
 <div id="progress" role="progressbar" aria-label="Loading" hidden></div>
-<header class="top">
-  <div class="bar">
-    <div class="brand"><img src="/static/logo.svg" alt="" width="26" height="26">Ticket Board <span>· t3-workflow</span></div>
-    <nav class="app-nav" aria-label="Sections">
-      <a href="#board" id="nav-board" aria-current="page">Board</a>
-      <a href="#brain" id="nav-brain">Second Brain</a>
-    </nav>
-    <button class="btn icon theme-toggle" id="theme-toggle" type="button" aria-label="Theme: system">◐</button>
-    <div class="counts" id="counts" aria-label="Status summary"></div>
-    <div class="spacer"></div>
-    <div class="controls">
-      <div class="group actions">
-        <button class="btn primary" id="new-ticket" type="button">＋ Ticket</button>
-        <button class="btn" id="adopt-thread" type="button">Adopt thread</button>
-        <button class="btn" id="new-project" type="button">Register project</button>
+<div class="top-wrap">
+  <div class="top-row">
+    <header class="top">
+      <div class="bar">
+        <div class="brand" aria-label="Ticket Board · t3-workflow"><img src="/static/logo.svg" alt="" width="26" height="26"><span class="brand-name">Ticket Board</span><span class="brand-sub">· t3-workflow</span></div>
+        <nav class="app-nav" aria-label="Sections">
+          <a href="#board" id="nav-board" aria-current="page">Board</a>
+          <a href="#brain" id="nav-brain">Second Brain</a>
+        </nav>
+        <div class="counts sr-only" id="counts" aria-label="Status summary"></div>
+        <div class="header-actions board-only">
+          <button class="btn primary" id="new-ticket" type="button">＋ Ticket</button>
+          <details class="menu board-menu" id="board-menu">
+            <summary class="btn menu-toggle" aria-label="More board tools">More</summary>
+            <div class="menu-panel">
+              <button class="btn" id="adopt-thread" type="button">Adopt thread</button>
+              <button class="btn" id="new-project" type="button">Register project</button>
+              <button class="btn" id="check-now" type="button" title="Run one watcher step now">Check now</button>
+              <span class="chip watcher" id="watcher" title="Last watcher check">watcher: unknown</span>
+              <label class="menu-field">Time zone
+                <select id="timezone" class="filter" title="Times are stored in UTC; this only changes the display">
+                  <option value="UTC">UTC</option>
+                  <option value="Asia/Jakarta">WIB · UTC+7</option>
+                  <option value="Asia/Makassar">WITA · UTC+8</option>
+                  <option value="Asia/Jayapura">WIT · UTC+9</option>
+                  <option value="local">Browser local</option>
+                </select>
+              </label>
+              <button class="btn" id="legend" type="button" aria-label="What the columns, priorities and badges mean">Board legend</button>
+              <a class="btn guide" href="/guide" aria-label="Open the guide: how tickets, reviews and releases work">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 5.5v15"/><path d="M8 7h8M8 11h6"/></svg>
+                Guide
+              </a>
+            </div>
+          </details>
+        </div>
+        <button class="btn icon theme-toggle" id="theme-toggle" type="button" aria-label="Theme: system">◐</button>
       </div>
-      <div class="group operations">
-        <span class="chip watcher" id="watcher" title="Last watcher check">watcher: unknown</span>
-        <button class="btn" id="check-now" type="button" title="Run one watcher step now">Check now</button>
-        <button class="btn" id="view-toggle" type="button" title="Switch between the board and a list">List</button>
-        <button class="btn icon" id="legend" type="button"
-          aria-label="What the columns, priorities and badges mean">?</button>
-        <a class="btn guide" href="/guide" aria-label="Open the guide: how tickets, reviews and releases work">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 5.5v15"/><path d="M8 7h8M8 11h6"/></svg>
-          Guide
-        </a>
-      </div>
-      <div class="group filters">
+    </header>
+    <div class="board-toolbar board-only" id="board-toolbar" role="group" aria-label="Board filters and scope">
+      <div class="search-wrap">
         <label class="sr-only" for="q">Search tickets</label>
-        <input id="q" type="search" placeholder="Search title, id, project…" autocomplete="off">
-        <label class="sr-only" for="project">Filter by project</label>
-        <select id="project" class="filter"><option value="">All projects</option></select>
-        <label class="sr-only" for="timezone">Time zone</label>
-        <select id="timezone" class="filter" title="Times are stored in UTC; this only changes the display">
-          <option value="UTC">UTC</option>
-          <option value="Asia/Jakarta">WIB · UTC+7</option>
-          <option value="Asia/Makassar">WITA · UTC+8</option>
-          <option value="Asia/Jayapura">WIT · UTC+9</option>
-          <option value="local">Browser local</option>
-        </select>
+        <input id="q" type="search" placeholder="Search…" autocomplete="off">
+        <button class="clear-btn" id="q-clear" type="button" aria-label="Clear search" hidden>×</button>
       </div>
+      <label class="sr-only" for="project">Filter by project</label>
+      <select id="project" class="filter"><option value="">All projects</option></select>
+      <div class="shelf-toggles" role="group" aria-label="Show parked or finished columns">
+        <button class="btn shelf-toggle" id="toggle-backlog" type="button" aria-pressed="false" title="Show Backlog column">Backlog <span class="n" id="shelf-backlog-count">0</span></button>
+        <button class="btn shelf-toggle" id="toggle-done" type="button" aria-pressed="false" title="Show Done column">Done <span class="n" id="shelf-done-count">0</span></button>
+      </div>
+      <button class="btn" id="view-toggle" type="button" title="Switch between the board and a list">List</button>
+      <span class="result-count" id="result-count" role="status" aria-live="polite"></span>
     </div>
   </div>
-</header>
+</div>
 
 <main>
-  <div class="board" id="board" aria-label="Ticket board"></div>
-  <div class="list-wrap" id="list-view" hidden></div>
-  <p class="hint board-note">
-    Drag a card to another column, or use the <strong>Move</strong> control on the card (a single-pointer equivalent, per WCAG 2.2 SC 2.5.7).
-    <kbd>Tab</kbd> to move focus, <kbd>Enter</kbd> on a control to change status.
-  </p>
+  <div class="board-only">
+    <p class="hint board-status" id="board-status" role="status" hidden></p>
+    <div class="board-notice error-notice" id="load-error" role="alert" hidden>
+      <p id="load-error-text">Could not load tickets.</p>
+      <button class="btn" id="retry-load" type="button">Retry</button>
+    </div>
+    <div class="board-notice empty-notice" id="empty-state" hidden>
+      <h2>No tickets yet</h2>
+      <p class="hint">Create a ticket to put work in the queue.</p>
+      <button class="btn primary" id="empty-new-ticket" type="button">New ticket</button>
+    </div>
+    <div class="board-notice empty-notice" id="no-match" hidden>
+      <h2>No matches</h2>
+      <p class="hint">Try another search or project, or clear the filters.</p>
+      <button class="btn" id="clear-filters" type="button">Clear filters</button>
+    </div>
+    <div class="blocked-alert" id="blocked-alert" role="status" hidden></div>
+    <div class="hidden-match hint" id="hidden-match-hint" role="status" hidden></div>
+    <div class="board-scroll" id="board-scroll">
+      <div class="gate-rail" id="gate-rail" role="group" aria-label="Stages"></div>
+      <div class="board" id="board" aria-label="Ticket board"></div>
+    </div>
+    <div class="list-wrap" id="list-view" hidden></div>
+  </div>
   <section id="brain-view" class="brain-view" hidden aria-labelledby="brain-title" data-mobile-pane="list">
     <div class="brain-head">
       <div class="brain-title">
@@ -832,6 +1007,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   <form method="dialog">
     <h3 id="dlg-legend-title">What the board means</h3>
     <p class="hint">Every column, number and badge, in one place. The full guide has the workflows and the limitations.</p>
+    <p class="hint board-note">Drag a card to another column, or use the <strong>Move</strong> control on the card (a single-pointer equivalent, per WCAG 2.2 SC 2.5.7).</p>
     <div class="md legend">
       <h3>Columns</h3>
       <dl class="facts">
@@ -1016,9 +1192,18 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   };
   const PRIORITY_HELP = { 1: 'urgent', 2: 'high', 3: 'normal', 4: 'low', 5: 'later' };
   const ORDER = ['backlog','ready','in-progress','testing','review','done','blocked'];
-  let state = { tickets: [], transitions: {}, profiles: [], statuses: ORDER, catalog: null };
+  const ACTIVE_STATUSES = ['ready','in-progress','testing','review','blocked'];
+  const EMPTY_TEXT = { backlog:'Nothing parked', ready:'Nothing ready', 'in-progress':'Nothing in progress', testing:'Nothing testing', review:'Nothing in review', done:'No finished tickets', blocked:'Nothing blocked' };
+  const SHELF_STATUSES = ['backlog','done'];
+  let projectFilter = '';
+  let state = {
+    tickets: [], transitions: {}, profiles: [], statuses: ORDER, catalog: null,
+    approvals: [], approvalCount: 0, summary: {},
+    loaded: false, loading: true, loadError: '',
+    show: new Set(), selectedStage: '', stageTouched: false,
+  };
   let editingId = null;
-  let viewMode = localStorage.getItem('boardView') === 'list' ? 'list' : 'board';
+  let viewMode = 'board';
   const TOKEN = (document.querySelector('meta[name="board-token"]') || {}).content || '';
   const THEME_KEY = 'boardTheme';
   const themeToggle = document.getElementById('theme-toggle');
@@ -1054,13 +1239,93 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     setTimeout(() => el.remove(), isError ? 6000 : 2600);
   };
 
+  function parseShow(value) {
+    const show = new Set();
+    String(value || '').split(',').map((item) => item.trim()).forEach((item) => {
+      if (SHELF_STATUSES.includes(item)) show.add(item);
+    });
+    return show;
+  }
+
+  function storedShow() {
+    try { return parseShow(localStorage.getItem('boardShow') || ''); }
+    catch (_) { return new Set(); }
+  }
+
+  function isMobile() {
+    return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 660px)').matches;
+  }
+
+  function visibleStatuses() {
+    return ORDER.filter((status) => ACTIVE_STATUSES.includes(status) || state.show.has(status));
+  }
+
+  function restoreBoardUrl() {
+    const params = new URLSearchParams(location.search);
+    const showParam = params.get('show');
+    state.show = showParam === null ? storedShow() : parseShow(showParam);
+    const viewParam = params.get('view');
+    if (viewParam === 'list' || viewParam === 'board') {
+      viewMode = viewParam;
+    } else {
+      try { viewMode = localStorage.getItem('boardView') === 'list' ? 'list' : 'board'; }
+      catch (_) { viewMode = 'board'; }
+    }
+    q.value = params.get('q') || '';
+    projectFilter = params.get('project') || '';
+    if (!projectFilter) projectSel.value = '';
+  }
+
+  function syncHashViewFromLocation() {
+    // Legacy #list/#board deep links remain valid when no explicit ?view= wins.
+    if (new URLSearchParams(location.search).get('view')) return;
+    if (location.hash === '#list') viewMode = 'list';
+    else if (location.hash === '#board') viewMode = 'board';
+  }
+
+  function writeBoardUrl() {
+    const url = new URL(location.href);
+    const setParam = (key, value) => {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    };
+    setParam('q', q.value.trim());
+    setParam('project', projectFilter);
+    const shown = SHELF_STATUSES.filter((status) => state.show.has(status)).join(',');
+    setParam('show', shown);
+    setParam('view', viewMode === 'list' ? 'list' : '');
+    history.replaceState(null, '', url);
+    try {
+      localStorage.setItem('boardShow', shown);
+      localStorage.setItem('boardView', viewMode);
+    } catch (_) { /* storage can be disabled */ }
+  }
+
   const visible = (t) => {
-    const text = (t.id + ' ' + t.title + ' ' + t.project + ' ' + t.model_profile).toLowerCase();
+    const text = (t.id + ' ' + t.title + ' ' + t.project + ' ' + (t.model_profile || '')).toLowerCase();
     const needle = q.value.trim().toLowerCase();
     if (needle && !text.includes(needle)) return false;
-    if (projectSel.value && t.project !== projectSel.value) return false;
+    if (projectFilter && t.project !== projectFilter) return false;
     return true;
   };
+
+  function syncProjectOptions(projects) {
+    const options = [...new Set(projects)].sort();
+    projectSel.innerHTML = '<option value="">All projects</option>' +
+      options.map((project) => `<option value="${escapeHtml(project)}">${escapeHtml(project)}</option>`).join('');
+    if (projectFilter && !options.includes(projectFilter)) {
+      const extra = document.createElement('option');
+      extra.value = projectFilter;
+      extra.textContent = projectFilter;
+      projectSel.appendChild(extra);
+    }
+    projectSel.value = projectFilter;
+  }
+
+  function syncSearchClear() {
+    const clear = document.getElementById('q-clear');
+    if (clear) clear.hidden = !q.value.trim();
+  }
 
   function approvalFor(t) {
     return (state.approvals || []).find(a => a.ticket_id === t.id);
@@ -1072,64 +1337,43 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     el.dataset.id = t.id;
     el.dataset.priority = String(t.priority);
     el.draggable = true;
-    el.tabIndex = 0;
     el.setAttribute('aria-roledescription', 'ticket card');
     el.setAttribute('aria-label', `${t.id}, ${t.title}, status ${LABELS[t.status] || t.status}`);
+    const closeMenus = () => el.querySelectorAll('details[open]').forEach((details) => details.removeAttribute('open'));
 
     const top = document.createElement('div');
     top.className = 'card-top';
-    const priority = PRIORITY_HELP[t.priority] || 'normal';
-    top.innerHTML = `<span class="id">${t.id}</span>` +
-      `<span class="tag" title="Priority ${t.priority} — ${priority}" ` +
-      `aria-label="priority ${t.priority}, ${priority}">p${t.priority}</span>`;
+    const id = document.createElement('span');
+    id.className = 'id';
+    id.textContent = t.id;
+    top.appendChild(id);
+    if (Number(t.priority) <= 2) {
+      const priority = document.createElement('span');
+      const phelp = PRIORITY_HELP[t.priority] || 'priority';
+      priority.className = 'prio';
+      priority.textContent = `p${t.priority}`;
+      priority.title = `Priority ${t.priority} — ${phelp}`;
+      priority.setAttribute('aria-label', `priority ${t.priority}, ${phelp}`);
+      top.appendChild(priority);
+    }
     el.appendChild(top);
 
-    const title = document.createElement('div');
-    title.className = 'title';
+    const title = document.createElement('button');
+    title.type = 'button';
+    title.className = 'card-title-btn';
     title.textContent = t.title;
+    title.title = `${t.title} — open the ${t.status === 'done' ? 'final' : 'current'} report`;
+    title.setAttribute('aria-label',
+      `Open ${t.status === 'done' ? 'final' : 'current'} report for ${t.id}: ${t.title}`);
+    title.addEventListener('click', () => openReport(t));
     el.appendChild(title);
 
     const meta = document.createElement('div');
-    meta.className = 'meta';
-    const proj = document.createElement('span');
-    proj.className = 'tag';
-    proj.textContent = t.project;
-    meta.appendChild(proj);
-    if (t.risk_tier) {
-      const risk = document.createElement('span');
-      risk.className = 'tag';
-      risk.textContent = `risk ${t.risk_tier}`;
-      risk.title = 'Declared risk tier; protected paths can raise the effective tier in the report';
-      meta.appendChild(risk);
-    }
-    if (t.provider && t.model) {
-      const choice = document.createElement('span');
-      choice.className = 'tag profile';
-      choice.textContent = `${t.provider} · ${t.model.split('/').pop()}`;
-      choice.title = `${t.provider} / ${t.model}`;
-      meta.appendChild(choice);
-    } else if (t.model_profile) {
-      const prof = document.createElement('span');
-      prof.className = 'tag profile';
-      prof.textContent = t.model_profile;
-      meta.appendChild(prof);
-    }
-    if (t.verify_result) {
-      const verified = document.createElement('span');
-      verified.className = 'tag';
-      verified.textContent = `verify ${t.verify_result}`;
-      verified.title = 'Recorded verification-skill/flow result; separate from the reviewer verdict and never inferred';
-      meta.appendChild(verified);
-    }
-    if (t.verify_verdict || t.verify_attempt) {
-      const verdict = (t.verify_verdict || 'pending').toLowerCase();
-      const review = document.createElement('span');
-      review.className = 'tag verdict ' + verdict;
-      review.textContent = `review ${t.review_label || verdict}`;
-      review.title = 'Independent review verdict and how many attempts it took; ' +
-        'the budget is a maximum, not a target. Open the report for the findings.';
-      meta.appendChild(review);
-    }
+    meta.className = 'card-meta';
+    const project = document.createElement('span');
+    project.className = 'project-text';
+    project.textContent = t.project;
+    meta.appendChild(project);
     if (t.project_missing) {
       const missing = document.createElement('span');
       missing.className = 'tag missing';
@@ -1137,86 +1381,36 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       missing.title = 'This project no longer exists in T3; the ticket and its report are kept';
       meta.appendChild(missing);
     }
-    if (t.status === 'blocked') {
-      meta.appendChild(actButton('retry', 'Move this blocked ticket back to Ready and try again',
-        () => moveTicket(t.id, 'ready', false)));
+    const verdict = String(t.verify_verdict || '').toLowerCase();
+    if (['reject', 'failed', 'timeout'].includes(verdict)) {
+      const review = document.createElement('span');
+      review.className = 'tag verdict ' + verdict;
+      review.textContent = `review ${t.review_label || verdict}`;
+      review.title = 'Independent review verdict; open the report for the findings.';
+      meta.appendChild(review);
     }
-    if (t.thread_id && ['in-progress', 'testing', 'review', 'done'].includes(t.status)) {
-      meta.appendChild(actButton(
-        t.status === 'done' ? 'history' : 'live',
-        t.status === 'done' ? 'Read the thread record of how this ticket was done'
-          : 'Follow this ticket\'s thread while it works',
-        () => openLive(t),
-      ));
-    }
-    if (!['in-progress', 'testing', 'review'].includes(t.status)) {
-      meta.appendChild(actButton('delete', 'Delete this ticket; its report and a snapshot are kept',
-        () => deleteTicket(t), true));
-    }
-    if (t.thread_id) {
-      const a = document.createElement('a');
-      a.className = 'thread';
-      a.href = '#';
-      a.textContent = 'thread';
-      a.title = 'Thread details';
-      a.addEventListener('click', (e) => { e.preventDefault(); openThreadDialog(t.thread_id); });
-      meta.appendChild(a);
-    }
-    const report = document.createElement('a');
-    report.className = 'thread';
-    report.href = `/api/report/${t.id}`;
-    report.textContent = t.status === 'done' ? 'report' : 'current report';
-    report.title = t.status === 'done'
-      ? 'Read the final report'
-      : 'Read the current report (not a final completion record)';
-    report.addEventListener('click', (e) => { e.preventDefault(); openReport(t); });
-    meta.appendChild(report);
-    if (t.status !== 'done') {
-      const edit = actButton('edit', `Edit ${t.id}`, () => openEditDialog(t));
-      edit.setAttribute('aria-label', `Edit ${t.id}`);
-      meta.appendChild(edit);
+    const verifyResult = String(t.verify_result || '').toUpperCase();
+    if (verifyResult === 'FAIL' || verifyResult === 'BLOCKED') {
+      const verified = document.createElement('span');
+      verified.className = 'tag verdict' + (verifyResult === 'FAIL' ? ' reject' : ' timeout');
+      verified.textContent = `verify ${verifyResult}`;
+      verified.title = 'Recorded verification result; open the report for details.';
+      meta.appendChild(verified);
     }
     el.appendChild(meta);
 
-    // Single-pointer + keyboard alternative to dragging.
-    const move = document.createElement('div');
-    move.className = 'move';
-    const label = document.createElement('label');
-    label.htmlFor = `move-${t.id}`;
-    label.textContent = 'Move';
-    const sel = document.createElement('select');
-    sel.title = 'Only the transitions the state machine allows are listed.';
-    sel.id = `move-${t.id}`;
-    const allowed = state.transitions[t.status] || [];
-    const placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = 'select…';
-    sel.appendChild(placeholder);
-    for (const status of allowed) {
-      const opt = document.createElement('option');
-      opt.value = status;
-      opt.textContent = LABELS[status] || status;
-      sel.appendChild(opt);
-    }
-    sel.addEventListener('change', () => {
-      if (!sel.value) return;
-      moveTicket(t.id, sel.value, false);
-      sel.value = '';
-    });
-    move.append(label, sel);
-    el.appendChild(move);
     if (t.status === 'blocked') {
-      const retry = document.createElement('p');
-      retry.className = 'hint';
       const reason = (t.note || '').trim();
-      retry.textContent = reason
-        ? `Blocked — ${reason}. Fix the cause, then move to Ready or park it in Backlog.`
-        : 'Blocked — inspect the current report, then move to Ready to retry or Backlog to park it.';
-      el.appendChild(retry);
+      const note = document.createElement('p');
+      note.className = 'card-exception blocked-note';
+      note.textContent = reason
+        ? `Blocked — ${reason}`
+        : 'Blocked — open the report or retry.';
+      el.appendChild(note);
     }
 
     const stage = stageLine(t);
-    if (stage) {
+    if (stage && !['backlog', 'ready', 'blocked'].includes(t.status)) {
       const line = document.createElement('div');
       line.className = 'state-line';
       const dot = document.createElement('span');
@@ -1232,8 +1426,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     if (pending) {
       const box = document.createElement('div');
       box.className = 'approval';
-      const q = document.createElement('p');
-      q.textContent = `Approval #${pending.approval_id} pending: ${pending.question}`;
+      const question = document.createElement('p');
+      question.textContent = `Approval #${pending.approval_id} pending: ${pending.question}`;
       const row = document.createElement('div');
       row.className = 'row';
       const yes = document.createElement('button');
@@ -1247,35 +1441,144 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       no.textContent = 'Reject';
       no.addEventListener('click', () => decide(pending.approval_id, false));
       row.append(yes, no);
-      box.append(q, row);
+      box.append(question, row);
       el.appendChild(box);
     }
 
-    const force = document.createElement('details');
-    force.className = 'force';
-    const summary = document.createElement('summary');
-    summary.textContent = 'Force move…';
-    summary.title = 'Human override: skips the state machine and is recorded as a forced event.';
-    force.appendChild(summary);
-    const row = document.createElement('div');
-    row.className = 'row';
-    for (const status of ORDER) {
-      if (status === t.status) continue;
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = LABELS[status] || status;
-      b.setAttribute('aria-label', `Force ${t.id} to ${LABELS[status] || status}`);
-      b.addEventListener('click', () => moveTicket(t.id, status, true));
-      row.appendChild(b);
-    }
-    force.appendChild(row);
-    el.appendChild(force);
+    const foot = document.createElement('div');
+    foot.className = 'card-foot';
+    const actions = document.createElement('div');
+    actions.className = 'card-actions';
+    const allowed = state.transitions[t.status] || [];
 
-    // The terminal column (done) has no transitions: hide the useless controls.
-    if (!allowed.length) {
-      el.querySelector('.move')?.remove();
-      el.querySelector('details.force')?.remove();
+    const addPrimary = (label, titleText, handler) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'primary-action';
+      button.textContent = label;
+      button.title = titleText;
+      button.setAttribute('aria-label', `${label} ${t.id}`);
+      button.addEventListener('click', handler);
+      actions.appendChild(button);
+    };
+    const addMoveMenu = () => {
+      if (!allowed.length) return;
+      const move = document.createElement('details');
+      move.className = 'inline-menu move-menu';
+      const summary = document.createElement('summary');
+      summary.className = 'primary-action';
+      summary.textContent = 'Move';
+      summary.title = 'Move to an allowed status';
+      summary.setAttribute('aria-label', `Move ${t.id} to an allowed status`);
+      move.appendChild(summary);
+      const panel = document.createElement('div');
+      panel.className = 'menu-panel';
+      for (const status of allowed) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'menu-action';
+        button.textContent = LABELS[status] || status;
+        button.setAttribute('aria-label', `Move ${t.id} to ${LABELS[status] || status}`);
+        button.addEventListener('click', () => {
+          closeMenus();
+          moveTicket(t.id, status, false);
+        });
+        panel.appendChild(button);
+      }
+      move.appendChild(panel);
+      actions.appendChild(move);
+    };
+
+    if (t.status === 'blocked') {
+      addPrimary('Retry', `Move ${t.id} back to Ready and try again`, () => moveTicket(t.id, 'ready', false));
+    } else if (['in-progress', 'testing', 'review'].includes(t.status) && t.thread_id) {
+      addPrimary('Live', `Follow ${t.id}'s thread while it works`, () => openLive(t));
+    } else if (t.status === 'done' && t.thread_id) {
+      addPrimary('History', `Read the thread record of how ${t.id} was done`, () => openLive(t));
+    } else if (t.status === 'backlog' || t.status === 'ready' || allowed.length) {
+      addMoveMenu();
     }
+
+    const more = document.createElement('details');
+    more.className = 'inline-menu card-more';
+    const moreSummary = document.createElement('summary');
+    moreSummary.className = 'more-button link-action';
+    moreSummary.textContent = '⋯';
+    moreSummary.title = 'More actions';
+    moreSummary.setAttribute('aria-label', `More actions for ${t.id}`);
+    more.appendChild(moreSummary);
+    const panel = document.createElement('div');
+    panel.className = 'menu-panel';
+    const menuAction = (label, handler, options = {}) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'menu-action' + (options.danger ? ' danger' : '');
+      button.textContent = label;
+      if (options.title) button.title = options.title;
+      if (options.ariaLabel) button.setAttribute('aria-label', options.ariaLabel);
+      button.addEventListener('click', () => {
+        closeMenus();
+        handler();
+      });
+      return button;
+    };
+    panel.appendChild(menuAction(t.status === 'done' ? 'Open final report' : 'Open current report',
+      () => openReport(t), { title: 'Read the report', ariaLabel: `Open report for ${t.id}` }));
+    if (t.thread_id) {
+      panel.appendChild(menuAction('Thread details', () => openThreadDialog(t.thread_id),
+        { title: 'T3 thread title, project, status and id', ariaLabel: `Thread details for ${t.id}` }));
+    }
+    if (t.status !== 'done') {
+      panel.appendChild(menuAction('Edit', () => openEditDialog(t), { ariaLabel: `Edit ${t.id}` }));
+    }
+    if (allowed.length) {
+      const force = document.createElement('details');
+      force.className = 'force-move';
+      const forceSummary = document.createElement('summary');
+      forceSummary.textContent = 'Force move…';
+      forceSummary.title = 'Human override: skips the state machine and is recorded as a forced event.';
+      force.appendChild(forceSummary);
+      const row = document.createElement('div');
+      row.className = 'force-row';
+      for (const status of ORDER) {
+        if (status === t.status) continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = LABELS[status] || status;
+        button.setAttribute('aria-label', `Force ${t.id} to ${LABELS[status] || status}`);
+        button.addEventListener('click', () => {
+          closeMenus();
+          moveTicket(t.id, status, true);
+        });
+        row.appendChild(button);
+      }
+      force.appendChild(row);
+      panel.appendChild(force);
+    }
+    const details = [];
+    details.push(`p${t.priority} ${PRIORITY_HELP[t.priority] || 'normal'}`);
+    if (t.provider && t.model) details.push(`${t.provider} / ${t.model}`);
+    else if (t.model_profile) details.push(t.model_profile);
+    if (t.risk_tier) details.push(`risk ${t.risk_tier}`);
+    if (t.verify_result) details.push(`verify ${t.verify_result}`);
+    if (t.verify_verdict || t.verify_attempt) {
+      details.push(`review ${t.review_label || (String(t.verify_verdict || 'pending').toLowerCase())}`);
+    }
+    const metaNote = document.createElement('div');
+    metaNote.className = 'meta-note';
+    metaNote.textContent = details.join(' · ');
+    panel.appendChild(metaNote);
+    if (!['in-progress', 'testing', 'review'].includes(t.status)) {
+      panel.appendChild(menuAction('Delete ticket', () => deleteTicket(t), {
+        danger: true,
+        title: 'Delete this ticket; its report and a snapshot are kept',
+        ariaLabel: `Delete ${t.id}`,
+      }));
+    }
+    more.appendChild(panel);
+    actions.appendChild(more);
+    foot.appendChild(actions);
+    el.appendChild(foot);
 
     el.addEventListener('dragstart', (e) => {
       e.dataTransfer.setData('text/ticket', t.id);
@@ -1303,7 +1606,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     return button;
   }
 
-  function renderList() {
+  function renderList(tickets) {
     const wrap = document.getElementById('list-view');
     wrap.textContent = '';
     const table = document.createElement('table');
@@ -1315,7 +1618,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       '<th scope="col">Updated</th><th scope="col">Actions</th></tr>';
     table.appendChild(head);
     const body = document.createElement('tbody');
-    for (const ticket of state.tickets) {
+    for (const ticket of tickets) {
       const row = document.createElement('tr');
       const id = document.createElement('td');
       id.innerHTML = `<span class="id">${escapeHtml(ticket.id)}</span>`;
@@ -1363,31 +1666,145 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     wrap.appendChild(table);
   }
 
-  function render() {
-    syncViewToggle();
-    renderCounts();
-    if (viewMode === 'list') {
-      board.hidden = true;
-      document.getElementById('list-view').hidden = false;
-      renderList();
+  function renderCounts() {
+    if ((state.approvalCount || 0) > 0) {
+      counts.innerHTML = `<span class="chip approvals">Approvals: ${state.approvalCount}</span>`;
+    } else {
+      counts.innerHTML = '';
+    }
+  }
+
+  function renderShelves(filtered) {
+    const countsByStatus = {};
+    for (const status of SHELF_STATUSES) countsByStatus[status] = 0;
+    for (const ticket of filtered) {
+      if (Object.prototype.hasOwnProperty.call(countsByStatus, ticket.status)) {
+        countsByStatus[ticket.status] += 1;
+      }
+    }
+    for (const status of SHELF_STATUSES) {
+      const button = document.getElementById(`toggle-${status}`);
+      const count = document.getElementById(`shelf-${status}-count`);
+      button.setAttribute('aria-pressed', state.show.has(status) ? 'true' : 'false');
+      button.title = state.show.has(status) ? `Hide ${LABELS[status]} column` : `Show ${LABELS[status]} column`;
+      count.textContent = String(countsByStatus[status]);
+    }
+  }
+
+  function onChangeStage(status) {
+    state.selectedStage = status;
+    state.stageTouched = true;
+    render();
+    const button = document.querySelector(`#gate-rail .gate-btn[data-stage="${status}"]`);
+    if (button) button.focus();
+  }
+
+  function renderGateRail(filtered) {
+    const rail = document.getElementById('gate-rail');
+    rail.textContent = '';
+    const statuses = visibleStatuses();
+    if (!state.stageTouched || !statuses.includes(state.selectedStage)) {
+      const firstActive = ACTIVE_STATUSES.find((status) =>
+        filtered.some((ticket) => ticket.status === status));
+      const firstVisible = statuses.find((status) =>
+        filtered.some((ticket) => ticket.status === status));
+      state.selectedStage = state.stageTouched && statuses.includes(state.selectedStage)
+        ? state.selectedStage
+        : (firstActive || firstVisible || 'ready');
+    }
+    for (const status of statuses) {
+      const count = filtered.filter((ticket) => ticket.status === status).length;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'gate-btn' + (status === 'blocked' && count > 0 ? ' has-blocked' : '');
+      button.dataset.stage = status;
+      button.setAttribute('aria-pressed', state.selectedStage === status ? 'true' : 'false');
+      button.title = COLUMN_HELP[status] || '';
+      const label = document.createElement('span');
+      label.textContent = LABELS[status] || status;
+      const number = document.createElement('span');
+      number.className = 'n';
+      number.textContent = String(count);
+      button.append(label, number);
+      button.setAttribute('aria-label', `${LABELS[status] || status}, ${count} ticket${count === 1 ? '' : 's'}`);
+      button.addEventListener('click', () => onChangeStage(status));
+      rail.appendChild(button);
+    }
+  }
+
+  function renderBlockedAlert(filtered) {
+    const alert = document.getElementById('blocked-alert');
+    const blocked = filtered.filter((ticket) => ticket.status === 'blocked');
+    alert.textContent = '';
+    if (!blocked.length) {
+      alert.hidden = true;
       return;
     }
-    board.hidden = false;
-    document.getElementById('list-view').hidden = true;
-    board.innerHTML = '';
-    for (const status of ORDER) {
+    alert.hidden = false;
+    const text = document.createElement('span');
+    text.textContent = blocked.length === 1
+      ? '1 blocked ticket needs a person.'
+      : `${blocked.length} blocked tickets need a person.`;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.textContent = 'Review blocked';
+    button.addEventListener('click', () => onChangeStage('blocked'));
+    alert.append(text, button);
+  }
+
+  function renderHiddenHint(filtered) {
+    const hint = document.getElementById('hidden-match-hint');
+    hint.textContent = '';
+    const filtersActive = Boolean(q.value.trim() || projectFilter);
+    if (!filtersActive) {
+      hint.hidden = true;
+      return;
+    }
+    const visibleSet = new Set(visibleStatuses());
+    const matches = filtered.filter((ticket) => !visibleSet.has(ticket.status));
+    if (!matches.length) {
+      hint.hidden = true;
+      return;
+    }
+    hint.hidden = false;
+    const countsByStatus = {};
+    for (const ticket of matches) countsByStatus[ticket.status] = (countsByStatus[ticket.status] || 0) + 1;
+    const total = matches.length;
+    const text = document.createElement('span');
+    text.textContent = `${total} match${total === 1 ? '' : 'es'} in hidden ` +
+      Object.keys(countsByStatus).map((status) => LABELS[status] || status).join('/') + '. ';
+    hint.appendChild(text);
+    for (const status of SHELF_STATUSES) {
+      if (!countsByStatus[status]) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.textContent = `Show ${LABELS[status]} (${countsByStatus[status]})`;
+      button.addEventListener('click', () => toggleShow(status, true));
+      hint.appendChild(button);
+    }
+  }
+
+  function renderBoard(filtered) {
+    board.textContent = '';
+    const statuses = visibleStatuses();
+    const mobile = isMobile();
+    for (const status of statuses) {
       const col = document.createElement('section');
       col.className = 'col';
+      col.id = `col-${status}`;
       col.dataset.status = status;
-      const items = state.tickets.filter(t => t.status === status && visible(t));
+      const items = filtered.filter((ticket) => ticket.status === status);
       const head = document.createElement('div');
       head.className = 'col-head';
       const help = COLUMN_HELP[status] || '';
       head.title = help;
-      head.innerHTML = `<h2 id="h-${status}" title="${help}">${LABELS[status] || status}</h2>` +
+      head.innerHTML = `<h2 id="h-${status}" title="${escapeHtml(help)}">${escapeHtml(LABELS[status] || status)}</h2>` +
         `<span class="n" aria-label="${items.length} tickets">${items.length}</span>`;
       col.setAttribute('aria-labelledby', `h-${status}`);
       col.appendChild(head);
+      if (mobile) col.hidden = status !== state.selectedStage;
 
       col.addEventListener('dragover', (e) => { e.preventDefault(); col.dataset.drop = 'on'; });
       col.addEventListener('dragleave', () => { delete col.dataset.drop; });
@@ -1396,11 +1813,11 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
         delete col.dataset.drop;
         const id = e.dataTransfer.getData('text/ticket');
         if (!id) return;
-        const ticket = state.tickets.find(t => t.id === id);
+        const ticket = state.tickets.find((item) => item.id === id);
         if (!ticket || ticket.status === status) return;
         const allowed = state.transitions[ticket.status] || [];
         if (!allowed.includes(status)) {
-          say(`${id}: ${LABELS[ticket.status]} → ${LABELS[status]} is not allowed. Use "Force move…" if you really mean it.`, true);
+          say(`${id}: ${LABELS[ticket.status]} → ${LABELS[status]} is not allowed. Use Force move in More actions if you really mean it.`, true);
           return;
         }
         moveTicket(id, status, false);
@@ -1409,7 +1826,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       if (!items.length) {
         const empty = document.createElement('p');
         empty.className = 'empty';
-        empty.textContent = 'empty';
+        empty.textContent = EMPTY_TEXT[status] || `Nothing in ${LABELS[status] || status}`;
         col.appendChild(empty);
       }
       for (const ticket of items) col.appendChild(card(ticket));
@@ -1417,16 +1834,82 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     }
   }
 
-  function renderCounts() {
-    if ((state.approvalCount || 0) > 0) {
-      counts.innerHTML = `<span class="chip approvals">Approvals: ${state.approvalCount}</span>`;
-    } else {
-      counts.innerHTML = '';
+  function render() {
+    syncViewToggle();
+    syncSearchClear();
+    const filtered = state.tickets.filter(visible);
+    const statuses = visibleStatuses();
+    const filteredShown = filtered.filter((ticket) => statuses.includes(ticket.status));
+    const loading = state.loading && !state.loaded;
+    const fatalError = !state.loaded && Boolean(state.loadError);
+    const empty = state.loaded && state.tickets.length === 0;
+    const filtersActive = Boolean(q.value.trim() || projectFilter);
+    const noMatch = state.loaded && !empty && filtersActive && filteredShown.length === 0;
+
+    renderCounts();
+    renderShelves(filtered);
+    renderBlockedAlert(filtered);
+    renderHiddenHint(state.loaded && !empty ? filtered : []);
+    const resultCount = document.getElementById('result-count');
+    resultCount.textContent = state.loaded ? `${filteredShown.length} shown` : '';
+
+    const statusEl = document.getElementById('board-status');
+    statusEl.hidden = !loading;
+    if (loading) setStatus(statusEl, 'Loading tickets…', true);
+    else statusEl.textContent = '';
+
+    const errorEl = document.getElementById('load-error');
+    errorEl.hidden = !state.loadError;
+    if (state.loadError) {
+      document.getElementById('load-error-text').textContent = `Could not load tickets: ${state.loadError}`;
     }
-    counts.innerHTML += ORDER
-      .filter(s => (state.summary || {})[s])
-      .map(s => `<span class="chip" title="${COLUMN_HELP[s] || ''}">${LABELS[s] || s}: ${state.summary[s]}</span>`)
-      .join('');
+    document.getElementById('empty-state').hidden = !empty;
+    document.getElementById('no-match').hidden = !noMatch;
+
+    const hideBoard = loading || fatalError || empty || noMatch;
+    const gateRail = document.getElementById('gate-rail');
+    gateRail.hidden = hideBoard || viewMode === 'list';
+    if (hideBoard) {
+      board.hidden = true;
+      board.textContent = '';
+      document.getElementById('list-view').hidden = true;
+      document.getElementById('list-view').textContent = '';
+      return;
+    }
+    if (viewMode === 'list') {
+      board.hidden = true;
+      board.textContent = '';
+      document.getElementById('list-view').hidden = false;
+      renderList(filteredShown);
+      return;
+    }
+    board.hidden = false;
+    document.getElementById('list-view').hidden = true;
+    renderGateRail(filtered);
+    renderBoard(filtered);
+  }
+
+  function toggleShow(status, select = false) {
+    if (!SHELF_STATUSES.includes(status)) return;
+    if (state.show.has(status)) state.show.delete(status);
+    else {
+      state.show.add(status);
+      if (select && isMobile()) {
+        state.selectedStage = status;
+        state.stageTouched = true;
+      }
+    }
+    writeBoardUrl();
+    render();
+  }
+
+  function clearFilters() {
+    q.value = '';
+    projectFilter = '';
+    projectSel.value = '';
+    writeBoardUrl();
+    render();
+    q.focus();
   }
 
   async function api(path, options = {}) {
@@ -2652,23 +3135,41 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     }));
 
   async function load() {
-    const data = await api('/api/tickets');
-    const projects = [...new Set(data.tickets.map(t => t.project))].sort();
-    const keep = projectSel.value;
-    projectSel.innerHTML = '<option value="">All projects</option>' +
-      projects.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
-    projectSel.value = projects.includes(keep) ? keep : '';
-    state = Object.assign({}, data, { catalog: state.catalog });
-    updateWatcher(data.watcher);
-    render();
-    ensureCatalog().catch(() => {});  // prefetch so the first dialog open has no wait
-    foot.textContent = `${data.tickets.length} tickets · profiles available: ${(data.profiles || []).join(', ') || '-'}`;
+    if (!state.loaded) {
+      state.loading = true;
+      state.loadError = '';
+      render();
+    }
+    try {
+      const data = await api('/api/tickets');
+      syncProjectOptions(data.tickets.map((ticket) => ticket.project));
+      const preserved = {
+        show: state.show,
+        selectedStage: state.selectedStage,
+        stageTouched: state.stageTouched,
+        catalog: state.catalog,
+      };
+      state = Object.assign({}, state, data, preserved, { loaded: true, loading: false, loadError: '' });
+      updateWatcher(data.watcher);
+      render();
+      ensureCatalog().catch(() => {});  // prefetch so the first dialog open has no wait
+      foot.textContent = `${data.tickets.length} tickets · profiles available: ${(data.profiles || []).join(', ') || '-'}`;
+    } catch (err) {
+      state.loading = false;
+      state.loadError = err && err.message ? err.message : String(err);
+      render();
+      throw err;
+    }
   }
 
   async function moveTicket(id, status, force) {
     const before = state.tickets.find(t => t.id === id);
     const optimistic = { ...before, status };
     state.tickets = state.tickets.map(t => t.id === id ? optimistic : t);
+    if (isMobile()) {
+      state.selectedStage = status;
+      state.stageTouched = true;
+    }
     render();
     try {
       const data = await api(`/api/tickets/${id}/move`, {
@@ -2858,13 +3359,6 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     '#projects': openProjectDialog,
     '#legend': () => document.getElementById('dlg-legend').showModal(),
   };
-  if (location.hash === '#list') {
-    viewMode = 'list';
-    render();
-  } else if (location.hash === '#board') {
-    viewMode = 'board';
-    render();
-  }
   const liveHash = location.hash.match(/^#live-(T-\d+)$/);
   if (liveHash) openLive({ id: liveHash[1] });
   const reportHash = location.hash.match(/^#report-(T-\d+)$/);
@@ -2883,8 +3377,66 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   }
   openDeepLink(location.hash);
 
-  q.addEventListener('input', render);
-  projectSel.addEventListener('change', render);
+  restoreBoardUrl();
+  syncHashViewFromLocation();
+  render();
+
+  q.addEventListener('input', () => {
+    writeBoardUrl();
+    render();
+  });
+  const qClear = document.getElementById('q-clear');
+  qClear.addEventListener('click', () => {
+    q.value = '';
+    writeBoardUrl();
+    render();
+    q.focus();
+  });
+  projectSel.addEventListener('change', () => {
+    projectFilter = projectSel.value;
+    writeBoardUrl();
+    render();
+  });
+  document.getElementById('toggle-backlog').addEventListener('click', () => toggleShow('backlog', true));
+  document.getElementById('toggle-done').addEventListener('click', () => toggleShow('done', true));
+  document.getElementById('view-toggle').addEventListener('click', () => {
+    viewMode = viewMode === 'list' ? 'board' : 'list';
+    writeBoardUrl();
+    render();
+  });
+  document.getElementById('clear-filters').addEventListener('click', clearFilters);
+  document.getElementById('retry-load').addEventListener('click', (event) =>
+    withBusy(event.currentTarget, async () => {
+      state.loadError = '';
+      try { await load(); } catch (_) { /* load() already rendered the error banner */ }
+    }));
+  document.getElementById('empty-new-ticket').addEventListener('click', () =>
+    openTicketDialog().catch((err) => say(err.message, true)));
+  document.getElementById('board-menu').addEventListener('click', (event) => {
+    if (event.target.closest('button, a')) {
+      document.getElementById('board-menu').removeAttribute('open');
+    }
+  });
+  document.addEventListener('click', (event) => {
+    const boardMenu = document.getElementById('board-menu');
+    if (boardMenu && boardMenu.open && !event.target.closest('#board-menu')) {
+      boardMenu.removeAttribute('open');
+    }
+    document.querySelectorAll('#board .inline-menu[open]').forEach((details) => {
+      if (!details.contains(event.target)) details.removeAttribute('open');
+    });
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const open = [...document.querySelectorAll('#board-menu[open], #board .inline-menu[open]')];
+    if (!open.length) return;
+    event.preventDefault();
+    open.forEach((details) => details.removeAttribute('open'));
+    const summary = open[0].querySelector(':scope > summary');
+    if (summary) summary.focus();
+  });
+  window.matchMedia('(max-width: 660px)').addEventListener('change', () => render());
+
   // Hash navigation happens in the same document: keep #list, #report-…, #live-… and the
   // dialog deep links working when they are reached from the Second Brain route.
   window.addEventListener('hashchange', () => {
