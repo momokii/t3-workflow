@@ -166,13 +166,13 @@ async function boardSurface(page) {
     `missing active status columns: ${rendered.map((col) => col.status).join(', ')}`);
   expect(await page.locator('#toggle-backlog').count() && await page.locator('#toggle-done').count(),
     'Backlog and Done shelves are not discoverable');
-  expect(!(await page.locator('#toggle-backlog').getAttribute('aria-pressed') !== 'false') &&
-    !(await page.locator('#toggle-done').getAttribute('aria-pressed') !== 'false'),
+  expect(!(await page.locator('#toggle-backlog').getAttribute('aria-expanded') !== 'false') &&
+    !(await page.locator('#toggle-done').getAttribute('aria-expanded') !== 'false'),
   'shelves start pressed');
   for (const label of await page.locator('#toggle-backlog, #toggle-done').allTextContents()) {
     expect(/\d+/.test(label), `shelf count is missing: ${label}`);
   }
-  for (const selector of ['#new-ticket', '#q', '#project', '#view-toggle', '#board-menu', '#toggle-backlog', '#toggle-done', '#theme-toggle']) {
+  for (const selector of ['#new-ticket', '#q', '#project', '#view-toggle', '#board-menu', '#toggle-backlog', '#toggle-done', '#theme-toggle', '#result-count']) {
     expect(await page.locator(selector).isVisible(), `primary control hidden: ${selector}`);
   }
   for (const selector of ['#adopt-thread', '#new-project', '#check-now', '#watcher', '#timezone', '#legend', 'a[href="/guide"]']) {
@@ -210,6 +210,7 @@ async function boardSurface(page) {
     await page.waitForSelector('#hidden-match-hint:not([hidden])');
     await page.waitForSelector('#no-match:not([hidden])');
     expect((await page.locator('#hidden-match-hint').innerText()).includes('hidden'), 'hidden-match copy is missing');
+    expect((await page.locator('#no-match-title').innerText()).includes('current view'), 'hidden-match no-match copy contradicts the hint');
     await page.click('#hidden-match-hint button');
     await page.waitForSelector(`#board section.col[data-status="${hiddenTicket.status}"]:not([hidden])`);
     expect(!(await page.locator('#no-match').isVisible()), 'no-match state stayed visible after showing a shelf');
@@ -238,14 +239,14 @@ async function boardSurface(page) {
   expect(await page.evaluate((key) => localStorage.getItem('boardShow'), shelf) !== null, 'boardShow was not stored');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector(`#board section.col[data-status="${shelf}"]`, { state: 'attached' });
-  expect(await page.locator(`#toggle-${shelf}`).getAttribute('aria-pressed') === 'true', 'shelf did not restore after reload');
+  expect(await page.locator(`#toggle-${shelf}`).getAttribute('aria-expanded') === 'true', 'shelf did not restore after reload');
   await selectStage(shelf);
 
   // Shared URL wins over stored boardShow.
   await page.goto(new URL('/?show=done', page.url()).href, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#board section.col[data-status="done"]', { state: 'attached' });
-  expect(await page.locator('#toggle-done').getAttribute('aria-pressed') === 'true', 'URL show=done lost to storage');
-  expect(await page.locator('#toggle-backlog').getAttribute('aria-pressed') === 'false', 'URL show=done leaked stored backlog');
+  expect(await page.locator('#toggle-done').getAttribute('aria-expanded') === 'true', 'URL show=done lost to storage');
+  expect(await page.locator('#toggle-backlog').getAttribute('aria-expanded') === 'false', 'URL show=done leaked stored backlog');
 
   // List shares the filtered scope and survives reload.
   await page.goto(new URL(`/?show=${shelf}`, page.url()).href, { waitUntil: 'domcontentloaded' });
@@ -290,6 +291,7 @@ async function boardSurface(page) {
       hasFaceDelete: Boolean(card.querySelector('.card-actions > button.act, .card-actions > select')),
       faceText: card.innerText,
       titleLabel: title.getAttribute('aria-label') || '',
+      titleDraggable: title.draggable,
       moreLabel: card.querySelector('.card-more > summary')?.getAttribute('aria-label') || '',
     };
   });
@@ -301,6 +303,7 @@ async function boardSurface(page) {
   expect(!/\brisk (low|medium|high)\b/.test(cardInfo.faceText), 'risk repeats on the card face');
   expect(cardInfo.titleLabel.includes('Open') && cardInfo.moreLabel.includes('More actions'),
     'card controls lack accessible names');
+  expect(cardInfo.titleDraggable, 'the full-width card title must remain a drag handle');
 
   const firstCard = page.locator('#board article.card').first();
   const more = firstCard.locator('.card-more > summary');

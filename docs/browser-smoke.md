@@ -100,8 +100,8 @@ Every surface, at every width, also asserts:
 
 ```text
 board http://127.0.0.1:8787 · widths 390, 768, 1440 · surfaces board, board-dark, report, brain
-ok    board  @  390px: Active-first board, shelves/URL/List state, card density (119px, 3 stops), overflow/Move/report, error Retry, dark=false, header=56px, boardTop=158px, columns=6, preset toggle checked
-ok    board-dark @ 390px: Active-first board, shelves/URL/List state, card density (119px, 3 stops), overflow/Move/report, error Retry, dark=true, header=56px, boardTop=158px, columns=6, preset toggle checked
+ok    board  @  390px: Active-first board, shelves/URL/List state, card density (119px, 3 stops), overflow/Move/report, error Retry, dark=false, header=56px, boardTop=154px, columns=6, preset toggle checked
+ok    board-dark @ 390px: Active-first board, shelves/URL/List state, card density (119px, 3 stops), overflow/Move/report, error Retry, dark=true, header=56px, boardTop=154px, columns=6, preset toggle checked
 ok    report @  390px: page (1842 characters) and dialog (8 tabs) rendered
 ok    brain  @  390px: note dialog rendered, graph canvas drawn (Note graph with 37 notes and 52 links)
 ...

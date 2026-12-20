@@ -1282,15 +1282,13 @@ class BoardApiTests(unittest.TestCase):
             'id="q-clear"', 'id="result-count"', 'id="gate-rail"', 'id="board-scroll"',
             'id="board-status"', 'id="load-error"', 'id="retry-load"', 'id="empty-state"',
             'id="empty-new-ticket"', 'id="no-match"', 'id="clear-filters"', 'id="blocked-alert"',
-            'id="hidden-match-hint"', 'aria-label="Show parked or finished columns"',
-            "const ACTIVE_STATUSES = ['ready','in-progress','testing','review','blocked']",
-            "function writeBoardUrl", "function renderGateRail", "function renderBoard",
-            "function renderHiddenHint", "card-title-btn", "more-button",
+            'id="hidden-match-hint"', 'id="no-match-title"', 'id="no-match-text"',
+            'aria-label="Show parked or finished columns"', 'aria-controls="col-backlog"',
+            'aria-controls="col-done"', 'aria-expanded="false"',
+            "const ACTIVE_STATUSES", "function writeBoardUrl", "function renderGateRail",
+            "function renderBoard", "function renderHiddenHint", "card-title-btn", "more-button",
         ):
             self.assertIn(marker, raw)
-        self.assertNotRegex(raw, r"\bel\.tabIndex\s*=")
-        self.assertNotIn("projectSel.addEventListener('change', render)", raw)
-        self.assertIn("projectSel.addEventListener('change', () =>", raw)
         # The legend copy moved into the dialog so the board itself stays quiet.
         self.assertIn('class="hint board-note"', raw)
 

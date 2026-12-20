@@ -515,13 +515,13 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .board-toolbar { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
   .search-wrap { position: relative; display: flex; align-items: center; flex: 1 1 190px; min-width: 110px; max-width: 260px; }
   .search-wrap input[type="search"] { width: 100%; min-width: 0; padding: 7px 28px 7px 10px; font-size: 13px; border-radius: 8px; background: var(--surface-2); }
-  .search-wrap .clear-btn { position: absolute; right: 3px; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-soft); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+  .search-wrap .clear-btn { position: absolute; right: 2px; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-soft); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
   .search-wrap .clear-btn:hover { color: var(--ink); background: var(--line); }
   .board-toolbar .filter { font-size: 13px; padding: 7px 8px; border-radius: 8px; min-width: 0; max-width: 160px; background: var(--surface-2); }
   .board-toolbar #project { width: 128px; }
   .shelf-toggles { display: flex; gap: 4px; flex: none; }
   .shelf-toggle { padding: 6px 8px; font-size: 12px; border-radius: 7px; background: transparent; color: var(--ink-soft); }
-  .shelf-toggle[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--accent); }
+  .shelf-toggle[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--accent); }
   .shelf-toggle .n { font-size: 11px; font-variant-numeric: tabular-nums; margin-left: 2px; }
   .result-count { font-size: 11px; color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .menu { position: relative; }
@@ -533,7 +533,6 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .menu-panel .menu-field { display: grid; gap: 3px; font-size: 11px; color: var(--ink-soft); }
   .menu-panel .menu-field select { width: 100%; min-width: 0; font-size: 12px; padding: 6px 8px; border-radius: 7px; background: var(--surface-2); }
   .menu-panel .watcher { display: block; text-align: center; width: 100%; margin: 1px 0; }
-  .route-brain .board-only { display: none !important; }
   main { max-width: 1600px; margin: 0 auto; padding: 12px 18px 40px; }
   .board-status { display: flex; align-items: center; margin: 4px 0 10px; font-size: 12px; }
   .board-notice { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 16px; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -542,9 +541,9 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .board-notice p { margin: 0; }
   .board-notice.error-notice { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); background: color-mix(in srgb, var(--danger) 6%, var(--surface)); }
   .blocked-alert { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-left: 3px solid var(--danger); background: color-mix(in srgb, var(--danger) 7%, var(--surface)); border-radius: 6px; padding: 7px 10px; margin: 0 0 10px; font-size: 12px; }
-  .blocked-alert .btn { padding: 4px 8px; font-size: 11px; }
+  .blocked-alert .btn { padding: 4px 8px; font-size: 11px; min-height: 24px; }
   .hidden-match { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; font-size: 12px; }
-  .hidden-match .btn { padding: 3px 8px; font-size: 11px; }
+  .hidden-match .btn { padding: 3px 8px; font-size: 11px; min-height: 24px; }
   .board-scroll { overflow-x: auto; padding-bottom: 4px; }
   .gate-rail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 0; overflow: visible; border-bottom: 1px solid var(--line); margin: 2px 0 10px; }
   .gate-btn { appearance: none; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--ink-soft); font: inherit; font-size: 13px; padding: 6px 14px 8px; display: inline-flex; align-items: baseline; gap: 6px; cursor: pointer; white-space: nowrap; width: 100%; justify-content: flex-start; }
@@ -623,12 +622,13 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     header.top { position: sticky; top: 0; z-index: 12; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
     header.top .bar { padding: 8px 12px; min-height: 55px; gap: 8px; }
     header.top .bar .brand { gap: 6px; font-size: 14px; }
-    .board-toolbar { padding: 6px 12px 7px; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; gap: 5px; border-bottom: 1px solid var(--line); background: var(--bg); }
-    .board-toolbar .search-wrap { flex: 1 1 100px; max-width: none; min-width: 80px; }
-    .board-toolbar .filter { padding: 6px 6px; font-size: 12px; }
-    .board-toolbar #project { width: 96px; }
-    .board-toolbar .btn { padding: 6px 8px; font-size: 12px; }
-    .board-toolbar .result-count { display: none; }
+    .board-toolbar { padding: 6px 10px 7px; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; gap: 4px; border-bottom: 1px solid var(--line); background: var(--bg); }
+    .board-toolbar .search-wrap { flex: 1 1 70px; max-width: none; min-width: 56px; }
+    .board-toolbar .search-wrap input[type="search"] { padding: 6px 24px 6px 7px; font-size: 12px; }
+    .board-toolbar .filter { padding: 6px 5px; font-size: 11px; }
+    .board-toolbar #project { width: 80px; }
+    .board-toolbar .btn { padding: 5px 6px; font-size: 11px; }
+    .board-toolbar .result-count { font-size: 10px; }
     .app-nav a { font-size: 12px; padding: 4px 7px; }
     main { padding: 8px 12px 32px; }
   }
@@ -659,7 +659,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
           <a href="#board" id="nav-board" aria-current="page">Board</a>
           <a href="#brain" id="nav-brain">Second Brain</a>
         </nav>
-        <div class="counts sr-only" id="counts" aria-label="Status summary"></div>
+        <div class="counts sr-only" id="counts" aria-label="Pending approvals"></div>
         <div class="header-actions board-only">
           <button class="btn primary" id="new-ticket" type="button">＋ Ticket</button>
           <details class="menu board-menu" id="board-menu">
@@ -698,8 +698,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       <label class="sr-only" for="project">Filter by project</label>
       <select id="project" class="filter"><option value="">All projects</option></select>
       <div class="shelf-toggles" role="group" aria-label="Show parked or finished columns">
-        <button class="btn shelf-toggle" id="toggle-backlog" type="button" aria-pressed="false" title="Show Backlog column">Backlog <span class="n" id="shelf-backlog-count">0</span></button>
-        <button class="btn shelf-toggle" id="toggle-done" type="button" aria-pressed="false" title="Show Done column">Done <span class="n" id="shelf-done-count">0</span></button>
+        <button class="btn shelf-toggle" id="toggle-backlog" type="button" aria-expanded="false" aria-controls="col-backlog" title="Show Backlog column">Backlog <span class="n" id="shelf-backlog-count">0</span></button>
+        <button class="btn shelf-toggle" id="toggle-done" type="button" aria-expanded="false" aria-controls="col-done" title="Show Done column">Done <span class="n" id="shelf-done-count">0</span></button>
       </div>
       <button class="btn" id="view-toggle" type="button" title="Switch between the board and a list">List</button>
       <span class="result-count" id="result-count" role="status" aria-live="polite"></span>
@@ -720,8 +720,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       <button class="btn primary" id="empty-new-ticket" type="button">New ticket</button>
     </div>
     <div class="board-notice empty-notice" id="no-match" hidden>
-      <h2>No matches</h2>
-      <p class="hint">Try another search or project, or clear the filters.</p>
+      <h2 id="no-match-title">No matches</h2>
+      <p class="hint" id="no-match-text">Try another search or project, or clear the filters.</p>
       <button class="btn" id="clear-filters" type="button">Clear filters</button>
     </div>
     <div class="blocked-alert" id="blocked-alert" role="status" hidden></div>
@@ -1193,12 +1193,15 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   const PRIORITY_HELP = { 1: 'urgent', 2: 'high', 3: 'normal', 4: 'low', 5: 'later' };
   const ORDER = ['backlog','ready','in-progress','testing','review','done','blocked'];
   const ACTIVE_STATUSES = ['ready','in-progress','testing','review','blocked'];
+  const WORKING_STATUSES = ['in-progress','testing','review'];
+  const WORKING_SET = new Set(WORKING_STATUSES);
+  const isWorking = (status) => WORKING_SET.has(status);
   const EMPTY_TEXT = { backlog:'Nothing parked', ready:'Nothing ready', 'in-progress':'Nothing in progress', testing:'Nothing testing', review:'Nothing in review', done:'No finished tickets', blocked:'Nothing blocked' };
   const SHELF_STATUSES = ['backlog','done'];
   let projectFilter = '';
   let state = {
     tickets: [], transitions: {}, profiles: [], statuses: ORDER, catalog: null,
-    approvals: [], approvalCount: 0, summary: {},
+    approvals: [], approvalCount: 0,
     loaded: false, loading: true, loadError: '',
     show: new Set(), selectedStage: '', stageTouched: false,
   };
@@ -1260,6 +1263,11 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     return ORDER.filter((status) => ACTIVE_STATUSES.includes(status) || state.show.has(status));
   }
 
+  function rememberStage(status) {
+    try { sessionStorage.setItem('boardStage', status); }
+    catch (_) { /* storage can be disabled */ }
+  }
+
   function restoreBoardUrl() {
     const params = new URLSearchParams(location.search);
     const showParam = params.get('show');
@@ -1274,6 +1282,13 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     q.value = params.get('q') || '';
     projectFilter = params.get('project') || '';
     if (!projectFilter) projectSel.value = '';
+    try {
+      const savedStage = sessionStorage.getItem('boardStage');
+      if (savedStage && ORDER.includes(savedStage)) {
+        state.selectedStage = savedStage;
+        state.stageTouched = true;
+      }
+    } catch (_) { /* storage can be disabled */ }
   }
 
   function syncHashViewFromLocation() {
@@ -1365,7 +1380,16 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     title.title = `${t.title} — open the ${t.status === 'done' ? 'final' : 'current'} report`;
     title.setAttribute('aria-label',
       `Open ${t.status === 'done' ? 'final' : 'current'} report for ${t.id}: ${t.title}`);
+    const startDrag = (event) => {
+      event.dataTransfer.setData('text/ticket', t.id);
+      event.dataTransfer.effectAllowed = 'move';
+      el.classList.add('dragging');
+    };
+    const endDrag = () => el.classList.remove('dragging');
     title.addEventListener('click', () => openReport(t));
+    title.draggable = true;
+    title.addEventListener('dragstart', startDrag);
+    title.addEventListener('dragend', endDrag);
     el.appendChild(title);
 
     const meta = document.createElement('div');
@@ -1491,7 +1515,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
 
     if (t.status === 'blocked') {
       addPrimary('Retry', `Move ${t.id} back to Ready and try again`, () => moveTicket(t.id, 'ready', false));
-    } else if (['in-progress', 'testing', 'review'].includes(t.status) && t.thread_id) {
+    } else if (isWorking(t.status) && t.thread_id) {
       addPrimary('Live', `Follow ${t.id}'s thread while it works`, () => openLive(t));
     } else if (t.status === 'done' && t.thread_id) {
       addPrimary('History', `Read the thread record of how ${t.id} was done`, () => openLive(t));
@@ -1531,6 +1555,29 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     if (t.status !== 'done') {
       panel.appendChild(menuAction('Edit', () => openEditDialog(t), { ariaLabel: `Edit ${t.id}` }));
     }
+    if (allowed.length && t.status !== 'backlog' && t.status !== 'ready') {
+      const moveMore = document.createElement('details');
+      moveMore.className = 'force-move move-more';
+      const moveSummary = document.createElement('summary');
+      moveSummary.textContent = 'Move…';
+      moveSummary.title = 'Move to an allowed status';
+      moveMore.appendChild(moveSummary);
+      const row = document.createElement('div');
+      row.className = 'force-row';
+      for (const status of allowed) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = LABELS[status] || status;
+        button.setAttribute('aria-label', `Move ${t.id} to ${LABELS[status] || status}`);
+        button.addEventListener('click', () => {
+          closeMenus();
+          moveTicket(t.id, status, false);
+        });
+        row.appendChild(button);
+      }
+      moveMore.appendChild(row);
+      panel.appendChild(moveMore);
+    }
     if (allowed.length) {
       const force = document.createElement('details');
       force.className = 'force-move';
@@ -1568,7 +1615,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     metaNote.className = 'meta-note';
     metaNote.textContent = details.join(' · ');
     panel.appendChild(metaNote);
-    if (!['in-progress', 'testing', 'review'].includes(t.status)) {
+    if (!isWorking(t.status)) {
       panel.appendChild(menuAction('Delete ticket', () => deleteTicket(t), {
         danger: true,
         title: 'Delete this ticket; its report and a snapshot are kept',
@@ -1580,12 +1627,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     foot.appendChild(actions);
     el.appendChild(foot);
 
-    el.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('text/ticket', t.id);
-      e.dataTransfer.effectAllowed = 'move';
-      el.classList.add('dragging');
-    });
-    el.addEventListener('dragend', () => el.classList.remove('dragging'));
+    el.addEventListener('dragstart', startDrag);
+    el.addEventListener('dragend', endDrag);
 
     return el;
   }
@@ -1656,7 +1699,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
         actions.appendChild(actButton('reject', 'Reject this ticket',
           () => decide(approval.approval_id, false), true));
       }
-      if (!['in-progress', 'testing', 'review'].includes(ticket.status)) {
+      if (!isWorking(ticket.status)) {
         actions.appendChild(actButton('delete', 'Delete the ticket', () => deleteTicket(ticket), true));
       }
       row.append(id, title, status, priority, project, review, updated, actions);
@@ -1685,7 +1728,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     for (const status of SHELF_STATUSES) {
       const button = document.getElementById(`toggle-${status}`);
       const count = document.getElementById(`shelf-${status}-count`);
-      button.setAttribute('aria-pressed', state.show.has(status) ? 'true' : 'false');
+      button.setAttribute('aria-expanded', state.show.has(status) ? 'true' : 'false');
       button.title = state.show.has(status) ? `Hide ${LABELS[status]} column` : `Show ${LABELS[status]} column`;
       count.textContent = String(countsByStatus[status]);
     }
@@ -1694,9 +1737,12 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   function onChangeStage(status) {
     state.selectedStage = status;
     state.stageTouched = true;
+    rememberStage(status);
     render();
     const button = document.querySelector(`#gate-rail .gate-btn[data-stage="${status}"]`);
     if (button) button.focus();
+    const column = document.getElementById(`col-${status}`);
+    if (column && !column.hidden) column.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   function renderGateRail(filtered) {
@@ -1706,11 +1752,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     if (!state.stageTouched || !statuses.includes(state.selectedStage)) {
       const firstActive = ACTIVE_STATUSES.find((status) =>
         filtered.some((ticket) => ticket.status === status));
-      const firstVisible = statuses.find((status) =>
-        filtered.some((ticket) => ticket.status === status));
-      state.selectedStage = state.stageTouched && statuses.includes(state.selectedStage)
-        ? state.selectedStage
-        : (firstActive || firstVisible || 'ready');
+      state.selectedStage = firstActive || 'ready';
     }
     for (const status of statuses) {
       const count = filtered.filter((ticket) => ticket.status === status).length;
@@ -1735,12 +1777,19 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   function renderBlockedAlert(filtered) {
     const alert = document.getElementById('blocked-alert');
     const blocked = filtered.filter((ticket) => ticket.status === 'blocked');
-    alert.textContent = '';
     if (!blocked.length) {
-      alert.hidden = true;
+      if (!alert.hidden) alert.hidden = true;
+      if (alert.dataset.signature || alert.firstChild) {
+        alert.textContent = '';
+        alert.dataset.signature = '';
+      }
       return;
     }
+    const signature = blocked.map((ticket) => ticket.id).join(',');
     alert.hidden = false;
+    if (alert.dataset.signature === signature) return;
+    alert.dataset.signature = signature;
+    alert.textContent = '';
     const text = document.createElement('span');
     text.textContent = blocked.length === 1
       ? '1 blocked ticket needs a person.'
@@ -1753,27 +1802,27 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     alert.append(text, button);
   }
 
-  function renderHiddenHint(filtered) {
+  function renderHiddenHint(filtered, matches) {
     const hint = document.getElementById('hidden-match-hint');
-    hint.textContent = '';
-    const filtersActive = Boolean(q.value.trim() || projectFilter);
-    if (!filtersActive) {
-      hint.hidden = true;
-      return;
-    }
-    const visibleSet = new Set(visibleStatuses());
-    const matches = filtered.filter((ticket) => !visibleSet.has(ticket.status));
     if (!matches.length) {
-      hint.hidden = true;
+      if (!hint.hidden) hint.hidden = true;
+      if (hint.dataset.signature || hint.firstChild) {
+        hint.textContent = '';
+        hint.dataset.signature = '';
+      }
       return;
     }
     hint.hidden = false;
     const countsByStatus = {};
     for (const ticket of matches) countsByStatus[ticket.status] = (countsByStatus[ticket.status] || 0) + 1;
+    const signature = Object.keys(countsByStatus).sort().map((status) => `${status}:${countsByStatus[status]}`).join(',');
+    if (hint.dataset.signature === signature) return;
+    hint.dataset.signature = signature;
+    hint.textContent = '';
     const total = matches.length;
     const text = document.createElement('span');
     text.textContent = `${total} match${total === 1 ? '' : 'es'} in hidden ` +
-      Object.keys(countsByStatus).map((status) => LABELS[status] || status).join('/') + '. ';
+      Object.keys(countsByStatus).sort().map((status) => LABELS[status] || status).join('/') + '. ';
     hint.appendChild(text);
     for (const status of SHELF_STATUSES) {
       if (!countsByStatus[status]) continue;
@@ -1840,6 +1889,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     const filtered = state.tickets.filter(visible);
     const statuses = visibleStatuses();
     const filteredShown = filtered.filter((ticket) => statuses.includes(ticket.status));
+    const visibleSet = new Set(statuses);
+    const hiddenMatches = filtered.filter((ticket) => !visibleSet.has(ticket.status));
     const loading = state.loading && !state.loaded;
     const fatalError = !state.loaded && Boolean(state.loadError);
     const empty = state.loaded && state.tickets.length === 0;
@@ -1849,22 +1900,37 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     renderCounts();
     renderShelves(filtered);
     renderBlockedAlert(filtered);
-    renderHiddenHint(state.loaded && !empty ? filtered : []);
+    renderHiddenHint(filtered, filtersActive ? hiddenMatches : []);
     const resultCount = document.getElementById('result-count');
-    resultCount.textContent = state.loaded ? `${filteredShown.length} shown` : '';
+    const countText = state.loaded ? `${filteredShown.length} shown` : '';
+    if (resultCount.textContent !== countText) resultCount.textContent = countText;
 
     const statusEl = document.getElementById('board-status');
     statusEl.hidden = !loading;
     if (loading) setStatus(statusEl, 'Loading tickets…', true);
-    else statusEl.textContent = '';
+    else if (statusEl.textContent) statusEl.textContent = '';
 
     const errorEl = document.getElementById('load-error');
     errorEl.hidden = !state.loadError;
     if (state.loadError) {
-      document.getElementById('load-error-text').textContent = `Could not load tickets: ${state.loadError}`;
+      const errorText = `Could not load tickets: ${state.loadError}`;
+      const errorNode = document.getElementById('load-error-text');
+      if (errorNode.textContent !== errorText) errorNode.textContent = errorText;
     }
     document.getElementById('empty-state').hidden = !empty;
-    document.getElementById('no-match').hidden = !noMatch;
+
+    const noMatchEl = document.getElementById('no-match');
+    noMatchEl.hidden = !noMatch;
+    if (noMatch) {
+      const title = hiddenMatches.length ? 'No matches in the current view' : 'No matches';
+      const message = hiddenMatches.length
+        ? 'Matches are in hidden Backlog/Done. Show that shelf, or clear the filters.'
+        : 'Try another search or project, or clear the filters.';
+      const titleNode = document.getElementById('no-match-title');
+      const textNode = document.getElementById('no-match-text');
+      if (titleNode.textContent !== title) titleNode.textContent = title;
+      if (textNode.textContent !== message) textNode.textContent = message;
+    }
 
     const hideBoard = loading || fatalError || empty || noMatch;
     const gateRail = document.getElementById('gate-rail');
@@ -1889,14 +1955,15 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     renderBoard(filtered);
   }
 
-  function toggleShow(status, select = false) {
+  function toggleShow(status, chooseStageOnMobile = false) {
     if (!SHELF_STATUSES.includes(status)) return;
     if (state.show.has(status)) state.show.delete(status);
     else {
       state.show.add(status);
-      if (select && isMobile()) {
+      if (chooseStageOnMobile && isMobile()) {
         state.selectedStage = status;
         state.stageTouched = true;
+        rememberStage(status);
       }
     }
     writeBoardUrl();
@@ -2286,7 +2353,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       ? 'The final report, written when the ticket reached <code>done</code>. Each tab is one section; <strong>Independent review</strong> is the reviewer\'s verdict and findings, not the whole report.'
       : ticket.status === 'blocked'
         ? 'The current report for a <strong>blocked</strong> ticket; this is not a completion record. Fix the cause before retrying.'
-        : ['in-progress', 'testing', 'review'].includes(ticket.status)
+        : isWorking(ticket.status)
           ? 'The live report for a ticket still in progress; it becomes the final report when the ticket reaches <code>done</code>.'
           : 'The current report for this ticket; it is final only after the ticket reaches <code>done</code>.';
     document.getElementById('report-body').textContent = '';
@@ -3156,8 +3223,13 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       foot.textContent = `${data.tickets.length} tickets · profiles available: ${(data.profiles || []).join(', ') || '-'}`;
     } catch (err) {
       state.loading = false;
-      state.loadError = err && err.message ? err.message : String(err);
-      render();
+      const message = err && err.message ? err.message : String(err);
+      if (!state.loaded) {
+        state.loadError = message;
+        render();
+      } else {
+        say(`refresh failed: ${message}`, true);
+      }
       throw err;
     }
   }
