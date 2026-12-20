@@ -545,7 +545,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .hidden-match { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; font-size: 12px; }
   .hidden-match .btn { padding: 3px 8px; font-size: 11px; min-height: 24px; }
   .board-scroll { overflow-x: auto; padding-bottom: 4px; }
-  .gate-rail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 0; overflow: visible; border-bottom: 1px solid var(--line); margin: 2px 0 10px; }
+  .gate-rail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 0; overflow: visible; border-bottom: 1px solid var(--line); margin: 2px 0 10px; }
   .gate-btn { appearance: none; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--ink-soft); font: inherit; font-size: 13px; padding: 6px 14px 8px; display: inline-flex; align-items: baseline; gap: 6px; cursor: pointer; white-space: nowrap; width: 100%; justify-content: flex-start; }
   .gate-btn:first-child { padding-left: 4px; }
   .gate-btn .n { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
@@ -553,7 +553,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .gate-btn[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 650; }
   .gate-btn[data-stage="blocked"].has-blocked { color: var(--danger); }
   .gate-btn[data-stage="blocked"].has-blocked[aria-pressed="true"] { border-bottom-color: var(--danger); }
-  .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); grid-template-columns: none; gap: 0; align-items: start; overflow: visible; padding-bottom: 8px; scroll-snap-type: none; }
+  .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); grid-template-columns: none; gap: 0; align-items: start; overflow: visible; padding-bottom: 8px; scroll-snap-type: none; }
   section.col { position: relative; scroll-snap-align: none; background: none; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 0 14px; min-height: 0; max-width: none; }
   section.col:first-child { border-left: 0; padding-left: 0; }
   section.col[data-drop="on"] { outline: 2px dashed var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
@@ -723,6 +723,13 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       <h2 id="no-match-title">No matches</h2>
       <p class="hint" id="no-match-text">Try another search or project, or clear the filters.</p>
       <button class="btn" id="clear-filters" type="button">Clear filters</button>
+    </div>
+    <div class="board-notice empty-notice" id="active-empty" hidden>
+      <h2>Nothing in motion</h2>
+      <p class="hint" id="active-empty-text">No tickets are active.</p>
+      <button class="btn primary" id="active-empty-backlog" type="button">Show Backlog</button>
+      <button class="btn" id="active-empty-done" type="button">Show Done</button>
+      <button class="btn" id="active-empty-new" type="button">New ticket</button>
     </div>
     <div class="blocked-alert" id="blocked-alert" role="status" hidden></div>
     <div class="hidden-match hint" id="hidden-match-hint" role="status" hidden></div>
@@ -1896,6 +1903,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     const empty = state.loaded && state.tickets.length === 0;
     const filtersActive = Boolean(q.value.trim() || projectFilter);
     const noMatch = state.loaded && !empty && filtersActive && filteredShown.length === 0;
+    const activeEmpty = state.loaded && !empty && !filtersActive && state.show.size === 0 &&
+      filteredShown.length === 0;
 
     renderCounts();
     renderShelves(filtered);
@@ -1932,7 +1941,23 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       if (textNode.textContent !== message) textNode.textContent = message;
     }
 
-    const hideBoard = loading || fatalError || empty || noMatch;
+    const activeEmptyEl = document.getElementById('active-empty');
+    activeEmptyEl.hidden = !activeEmpty;
+    if (activeEmpty) {
+      const backlogCount = filtered.filter((ticket) => ticket.status === 'backlog').length;
+      const doneCount = filtered.filter((ticket) => ticket.status === 'done').length;
+      const message = `No tickets are active. Backlog has ${backlogCount} parked; Done has ${doneCount} finished.`;
+      const textNode = document.getElementById('active-empty-text');
+      if (textNode.textContent !== message) textNode.textContent = message;
+      const backlogButton = document.getElementById('active-empty-backlog');
+      const doneButton = document.getElementById('active-empty-done');
+      backlogButton.hidden = backlogCount === 0;
+      backlogButton.textContent = `Show Backlog (${backlogCount})`;
+      doneButton.hidden = doneCount === 0;
+      doneButton.textContent = `Show Done (${doneCount})`;
+    }
+
+    const hideBoard = loading || fatalError || empty || noMatch || activeEmpty;
     const gateRail = document.getElementById('gate-rail');
     gateRail.hidden = hideBoard || viewMode === 'list';
     if (hideBoard) {
@@ -3484,6 +3509,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     }));
   document.getElementById('empty-new-ticket').addEventListener('click', () =>
     openTicketDialog().catch((err) => say(err.message, true)));
+  document.getElementById('active-empty-new').addEventListener('click', () =>
+    openTicketDialog().catch((err) => say(err.message, true)));
+  document.getElementById('active-empty-backlog').addEventListener('click', () => toggleShow('backlog', true));
+  document.getElementById('active-empty-done').addEventListener('click', () => toggleShow('done', true));
   document.getElementById('board-menu').addEventListener('click', (event) => {
     if (event.target.closest('button, a')) {
       document.getElementById('board-menu').removeAttribute('open');

@@ -314,8 +314,10 @@ after three failures, pauses while the tab is hidden, and keeps a manual Refresh
 change instead.
 
 Loading shows a status line; a failed initial load shows an error banner with **Retry** instead of an
-empty board. An empty queue offers **New ticket**, a filtered miss offers **Clear filters**, and hidden
-search matches offer the shelf that contains them. Blocked tickets also raise a short "needs a person"
+empty board. When Active has no tickets and no shelf is shown, a **Nothing in motion** panel reports the
+Backlog/Done counts and offers **Show Backlog**, **Show Done** and **New ticket** instead of blank lanes.
+An empty queue offers **New ticket**, a filtered miss offers **Clear filters**, and hidden search matches
+offer the shelf that contains them. Blocked tickets also raise a short "needs a person"
 row with a **Review blocked** button when the Blocked count is non-zero.
 
 ### Reading in the board

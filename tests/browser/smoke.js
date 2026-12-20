@@ -132,12 +132,14 @@ async function boardSurface(page) {
     status: col.dataset.status, hidden: col.hidden, cards: col.querySelectorAll('article.card').length,
   })));
 
-  await page.waitForSelector('#board section.col');
+  await page.waitForSelector('#board section.col, #active-empty:not([hidden])');
   const data = await page.evaluate(async () => {
     const response = await fetch('/api/tickets');
     return response.ok ? response.json() : { tickets: [] };
   });
   const tickets = Array.isArray(data.tickets) ? data.tickets : [];
+  const hasActiveTickets = tickets.some((ticket) => activeStatuses.includes(ticket.status));
+  const activeEmptyInitially = await page.locator('#active-empty').isVisible();
   const hiddenTicket = tickets.find((ticket) => ticket.status === 'backlog' || ticket.status === 'done');
   const dark = await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
   const layout = await page.evaluate(() => {
@@ -153,17 +155,59 @@ async function boardSurface(page) {
       board: rect('#board'),
       toolbar: rect('#board-toolbar'),
       gate: rect('#gate-rail'),
+      activeEmpty: rect('#active-empty'),
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
       bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
     };
   });
 
-  const rendered = await columns();
-  expect(!rendered.some((col) => col.status === 'backlog' || col.status === 'done'),
-    `default Active scope leaked parked columns: ${rendered.map((col) => col.status).join(', ')}`);
-  expect(activeStatuses.every((status) => rendered.some((col) => col.status === status)),
-    `missing active status columns: ${rendered.map((col) => col.status).join(', ')}`);
+  let rendered = await columns();
+  if (activeEmptyInitially) {
+    expect(!hasActiveTickets, 'Active-empty panel is shown while active tickets exist');
+    expect(rendered.length === 0, 'Active-empty panel still rendered board columns');
+    const emptyText = await page.locator('#active-empty-text').innerText();
+    expect(emptyText.includes('Backlog has') && emptyText.includes('Done has'),
+      `Active-empty copy is missing counts: ${emptyText}`);
+    const action = await page.locator('#active-empty-backlog').isVisible() ? 'backlog' : 'done';
+    await page.click(`#active-empty-${action}`);
+    await page.waitForSelector('#board section.col');
+    rendered = await columns();
+    expect(activeStatuses.every((status) => rendered.some((col) => col.status === status)),
+      `missing active status columns: ${rendered.map((col) => col.status).join(', ')}`);
+    expect(rendered.some((col) => col.status === action), `shelf action did not show ${action}`);
+    expect(new URL(page.url()).searchParams.get('show') === action, 'Active-empty shelf action did not update ?show');
+    if (mobile) {
+      await selectStage('testing');
+      const switched = await columns();
+      expect(switched.filter((col) => !col.hidden).length === 1 &&
+        switched.find((col) => !col.hidden).status === 'testing',
+      'Gate rail did not switch the mobile stage');
+      await selectStage(action);
+    }
+    await page.click(`#toggle-${action}`);
+    await page.waitForSelector('#active-empty:not([hidden])');
+    expect(await page.locator('#board section.col').count() === 0,
+      'board columns stayed after hiding the only shelf with no active work');
+  } else {
+    expect(hasActiveTickets, 'no active tickets exist but Active-empty panel is hidden');
+    expect(!rendered.some((col) => col.status === 'backlog' || col.status === 'done'),
+      `default Active scope leaked parked columns: ${rendered.map((col) => col.status).join(', ')}`);
+    expect(activeStatuses.every((status) => rendered.some((col) => col.status === status)),
+      `missing active status columns: ${rendered.map((col) => col.status).join(', ')}`);
+    if (mobile) {
+      const visible = rendered.filter((col) => !col.hidden);
+      expect(visible.length === 1, `mobile should show one stage, got ${visible.map((col) => col.status).join(', ')}`);
+      await selectStage('testing');
+      const switched = await columns();
+      expect(switched.filter((col) => !col.hidden).length === 1 &&
+        switched.find((col) => !col.hidden).status === 'testing',
+      'Gate rail did not switch the mobile stage');
+      await selectStage('ready');
+      const selected = await page.locator('#gate-rail .gate-btn[aria-pressed="true"]').getAttribute('data-stage');
+      expect(selected === 'ready', `Gate rail selected state is ${selected}`);
+    }
+  }
   expect(await page.locator('#toggle-backlog').count() && await page.locator('#toggle-done').count(),
     'Backlog and Done shelves are not discoverable');
   expect(!(await page.locator('#toggle-backlog').getAttribute('aria-expanded') !== 'false') &&
@@ -184,17 +228,8 @@ async function boardSurface(page) {
     `theme tokens wrong: ${layout.bg} (${dark ? 'dark' : 'light'})`);
   if (mobile) {
     expect(layout.header.height <= 56, `mobile header is ${layout.header.height}px (max 56)`);
-    expect(layout.board.top <= 160, `mobile board starts at ${layout.board.top}px (max 160)`);
-    const visible = rendered.filter((col) => !col.hidden);
-    expect(visible.length === 1, `mobile should show one stage, got ${visible.map((col) => col.status).join(', ')}`);
-    await selectStage('testing');
-    const switched = await columns();
-    expect(switched.filter((col) => !col.hidden).length === 1 &&
-      switched.find((col) => !col.hidden).status === 'testing',
-    'Gate rail did not switch the mobile stage');
-    await selectStage('ready');
-    const selected = await page.locator('#gate-rail .gate-btn[aria-pressed="true"]').getAttribute('data-stage');
-    expect(selected === 'ready', `Gate rail selected state is ${selected}`);
+    const contentTop = activeEmptyInitially ? layout.activeEmpty.top : layout.board.top;
+    expect(contentTop <= 160, `mobile board starts at ${contentTop}px (max 160)`);
   } else if (width > 1100) {
     expect(layout.topWrap.height <= 64, `desktop header row is ${layout.topWrap.height}px (max 64)`);
   }
@@ -227,7 +262,7 @@ async function boardSurface(page) {
   await page.waitForSelector('#no-match:not([hidden])');
   expect(await page.locator('#board').isHidden(), 'board stayed visible on no-match');
   await page.click('#clear-filters');
-  await page.waitForSelector('#board section.col');
+  await page.waitForSelector('#board section.col, #active-empty:not([hidden])');
   expect(await page.inputValue('#q') === '', 'Clear filters did not empty the search');
   expect(await page.locator('#no-match').isHidden(), 'no-match stayed visible after clearing');
 
@@ -355,7 +390,8 @@ async function boardSurface(page) {
   expect(await page.locator('#load-error').isHidden(), 'Retry did not clear the error banner');
 
   const renderedAgain = (await columns()).length;
-  return `Active-first board, shelves/URL/List state, card density (${cardInfo.height}px, ${cardInfo.focusables} stops), overflow/Move/report, error Retry, dark=${dark}, header=${layout.header.height}px, boardTop=${layout.board.top}px, columns=${renderedAgain}${preset ? `, ${preset}` : ''}`;
+  const contentTop = activeEmptyInitially ? layout.activeEmpty.top : layout.board.top;
+  return `Active-first board, shelves/URL/List state, card density (${cardInfo.height}px, ${cardInfo.focusables} stops), overflow/Move/report, error Retry, dark=${dark}, header=${layout.header.height}px, boardTop=${contentTop}px, columns=${renderedAgain}${activeEmptyInitially ? ', active-empty panel' : ''}${preset ? `, ${preset}` : ''}`;
 }
 
 /** `''` when the current document fits, else the measured horizontal overflow. */

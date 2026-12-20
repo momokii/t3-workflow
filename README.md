@@ -167,7 +167,7 @@ journalctl --user -u t3-watcher -f
   watcher sends the ticket prompt into that same thread instead of starting a new one.
 - The board opens on **Active** (Ready, In progress, Testing, Review, Blocked). Backlog and Done stay as counted shelves in the toolbar and appear only when toggled; search, project and scope survive reloads in the URL, and List applies the same filters. On a phone the stage rail shows one active stage at a time.
 - A card shows its id, two-line title, project, priority and exceptions. The title opens the report; one contextual action is visible (**Move**, **Retry**, **Live** or **History**) and **More actions** holds the report, thread details, Edit, **Force move…**, Delete and the normal metadata. Drag a card between columns, or use **Move** as the keyboard/single-pointer alternative required by WCAG 2.2 SC 2.5.7. **Force move…** bypasses the state machine and is recorded as a `forced` event.
-- Loading, an initial load failure with **Retry**, an empty queue, no matches and hidden search matches each have their own state; blocked tickets raise a short alert with a **Review blocked** button.
+- Loading, an initial load failure with **Retry**, an empty queue, no matches and hidden search matches each have their own state. When Active has nothing in it, a **Nothing in motion** panel shows the Backlog/Done counts with buttons to open either shelf; blocked tickets raise a short alert with a **Review blocked** button.
 - **Report** opens the **final report** written at `done`: a tabbed reader (Summary, Test command,
   What was asked, Result, Deliverables, Evidence, Independent review, History) with the full page and
   raw markdown one click away. Result is the agent's per-run conclusion; Deliverables holds the branch,

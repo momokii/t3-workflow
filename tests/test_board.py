@@ -1283,6 +1283,8 @@ class BoardApiTests(unittest.TestCase):
             'id="board-status"', 'id="load-error"', 'id="retry-load"', 'id="empty-state"',
             'id="empty-new-ticket"', 'id="no-match"', 'id="clear-filters"', 'id="blocked-alert"',
             'id="hidden-match-hint"', 'id="no-match-title"', 'id="no-match-text"',
+            'id="active-empty"', 'id="active-empty-text"', 'id="active-empty-backlog"',
+            'id="active-empty-done"', 'id="active-empty-new"',
             'aria-label="Show parked or finished columns"', 'aria-controls="col-backlog"',
             'aria-controls="col-done"', 'aria-expanded="false"',
             "const ACTIVE_STATUSES", "function writeBoardUrl", "function renderGateRail",
