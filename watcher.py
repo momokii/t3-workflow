@@ -81,13 +81,18 @@ def write_heartbeat(db_path: Path | str, interval: int, status: str, message: st
         pass  # a heartbeat is never allowed to stop the loop
 
 
-def project_path(project: str, t3_db: Path = T3_DB) -> str:
-    """A ticket may name a project by title or by absolute path."""
+def project_path(project: str, t3_db: Path | str | None = None) -> str:
+    """A ticket may name a project by title or by absolute path.
+
+    An omitted/blank configured dbPath falls back to the default T3 database; `None` is
+    what an older config without `t3.dbPath` supplies.
+    """
     if project.startswith("/"):
         return project
-    if not t3_db.exists():
+    db = Path(t3_db) if t3_db else T3_DB
+    if not db.exists():
         raise TicketError(f"project '{project}' is not an absolute path and the T3 database is missing")
-    con = sqlite3.connect(f"file:{t3_db}?mode=ro", uri=True, timeout=5)
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
     try:
         rows = con.execute(
             "select workspace_root from projection_projects where deleted_at is null and lower(title)=lower(?)",

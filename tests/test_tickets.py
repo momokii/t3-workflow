@@ -295,6 +295,15 @@ class AttachmentTests(unittest.TestCase):
         ticket = self.store.add("x", "/tmp/p", attachment_path="/tmp/legacy.pdf")
         self.assertEqual(ticket["attachments"], ["/tmp/legacy.pdf"])
 
+class ProjectPathTests(unittest.TestCase):
+    def test_project_path_none_falls_back_to_default_t3_db(self) -> None:
+        # A config without t3.dbPath must not turn the default into a None path.
+        from watcher import project_path
+        from store import TicketError
+        with self.assertRaises(TicketError):
+            project_path("some-title", None)
+
+
 class TicketIdTests(unittest.TestCase):
     def test_a_deleted_id_is_not_reused(self) -> None:
         import json
