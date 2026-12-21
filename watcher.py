@@ -46,6 +46,7 @@ from outcomes import (  # noqa: E402
 import evidence  # noqa: E402
 import policy  # noqa: E402
 import workspace  # noqa: E402
+import next_step as next_step_lib  # noqa: E402
 from textutil import strip_control  # noqa: E402
 from github import GhAdapter, GitHubError  # noqa: E402
 from store import (  # noqa: E402
@@ -1222,6 +1223,425 @@ def run_test(store: TicketStore, ticket: dict, config: dict | None = None,
     return fail(f"test failed (rc={proc.returncode})", tail)
 
 
+# ------------------------------------------------------------ next steps
+
+def _next_step_artifacts(store: TicketStore, ns: dict, ticket: dict) -> dict:
+    try:
+        report_path, evidence_path = next_step_lib.write_artifacts(store, ns, ticket)
+        return store.update_next_step(
+            ns["next_step_id"], report_path=report_path, evidence_path=evidence_path,
+        )
+    except (OSError, TicketError, ValueError):
+        return ns
+
+
+def _block_next_step(store: TicketStore, ns: dict, reason: str, ticket: dict, **fields) -> str:
+    payload = dict(fields)
+    payload.update(state="blocked", note=strip_control(reason)[:1000])
+    updated = store.update_next_step(
+        ns["next_step_id"], event="next-step-blocked",
+        event_detail=f"#{ns['next_step_id']} {ns['kind']}: {payload['note'][:200]}",
+        **payload,
+    )
+    updated = _next_step_artifacts(store, updated, ticket)
+    return f"{ns['ticket_id']}: next step #{ns['next_step_id']} {ns['kind']} → blocked ({updated.get('note', '')[:160]})"
+
+
+def _next_step_selection(ticket: dict, config: dict, for_review: bool = False) -> dict:
+    if for_review:
+        settings = verification_settings(config)
+        profile = settings.get("profile")
+        if profile:
+            return resolve_profile(config, profile)
+    if ticket.get("provider") and ticket.get("model"):
+        return resolve_ticket(ticket, config)
+    return resolve_profile(config, ticket.get("model_profile") or "")
+
+
+def _next_step_thread_wait(store: TicketStore, ns: dict, ticket: dict, config: dict,
+                           thread_id: str, runner, phase: str) -> str | None:
+    """Return None when the thread is completed/idle, else a waiting/blocked message."""
+    data = thread_show(config, thread_id, messages=1, runner=runner)
+    anchor = data.get("thread") or {}
+    status = str(anchor.get("status") or "")
+    if status in ("preparing", "queued", "starting", "running"):
+        return f"{ns['ticket_id']}: next step #{ns['next_step_id']} {phase} waiting ({status})"
+    if status == "waiting":
+        return _block_next_step(store, ns, f"{phase} agent asked a question; answer is required", ticket)
+    if status in ("failed", "cancelled", "interrupted", "rolled_back"):
+        detail = strip_control(str(anchor.get("error") or status))[:200]
+        return _block_next_step(store, ns, f"{phase} thread {status}: {detail}", ticket)
+    if status not in ("completed", "idle"):
+        if not status and thread_alive(config, thread_id, runner=runner) is False:
+            return _block_next_step(store, ns, f"{phase} thread no longer exists in T3", ticket)
+        return f"{ns['ticket_id']}: next step #{ns['next_step_id']} {phase} waiting (thread not readable yet)"
+    return None
+
+
+def _process_reapply(store: TicketStore, ns: dict, parent: dict, config: dict) -> str:
+    if ns["state"] != "queued":
+        return _block_next_step(store, ns, f"reapply cannot advance from state {ns['state']}", parent)
+    project_dir = project_path(parent["project"], (config.get("t3") or {}).get("dbPath"))
+    ok, reason, _ = _workspace_preflight(project_dir)
+    if not ok:
+        return _block_next_step(store, ns, reason, parent)
+    computed = next_step_lib.compute_candidates(parent, config, project_dir)
+    matches = [c for c in computed.get("candidates", []) if c.get("kind") == "reapply"]
+    if not matches:
+        why = "; ".join(computed.get("reasons") or ["reapply is no longer valid"])
+        return _block_next_step(store, ns, f"reapply is no longer valid: {why}", parent)
+    cand = matches[0]
+    if ns.get("base_sha") and cand.get("base_sha") != ns["base_sha"]:
+        return _block_next_step(
+            store, ns,
+            f"base moved since the owner confirmed (expected {ns['base_sha'][:12]}, now {cand.get('base_sha', '')[:12]})",
+            parent,
+        )
+    body = next_step_lib.reapply_body(
+        parent, cand, parent.get("report_path") or "", parent.get("evidence_path") or "",
+    )
+    try:
+        child = store.add(
+            next_step_lib.reapply_title(parent), parent["project"], body=body,
+            model_profile=parent.get("model_profile") or "",
+            test_cmd=parent.get("test_cmd") or "",
+            priority=int(parent.get("priority") or 3), status="ready",
+            requires_approval=bool(parent.get("requires_approval")),
+            provider=parent.get("provider") or "", model=parent.get("model") or "",
+            risk_tier=parent.get("risk_tier") or "",
+            trust_level=parent.get("trust_level") or "",
+        )
+    except TicketError as exc:
+        return _block_next_step(store, ns, f"could not create follow-up ticket: {exc}", parent)
+    updated = store.update_next_step(
+        ns["next_step_id"], state="done", followup_ticket_id=child["id"],
+        base_branch=cand["base_branch"], base_sha=cand["base_sha"],
+        source_branch=cand["source_branch"], source_sha=cand["source_sha"],
+        note=f"follow-up {child['id']} created ready on {cand['base_branch']} {cand['base_sha'][:12]}",
+        event="next-step-created",
+        event_detail=f"#{ns['next_step_id']} reapply follow-up {child['id']} ready",
+    )
+    updated = _next_step_artifacts(store, updated, parent)
+    store.record_event(child["id"], "next-step-parent",
+                       f"{parent['id']} next step #{ns['next_step_id']}")
+    return (f"{parent['id']}: next step #{ns['next_step_id']} reapply → follow-up "
+            f"{child['id']} ready")
+
+
+def _start_integration_review(store: TicketStore, ns: dict, parent: dict, config: dict,
+                              t3_cli: str, worktree: str, runner) -> str:
+    settings = verification_settings(config)
+    try:
+        selection = _next_step_selection(parent, config, for_review=True)
+    except (TicketError, CatalogError) as exc:
+        return _block_next_step(store, ns, f"review model selection: {exc}", parent)
+    diff = next_step_lib.integration_diff(worktree, ns["base_sha"])
+    prompt = next_step_lib.integration_review_prompt(
+        parent, ns, diff, int(settings.get("maxDiffBytes", 60000) or 60000),
+    )
+    baseline = project_fingerprint(worktree)
+    attempt = int(ns.get("verify_attempt") or 0) + 1
+    command = [
+        t3_cli, "thread", "start", worktree, "-",
+        "--title", f"{parent['id']} · next step · review",
+        "--provider", selection["provider"], "--model", selection["model"], "--json",
+    ]
+    try:
+        proc = runner(command, input=prompt, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return _block_next_step(store, ns, f"review start failed: {type(exc).__name__}: {exc}", parent)
+    if proc.returncode != 0:
+        detail = ((proc.stderr or proc.stdout or "").strip().splitlines() or ["review start failed"])[0]
+        return _block_next_step(store, ns, f"review start failed: {detail[:200]}", parent)
+    try:
+        payload = json.loads(proc.stdout)
+        verify_thread = str(payload["threadId"])
+        run_id = str(payload.get("runId") or "")
+    except (json.JSONDecodeError, KeyError):
+        return _block_next_step(store, ns, "review start output has no threadId", parent)
+    updated = store.update_next_step(
+        ns["next_step_id"], state="review", verify_thread_id=verify_thread,
+        verify_run_id=run_id, verify_attempt=attempt, verify_baseline=baseline,
+        verify_started_at=next_step_lib.now(), note="independent review started",
+        event="next-step-review",
+        event_detail=f"#{ns['next_step_id']} review attempt {attempt}",
+    )
+    updated = _next_step_artifacts(store, updated, parent)
+    return f"{parent['id']}: next step #{ns['next_step_id']} review started (attempt {attempt})"
+
+
+def _finalize_integration(store: TicketStore, ns: dict, parent: dict, config: dict,
+                          project_dir: str, worktree: str, adapter=None) -> str:
+    base = ns["base_branch"] or next_step_lib.base_branch(config)
+    base_sha = ns["base_sha"]
+    current = next_step_lib.branch_tip(project_dir, base)
+    if current != base_sha:
+        return _block_next_step(
+            store, ns,
+            f"base {base} moved before finalization ({current[:12] or 'unknown'} != {base_sha[:12]})",
+            parent,
+        )
+    remote = str((config.get("release") or {}).get("remote") or "origin")
+    code, out = next_step_lib.git(["rev-parse", "HEAD"], worktree)
+    if code != 0 or not out.strip():
+        return _block_next_step(store, ns, "integration worktree has no result commit", parent)
+    result_sha = out.splitlines()[0].strip()
+    if next_step_lib.pr_path_available(config):
+        branch = f"next-step/{parent['id'].lower()}-{ns['next_step_id']}"
+        code, out = next_step_lib.git(["push", remote, f"HEAD:refs/heads/{branch}"], worktree)
+        if code != 0:
+            return _block_next_step(store, ns, f"integration branch push failed: {out[:200]}", parent)
+        reports_dir = Path(os.environ.get("T3_REPORTS_DIR", str(next_step_lib.REPORTS_DIR)))
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        body_file = reports_dir / f"{parent['id']}.next-step-{ns['next_step_id']}.pr.md"
+        body_file.write_text(
+            f"Owner-confirmed integration of `{ns['source_branch']}` ({ns['source_sha']}) "
+            f"into `{base}` at `{base_sha}`.\n",
+            encoding="utf-8",
+        )
+        gh = adapter or GhAdapter()
+        try:
+            created = gh.create_pull_request(
+                worktree, branch, base, f"{parent['id']} · next step · integrate", str(body_file),
+            )
+        except GitHubError as exc:
+            return _block_next_step(store, ns, f"integration PR failed: {exc}", parent, result_sha=result_sha)
+        auto = bool(((config.get("release") or {}).get("autoMerge") or {}).get("enabled", False))
+        if auto:
+            try:
+                gh.enable_auto_merge(worktree, created["number"] or created["url"])
+            except GitHubError as exc:
+                return _block_next_step(
+                    store, ns, f"auto-merge request failed: {exc}", parent,
+                    result_sha=result_sha, pr_url=created["url"],
+                )
+        updated = store.update_next_step(
+            ns["next_step_id"], state="done", result_sha=result_sha, pr_url=created["url"],
+            note=f"PR created {created['url']} for {base}; merge observed by GitHub checks",
+            event="next-step-done",
+            event_detail=f"#{ns['next_step_id']} integrate PR {created['url']}",
+        )
+        updated = _next_step_artifacts(store, updated, parent)
+        next_step_lib.remove_worktree(project_dir, Path(worktree))
+        return f"{parent['id']}: next step #{ns['next_step_id']} integrate PR created {created['url']}"
+    if not next_step_lib.direct_base_push_enabled(config):
+        return _block_next_step(
+            store, ns,
+            "integration path is unavailable (PR/auto-merge not configured and nextStep.directBasePush is false)",
+            parent,
+        )
+    expected = next_step_lib.confirmation_phrase(parent["id"], base)
+    if (ns.get("confirmation") or "") != expected:
+        return _block_next_step(store, ns, "typed owner confirmation did not match this ticket/base", parent)
+    code, out = next_step_lib.git(["push", remote, f"HEAD:refs/heads/{base}"], worktree)
+    if code != 0:
+        return _block_next_step(store, ns, f"base push failed: {out[:200]}", parent)
+    local_note = "; local checkout left untouched"
+    ok, _, _ = _workspace_preflight(project_dir)
+    code_branch, current_branch = next_step_lib.git(["rev-parse", "--abbrev-ref", "HEAD"], project_dir)
+    if ok and code_branch == 0 and current_branch.strip() == base:
+        code_ff, out_ff = next_step_lib.git(["merge", "--ff-only", result_sha], project_dir)
+        local_note = "; local base fast-forwarded" if code_ff == 0 else f"; local base not updated: {out_ff[:80]}"
+    updated = store.update_next_step(
+        ns["next_step_id"], state="done", result_sha=result_sha,
+        note=f"integrated {result_sha[:12]} into {base} via confirmed owner direct push{local_note}",
+        event="next-step-done",
+        event_detail=f"#{ns['next_step_id']} integrate {result_sha[:12]} into {base}",
+    )
+    updated = _next_step_artifacts(store, updated, parent)
+    next_step_lib.remove_worktree(project_dir, Path(worktree))
+    return f"{parent['id']}: next step #{ns['next_step_id']} integrated {result_sha[:12]} into {base}"
+
+
+def _process_integrate(store: TicketStore, ns: dict, parent: dict, config: dict,
+                       t3_cli: str, runner) -> str:
+    ticket_id = ns["ticket_id"]
+    project_dir = project_path(parent["project"], (config.get("t3") or {}).get("dbPath"))
+    base = ns["base_branch"] or next_step_lib.base_branch(config)
+    if ns["state"] == "queued":
+        if not (next_step_lib.direct_base_push_enabled(config)
+                or next_step_lib.pr_path_available(config)):
+            return _block_next_step(
+                store, ns,
+                "integration path is unavailable (PR/auto-merge not configured and nextStep.directBasePush is false)",
+                parent,
+            )
+        expected = next_step_lib.confirmation_phrase(ticket_id, base)
+        if (ns.get("confirmation") or "") != expected:
+            return _block_next_step(store, ns, "typed owner confirmation did not match this ticket/base", parent)
+        computed = next_step_lib.compute_candidates(parent, config, project_dir)
+        matches = [c for c in computed.get("candidates", []) if c.get("kind") == "integrate"]
+        if not matches:
+            why = "; ".join(computed.get("reasons") or ["integrate is no longer valid"])
+            return _block_next_step(store, ns, f"integrate is no longer valid: {why}", parent)
+        cand = matches[0]
+        if cand.get("base_sha") != ns.get("base_sha") or cand.get("source_sha") != ns.get("source_sha"):
+            return _block_next_step(
+                store, ns,
+                "branch or base moved since the owner confirmed the preview; reopen Next step",
+                parent,
+            )
+        worktree = next_step_lib.worktree_path(store.path, ticket_id, ns["next_step_id"])
+        ok, detail = next_step_lib.create_worktree(project_dir, ns["base_sha"], worktree)
+        if not ok:
+            return _block_next_step(store, ns, f"could not create temporary worktree: {detail}", parent)
+        try:
+            selection = _next_step_selection(parent, config)
+        except (TicketError, CatalogError) as exc:
+            return _block_next_step(store, ns, f"integration model selection: {exc}", parent,
+                                    worktree_path=str(worktree))
+        prompt = next_step_lib.integration_prompt(parent, ns, str(worktree))
+        command = [
+            t3_cli, "thread", "start", str(worktree), "-",
+            "--title", f"{ticket_id} · next step · integrate",
+            "--provider", selection["provider"], "--model", selection["model"], "--json",
+        ]
+        try:
+            proc = runner(command, input=prompt, capture_output=True, text=True, timeout=300)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return _block_next_step(
+                store, ns, f"integration agent start failed: {type(exc).__name__}: {exc}",
+                parent, worktree_path=str(worktree),
+            )
+        if proc.returncode != 0:
+            detail = ((proc.stderr or proc.stdout or "").strip().splitlines() or ["start failed"])[0]
+            return _block_next_step(
+                store, ns, f"integration agent start failed: {detail[:200]}", parent,
+                worktree_path=str(worktree),
+            )
+        try:
+            payload = json.loads(proc.stdout)
+            thread_id = str(payload["threadId"])
+            run_id = str(payload.get("runId") or "")
+        except (json.JSONDecodeError, KeyError):
+            return _block_next_step(
+                store, ns, "integration agent start output has no threadId", parent,
+                worktree_path=str(worktree),
+            )
+        updated = store.update_next_step(
+            ns["next_step_id"], state="in-progress", thread_id=thread_id,
+            worktree_path=str(worktree), dev_run_id=run_id, note="integration agent started",
+            event="next-step-started",
+            event_detail=f"#{ns['next_step_id']} integrate agent thread {thread_id}",
+        )
+        updated = _next_step_artifacts(store, updated, parent)
+        return f"{ticket_id}: next step #{ns['next_step_id']} integrate agent started ({thread_id})"
+    if ns["state"] == "in-progress":
+        waiting = _next_step_thread_wait(store, ns, parent, config, ns["thread_id"], runner, "integration")
+        if waiting is not None:
+            return waiting
+        worktree = ns["worktree_path"]
+        if not worktree or not Path(worktree).is_dir():
+            return _block_next_step(store, ns, "integration worktree is missing", parent)
+        code, head_out = next_step_lib.git(["rev-parse", "HEAD"], worktree)
+        head = head_out.splitlines()[0].strip() if code == 0 and head_out else ""
+        if (not head
+                or not next_step_lib._is_ancestor(worktree, ns["source_sha"], head)
+                or not next_step_lib._is_ancestor(worktree, ns["base_sha"], head)):
+            return _block_next_step(
+                store, ns,
+                f"agent finished without integrating source commit {ns['source_sha'][:12]} (HEAD {head[:12] or 'unknown'})",
+                parent,
+            )
+        ok, output = next_step_lib.integration_test_worktree(
+            worktree, parent.get("test_cmd") or "", runner=runner, timeout=TEST_TIMEOUT,
+        )
+        stamp = next_step_lib.now()
+        proof = f"[{'PASS' if ok else 'FAIL'}] {stamp}\n{output}"
+        if not ok:
+            attempts = int(ns.get("test_attempts") or 0) + 1
+            limit = max(1, int(retry_settings(config)["maxTestAttempts"]))
+            if attempts < limit and ns.get("thread_id"):
+                message = (
+                    f"Integration test failed (attempt {attempts}/{limit}).\n\n{output[:3000]}\n\n"
+                    "Fix the integration inside this worktree; the host runs the test again."
+                )
+                try:
+                    proc = runner([t3_cli, "thread", "send", ns["thread_id"], "-", "--json"],
+                                  input=message, capture_output=True, text=True, timeout=300)
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    return _block_next_step(store, ns, f"test failed and findings could not be sent: {exc}",
+                                            parent, proof=proof, test_attempts=attempts)
+                if proc.returncode != 0:
+                    return _block_next_step(store, ns, "test failed and findings could not be sent",
+                                            parent, proof=proof, test_attempts=attempts)
+                updated = store.update_next_step(
+                    ns["next_step_id"], state="in-progress", test_attempts=attempts, proof=proof,
+                    note=f"test failed ({attempts}/{limit}); findings sent to integration thread",
+                    event="next-step-test",
+                    event_detail=f"#{ns['next_step_id']} test failed {attempts}/{limit}",
+                )
+                return f"{ticket_id}: next step #{ns['next_step_id']} integration test failed, findings sent"
+            return _block_next_step(
+                store, ns, f"integration test failed ({attempts}/{limit} attempts); see proof",
+                parent, proof=proof, test_attempts=attempts,
+            )
+        updated = store.update_next_step(
+            ns["next_step_id"], proof=proof,
+            test_attempts=int(ns.get("test_attempts") or 0),
+        )
+        return _start_integration_review(store, updated, parent, config, t3_cli, worktree, runner)
+    if ns["state"] == "review":
+        settings = verification_settings(config)
+        started = str(ns.get("verify_started_at") or ns.get("updated_at") or "")
+        try:
+            elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(started)).total_seconds() / 60
+        except (TypeError, ValueError):
+            elapsed = 0.0
+        if elapsed > max(1, int(settings.get("timeoutMinutes", 20))):
+            return _block_next_step(store, ns, f"review exceeded {settings.get('timeoutMinutes', 20)} minutes", parent)
+        waiting = _next_step_thread_wait(store, ns, parent, config, ns["verify_thread_id"], runner, "review")
+        if waiting is not None:
+            return waiting
+        worktree = ns["worktree_path"]
+        if not worktree or not Path(worktree).is_dir():
+            return _block_next_step(store, ns, "integration worktree is missing during review", parent)
+        data = thread_show(config, ns["verify_thread_id"], messages=10, runner=runner)
+        anchor = data.get("thread") or {}
+        latest_run = str(anchor.get("latestRunId") or "")
+        run_id = str(ns.get("verify_run_id") or "")
+        run_count = anchor.get("runCount")
+        if run_id and latest_run and latest_run != run_id:
+            return _block_next_step(store, ns, "review verdict belongs to a different run", parent)
+        if isinstance(run_count, int) and run_count > 1:
+            return _block_next_step(store, ns, "reviewer ran more than once; review is not fresh", parent)
+        baseline = str(ns.get("verify_baseline") or "")
+        if baseline and project_fingerprint(worktree) != baseline:
+            return _block_next_step(store, ns, "integration worktree changed while the reviewer was reading it", parent)
+        verdict, findings = parse_verdict(verifier_reply(data, run_id))
+        if verdict != "ACCEPT":
+            reason = findings or ("review rejected" if verdict == "REJECT" else "the reviewer did not end with a VERDICT line")
+            return _block_next_step(store, ns, f"integration review {verdict or 'missing'}: {reason[:300]}", parent,
+                                    verify_verdict=verdict or "FAILED")
+        updated = store.update_next_step(
+            ns["next_step_id"], verify_verdict="ACCEPT", note="independent review accepted",
+            event="next-step-accept", event_detail=f"#{ns['next_step_id']} review ACCEPT",
+        )
+        return _finalize_integration(store, updated, parent, config,
+                                     project_path(parent["project"], (config.get("t3") or {}).get("dbPath")),
+                                     worktree)
+    return _block_next_step(store, ns, f"integrate cannot advance from state {ns['state']}", parent)
+
+
+def process_next_step(store: TicketStore, config: dict, t3_cli: str, dry_run: bool = False,
+                      runner=subprocess.run) -> str | None:
+    active = store.list_next_steps(active=True)
+    ns = active[0] if active else store.next_queued_next_step()
+    if ns is None:
+        return None
+    ticket = store.get(ns["ticket_id"])
+    if dry_run:
+        return f"[dry-run] next step #{ns['next_step_id']} {ns['kind']} for {ns['ticket_id']} ({ns['state']})"
+    try:
+        if ns["kind"] == "reapply":
+            return _process_reapply(store, ns, ticket, config)
+        if ns["kind"] == "integrate":
+            return _process_integrate(store, ns, ticket, config, t3_cli, runner)
+        return _block_next_step(store, ns, f"unknown next step kind {ns['kind']}", ticket)
+    except TicketError as exc:
+        return _block_next_step(store, ns, f"{type(exc).__name__}: {exc}", ticket)
+
+
 def active_tickets(store: TicketStore) -> list[dict]:
     return store.list("in-progress")
 
@@ -1313,6 +1733,15 @@ def step(store: TicketStore, config: dict, t3_cli: str, dry_run: bool, worker: s
                 store.move(testing["id"], "blocked", f"test: {str(exc)[:180]}")
             raise
     limit = int((config.get("watcher") or {}).get("maxConcurrent", 1) or 1)
+    ticket_stages_active = bool(
+        store.list("in-progress") or store.list("testing") or store.list("review")
+    )
+    if not ticket_stages_active:
+        next_step_message = process_next_step(store, config, t3_cli, dry_run=dry_run, runner=runner)
+        if next_step_message is not None:
+            return next_step_message
+    elif store.list_next_steps(active=True) or store.next_queued_next_step():
+        return "next step is active/queued; active ticket stages continue and new work waits"
     active = active_tickets(store)
     if len(active) >= limit:
         return f"{len(active)} in-progress tickets (limit {limit}) — new tickets wait"

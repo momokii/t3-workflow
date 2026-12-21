@@ -49,6 +49,16 @@ TRANSITIONS = {
     "done": set(),
 }
 
+NEXT_STEP_STATES = ("queued", "in-progress", "testing", "review", "done", "blocked")
+NEXT_STEP_ACTIVE = ("queued", "in-progress", "testing", "review")
+NEXT_STEP_FIELDS = {
+    "state", "base_branch", "base_sha", "source_branch", "source_sha",
+    "followup_ticket_id", "thread_id", "verify_thread_id", "verify_run_id",
+    "verify_verdict", "verify_attempt", "verify_infra_attempts", "verify_baseline",
+    "verify_started_at", "proof", "test_attempts", "dev_run_id", "report_path",
+    "evidence_path", "worktree_path", "result_sha", "pr_url", "confirmation", "note",
+}
+
 SCHEMA = """
 create table if not exists tickets (
     id            text primary key,
@@ -121,6 +131,39 @@ create table if not exists evidence_artifacts (
     created_at text not null,
     primary key (ticket_id, kind, path)
 );
+create table if not exists next_steps (
+    next_step_id integer primary key autoincrement,
+    ticket_id text not null,
+    kind text not null,
+    state text not null default 'queued',
+    base_branch text not null default '',
+    base_sha text not null default '',
+    source_branch text not null default '',
+    source_sha text not null default '',
+    followup_ticket_id text not null default '',
+    thread_id text not null default '',
+    verify_thread_id text not null default '',
+    verify_run_id text not null default '',
+    verify_verdict text not null default '',
+    verify_attempt integer not null default 0,
+    verify_infra_attempts integer not null default 0,
+    verify_baseline text not null default '',
+    verify_started_at text not null default '',
+    proof text not null default '',
+    test_attempts integer not null default 0,
+    dev_run_id text not null default '',
+    report_path text not null default '',
+    evidence_path text not null default '',
+    worktree_path text not null default '',
+    result_sha text not null default '',
+    pr_url text not null default '',
+    confirmation text not null default '',
+    note text not null default '',
+    created_at text not null,
+    updated_at text not null
+);
+create index if not exists next_steps_ticket on next_steps(ticket_id, next_step_id);
+create index if not exists next_steps_state on next_steps(state, next_step_id);
 """
 
 # columns added after the first release; safe to run repeatedly
@@ -1140,6 +1183,117 @@ class TicketStore:
             (ticket_id,),
         ).fetchone()
         return row["status"] if row else "none"
+
+    # ------------------------------------------------------------ next steps
+
+    def get_next_step(self, next_step_id: int) -> dict:
+        row = self.con.execute(
+            "select * from next_steps where next_step_id=?", (int(next_step_id),)
+        ).fetchone()
+        if row is None:
+            raise TicketError(f"next step {next_step_id} not found")
+        return dict(row)
+
+    def list_next_steps(self, ticket_id: str | None = None, active: bool = False) -> list[dict]:
+        clauses = []
+        params: list[object] = []
+        if ticket_id:
+            clauses.append("ticket_id=?")
+            params.append(ticket_id)
+        if active:
+            placeholders = ",".join("?" for _ in NEXT_STEP_ACTIVE)
+            clauses.append(f"state in ({placeholders})")
+            params.extend(NEXT_STEP_ACTIVE)
+        where = (" where " + " and ".join(clauses)) if clauses else ""
+        rows = self.con.execute(
+            f"select * from next_steps{where} order by next_step_id asc", params
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def active_next_step(self, ticket_id: str) -> dict | None:
+        rows = self.list_next_steps(ticket_id=ticket_id, active=True)
+        return rows[-1] if rows else None
+
+    def latest_next_step(self, ticket_id: str) -> dict | None:
+        rows = self.list_next_steps(ticket_id=ticket_id)
+        return rows[-1] if rows else None
+
+    def next_queued_next_step(self) -> dict | None:
+        row = self.con.execute(
+            "select * from next_steps where state='queued' order by next_step_id asc limit 1"
+        ).fetchone()
+        return dict(row) if row else None
+
+    def create_next_step(
+        self, ticket_id: str, kind: str, *, base_branch: str, base_sha: str,
+        source_branch: str, source_sha: str, confirmation: str = "",
+    ) -> dict:
+        if kind not in ("integrate", "reapply"):
+            raise TicketError(f"unknown next step kind '{kind}'")
+        ticket = self.get(ticket_id)
+        if ticket["status"] != "done":
+            raise TicketError(f"ticket {ticket_id} is {ticket['status']}; Next step is only for done tickets")
+        active = self.active_next_step(ticket_id)
+        if active:
+            raise TicketError(f"next step #{active['next_step_id']} is already {active['state']} for {ticket_id}")
+        stamp = now()
+        cursor = self.con.execute(
+            "insert into next_steps (ticket_id,kind,state,base_branch,base_sha,source_branch,"
+            "source_sha,confirmation,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)",
+            (ticket_id, kind, "queued", base_branch, base_sha, source_branch, source_sha,
+             confirmation, stamp, stamp),
+        )
+        next_step_id = int(cursor.lastrowid)
+        self._event(ticket_id, "next-step-queued", f"#{next_step_id} {kind}")
+        self.con.commit()
+        return self.get_next_step(next_step_id)
+
+    def update_next_step(self, next_step_id: int, *, event: str = "", event_detail: str = "",
+                         **fields) -> dict:
+        if not fields:
+            current = self.get_next_step(next_step_id)
+        else:
+            unknown = set(fields) - NEXT_STEP_FIELDS
+            if unknown:
+                raise TicketError(f"unknown next-step fields: {', '.join(sorted(unknown))}")
+            unknown_states = (
+                {fields["state"]} - set(NEXT_STEP_STATES) if "state" in fields else set()
+            )
+            if unknown_states:
+                raise TicketError(f"unknown next-step state: {', '.join(sorted(unknown_states))}")
+            assignments = ", ".join(f"{key}=?" for key in fields)
+            values = list(fields.values()) + [now(), int(next_step_id)]
+            self.con.execute(
+                f"update next_steps set {assignments}, updated_at=? where next_step_id=?",
+                values,
+            )
+            current = self.get_next_step(next_step_id)
+        if event:
+            self._event(current["ticket_id"], event,
+                        event_detail or f"#{current['next_step_id']} {current['kind']}")
+        self.con.commit()
+        return current
+
+    def next_step_summary(self, ticket_id: str) -> dict | None:
+        active = self.active_next_step(ticket_id)
+        row = active or self.latest_next_step(ticket_id)
+        if row is None:
+            return None
+        return {
+            "next_step_id": row["next_step_id"],
+            "kind": row["kind"],
+            "state": row["state"],
+            "base_branch": row["base_branch"],
+            "base_sha": row["base_sha"],
+            "source_branch": row["source_branch"],
+            "source_sha": row["source_sha"],
+            "followup_ticket_id": row["followup_ticket_id"],
+            "thread_id": row["thread_id"],
+            "verify_thread_id": row["verify_thread_id"],
+            "note": row["note"],
+            "report_path": row["report_path"],
+            "evidence_path": row["evidence_path"],
+        }
 
     def record_event(self, ticket_id: str, kind: str, detail: str = "") -> None:
         self._event(ticket_id, kind, detail)
