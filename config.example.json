@@ -24,10 +24,22 @@
       "method": "squash"
     }
   },
+  "nextStep": {
+    "directBasePush": false
+  },
   "verification": {
     "enabled": true,
+    "profile": "",
     "maxAttempts": 2,
-    "maxInfraAttempts": 2
+    "maxInfraAttempts": 2,
+    "timeoutMinutes": 20,
+    "maxDiffBytes": 60000
+  },
+  "retry": {
+    "maxThreadAttempts": 3,
+    "maxTestAttempts": 3,
+    "maxQuotaAttempts": 3,
+    "quotaBackoffMinutes": 60
   },
   "t3": {
     "cli": "/home/CHANGE_ME/.local/bin/t3",

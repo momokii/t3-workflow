@@ -99,13 +99,24 @@
   server you do not own; every step is a script on this machine.</p>
 
   <figure class="shot">
-    <img src="/static/shots/board.png" alt="The Active-first board: Ready, In progress, Testing, Review and Blocked columns, with a counted Backlog shelf toggled open and compact cards showing id, title, project and Move/More controls." width="1440" height="900" loading="lazy" decoding="async">
-    <figcaption>The board opens on Active work. Backlog and Done are counted shelves you can show when needed; each compact card has a title report link, one contextual action and <strong>More</strong> for everything else.</figcaption>
+    <img src="/static/shots/board.png" alt="The Active-first board with a flow rail in the middle, a full-width Backlog band above and a Done band below, each showing compact ticket cards in a readable three-column grid." width="1440" height="900" loading="lazy" decoding="async">
+    <figcaption>The board is the queue. Backlog and Done are full-width bands around the active flow rail, not cramped extra columns; cards keep title/report, one contextual action and More.</figcaption>
   </figure>
+    <figure class="shot">
+      <img src="/static/shots/board-empty.png" alt="The Nothing in motion panel on an all-parked Active board with real Backlog and Done counts and Show Backlog, Show Done and New ticket buttons." width="1366" height="900" loading="lazy" decoding="async">
+      <figcaption>No active work is not a blank board: counts and one-click shelf actions explain where the parked work is.</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="/static/shots/board-mobile.png" alt="The mobile board with Backlog band cards and the active stage rail." width="390" height="844" loading="lazy" decoding="async">
+      <figcaption>Phone layout: one active stage plus readable shelf bands; no seven-column squeeze.</figcaption>
+    </figure>
 
   <nav class="toc" aria-labelledby="toc-title">
     <h2 id="toc-title">On this page</h2>
     <ol>
+      <li><a href="#e2e">End-to-end flow</a></li>
+      <li><a href="#next-step">Next step on done tickets</a></li>
+      <li><a href="#auto-merge">Auto-merge, trust and evidence</a></li>
       <li><a href="#lifecycle">Ticket lifecycle</a></li>
       <li><a href="#test-command">Test command</a></li>
       <li><a href="#model">Harness, model and presets</a></li>
@@ -124,6 +135,30 @@
       <li><a href="#gaps">What is not built yet</a></li>
     </ol>
   </nav>
+
+  <section id="e2e">
+    <h2>End-to-end flow</h2>
+    <p>One ticket is a contract: intake/adopt, clean-tree claim with a start SHA, one T3 agent thread,
+    host test proof, an independent reviewer anchored to run and tree, release branch push, optional
+    PR/auto-merge request, and evidence/report artifacts. The diagrams below are static SVGs served by
+    the board for offline use; the canonical text version lives in <code>docs/e2e-flow.md</code>.</p>
+    <figure class="shot">
+      <img src="/static/shots/flow-e2e.svg" alt="End-to-end flow: ticket, claim, dev agent, host test, independent review, release, PR/auto-merge; feedback loops for failing tests and rejected reviews; evidence, Next step and pre-merge gates." width="1200" height="420" loading="lazy" decoding="async">
+      <figcaption>Implemented stages and boundaries. Auto-merge is an opt-in request; merge polling and deploy are not built.</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="/static/shots/flow-states.svg" alt="Ticket state machine and the separate Next step side table with reapply and integrate outcomes." width="1200" height="400" loading="lazy" decoding="async">
+      <figcaption>Ticket statuses are unchanged; Next step runs in a side table and never moves the parent out of done.</figcaption>
+    </figure>
+    <div class="flow">Ticket / adopt ─► Ready + approval ─► claim (clean tree, start SHA) ─► Dev agent
+      │                                                                      │
+      ├─ test FAIL / REJECT / infra retry ─► back to dev (bounded) ─► Blocked if exhausted
+      ▼
+Host test [PASS] ─► independent review ACCEPT ─► release branch ─► done
+                                                    │
+                         optional PR / auto-merge ◄┘
+                         owner-confirmed Next step ─► reapply or integrate (validated)</div>
+  </section>
 
   <section id="lifecycle">
     <h2>Ticket lifecycle</h2>
@@ -201,12 +236,15 @@ npm test -- --run</code></pre>
 
   <section id="fields">
     <h2>What each ticket field does</h2>
-    <p>The board opens on <strong>Active</strong> (Ready, In progress, Testing, Review, Blocked). Backlog and
-    Done stay out of the way as counted shelves in the toolbar; showing one adds its column and updates
-    <code>?show=</code>, which survives reloads and shared URLs. Search (<code>?q=</code>), project
-    (<code>?project=</code>) and <code>?view=list</code> follow the same URL-first rule, and Board and List
-    use the same filters. A search matching only hidden tickets offers the shelf that contains them. On a
-    phone the stage rail switches one stage at a time.</p>
+    <p>The board opens on <strong>Active</strong> work: the flow rail shows Ready, In progress, Testing,
+    Review and Blocked counts, and only populated active lanes render (empty stages are rail chips; selecting
+    one opens a short empty lane). Backlog is a full-width band above the flow and Done a band below it when
+    toggled; cards sit in a 3-column grid on desktop (2 ≤1100px, 1 on phones), so the lifecycle is readable
+    and never squeezed into seven clipped columns. Showing a band updates <code>?show=</code>, which survives
+    reloads and shared URLs. Search (<code>?q=</code>), project (<code>?project=</code>) and
+    <code>?view=list</code> follow the same URL-first rule, and Board and List use the same filters. A search
+    matching only hidden tickets offers the band that contains them. On a phone the flow rail switches one
+    active stage at a time while a toggled band stays visible above or below it.</p>
     <p>The <strong>More</strong> menu holds Adopt thread, Register project, Check now, the watcher
     heartbeat, the time zone selector, Board legend and Guide. The heartbeat turns amber when stale;
     <strong>Check now</strong> runs one step immediately. Timestamps follow the time-zone selector; the API
@@ -216,9 +254,14 @@ npm test -- --run</code></pre>
     <p>A card shows its id, two-line title, project, p1/p2 priority and only exceptions (blocked reason,
     pending approval, failed/rejected review, verification failure or missing project). The title opens
     the report; one context action is visible (<strong>Move</strong> with only state-machine transitions,
-    <strong>Retry</strong> for blocked, <strong>Live</strong> while running, <strong>History</strong> once
-    done), and <strong>More actions</strong> holds the report, thread details, Edit, Force move…, Delete
-    and normal metadata. Drag still works; Move is the keyboard/single-pointer alternative. Running cards
+    <strong>Retry</strong> for blocked, <strong>Live</strong> while running, <strong>Next step</strong>
+    when a done ticket has a real integration/reapply candidate, otherwise <strong>History</strong> once
+    done), and <strong>More actions</strong> holds History (when Next step is primary), the report, thread
+    details, Edit, Force move…, Delete and normal metadata. A done card's <strong>Next step</strong>
+    dialog previews the real base/source SHAs: <strong>Reapply</strong> creates a linked ready follow-up
+    ticket on the clean base and runs the normal test/review/release pipeline; <strong>Integrate</strong>
+    runs a clean temporary worktree, agent, host test and independent review before landing through
+    PR/auto-merge or an enabled typed-confirmed direct base push. Drag still works; Move is the keyboard/single-pointer alternative. Running cards
     carry a stage line (test running, reviewer starting/running, or the thread's last step and age). The
     <strong>List</strong> switch shows the same filtered tickets as a table. When Active has no tickets and no shelf is shown, a <strong>Nothing in motion</strong> panel gives the
     Backlog/Done counts and buttons to show either shelf or create a ticket. Loading, load failure with
@@ -342,6 +385,62 @@ npm test -- --run</code></pre>
     looks for a remote; that is intentional, so nothing is ever pushed nowhere.</p>
   </section>
 
+  <section id="next-step">
+    <h2>Next step on done tickets</h2>
+    <p>A <code>done</code> card offers <strong>Next step</strong> only when the backend computes a real
+    candidate from the ticket, report/evidence paths, branch and base. The confirmation dialog previews
+    actual SHAs and reasons; nothing runs on GET, and POST is token-gated, rate-limited, revalidated and
+    requires explicit confirmation (a typed phrase for direct integration).</p>
+    <figure class="shot">
+      <img src="/static/shots/flow-next-step.svg" alt="Next step flow: done ticket to reapply follow-up or integrate temporary worktree, with tests, review, PR/auto-merge or confirmed direct push, and blocker handling." width="1200" height="350" loading="lazy" decoding="async">
+      <figcaption>Two real paths: reapply a stacked/old branch as a linked Ready follow-up, or validate a clean single-commit integration in a temporary worktree.</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="/static/shots/next-step.png" alt="The real Next step dialog on T-0002 showing Reapply on clean base with base main SHA a421c3f, source branch and commit be3314e, and the confirmation button." width="1366" height="900" loading="lazy" decoding="async">
+      <figcaption>Real preview from the live ticket database and git state (T-0002). No sample or fabricated branches are stored in the product.</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="/static/shots/next-step-followup.png" alt="Done band showing T-0019 linked to follow-up T-0020 and T-0020 explaining why a clean branch has no Next step while direct base push is off." width="1366" height="900" loading="lazy" decoding="async">
+      <figcaption>Completed reapply links the follow-up ticket on the parent; a clean branch with PR off and <code>nextStep.directBasePush=false</code> shows the real reason instead of a dead button.</figcaption>
+    </figure>
+    <p><strong>Reapply</strong> creates one linked follow-up ticket in <code>ready</code> using the parent's
+    real description, report/evidence paths, source branch/commit and clean base SHA; normal dev → host
+    test → independent review → branch release/evidence follows. <strong>Integrate</strong> runs a
+    temporary clean worktree, an integration agent, host test and independent reviewer; failure, conflict,
+    moved base or missing verdict blocks with report/evidence and leaves the base untouched. Success lands
+    through configured PR/auto-merge, or an explicitly enabled (<code>nextStep.directBasePush</code>,
+    default <code>false</code>) typed-confirmed direct base push; no force-push is used.</p>
+    <p>Runs live in the <code>next_steps</code> side table and never change the parent's <code>done</code>
+    status. Reports/evidence are <code>T-xxxx.next-step-N.md</code> and
+    <code>T-xxxx.next-step-N.json</code>; the latter is not yet included in backups (T-0011).</p>
+  </section>
+
+  <section id="auto-merge">
+    <h2>Auto-merge, trust and evidence</h2>
+    <figure class="shot">
+      <img src="/static/shots/flow-trust.svg" alt="Auto-merge matrix: low risk allows T2 and above, medium allows T3 and above, high never; all require the listed gates." width="1000" height="345" loading="lazy" decoding="async">
+      <figcaption>Auto-merge is opt-in (PR + auto-merge flags + authenticated gh + ruleset required check). High risk and protected paths never auto-merge.</figcaption>
+    </figure>
+    <table>
+      <thead><tr><th>Risk</th><th>Minimum trust</th><th>Auto-merge</th></tr></thead>
+      <tbody>
+        <tr><td><code>low</code></td><td>T2+</td><td>only when every gate passes</td></tr>
+        <tr><td><code>medium</code></td><td>T3+</td><td>only when every gate passes</td></tr>
+        <tr><td><code>high</code></td><td>any</td><td><strong>never</strong> (protected paths force high)</td></tr>
+      </tbody>
+    </table>
+    <p>Required gates: PR created, repo-owned <code>test_cmd</code> (automatic discovery does not count),
+    <code>[PASS]</code> host proof, recorded verification <code>PASS</code> (separate from reviewer
+    <code>ACCEPT</code>; currently CLI-manual), reviewer ACCEPT anchored to run/tree, eval PASS for
+    skill/rule/prompt/feature-map/eval changes, no approval/forced move, and a recorded commit/change set.
+    <code>verify_result</code> is still manual today, so the live auto-merge path is not proven end-to-end;
+    <code>gh</code>, ruleset and merge-polling/deploy remain operator/deferred items.</p>
+    <p>Evidence manifest: <code>~/.local/state/t3-workflow/evidence/T-xxxx.json</code> records commit/files,
+    proof, verification, reviewer model/thread/run/tree, eval and artifact SHA-256 hashes (missing artifacts
+    get no hash). Reports and evidence are generated from state; never hand-edit them. Backups cover DB,
+    reports, attachments and audit; evidence manifests are <strong>not yet included</strong> (T-0011).</p>
+  </section>
+
   <section id="limits">
     <h2>Limits, failures and overrides</h2>
     <ul>
@@ -355,6 +454,10 @@ npm test -- --run</code></pre>
       repository without a remote fails loudly and the ticket stays in <code>review</code>.</li>
       <li><strong>More → Force move…</strong> is the human override. It skips the state machine and is recorded as a
       <code>forced</code> event, so a report can tell a decision from a normal transition.</li>
+      <li><strong>Next step</strong> on a done ticket is an explicit owner action: reapply creates a linked
+      follow-up ticket on the current clean base, while integrate validates a clean temporary worktree with
+      the host test and an independent reviewer. Direct base push is off unless
+      <code>nextStep.directBasePush</code> is enabled and the confirmation phrase is typed; no force-push.</li>
     </ul>
   </section>
 
@@ -426,8 +529,11 @@ npm test -- --run</code></pre>
     <table>
       <thead><tr><th>Thing</th><th>Location</th></tr></thead>
       <tbody>
-        <tr><td>Tickets, events, approvals</td><td><code>~/.local/state/t3-workflow/tickets.sqlite</code></td></tr>
-        <tr><td>Reports and PR bodies</td><td><code>~/.local/state/t3-workflow/reports/</code></td></tr>
+        <tr><td>Tickets, events, approvals, next-step side runs</td><td><code>~/.local/state/t3-workflow/tickets.sqlite</code></td></tr>
+        <tr><td>Reports, PR bodies, next-step reports</td><td><code>~/.local/state/t3-workflow/reports/</code></td></tr>
+        <tr><td>Evidence manifests (including next-step JSON; excluded from backups)</td><td><code>~/.local/state/t3-workflow/evidence/</code></td></tr>
+        <tr><td>Backups (four families: DB/reports/attachments/audit)</td><td><code>~/.local/state/t3-workflow/backups/</code></td></tr>
+        <tr><td>Active/blocked integration worktrees</td><td><code>~/.local/state/t3-workflow/next-step-worktrees/</code></td></tr>
         <tr><td>Model presets and limits</td><td><code>~/.config/t3-workflow/config.json</code></td></tr>
         <tr><td>Projects and threads</td><td>T3's own database, read-only from here</td></tr>
       </tbody>
@@ -495,8 +601,12 @@ npm test -- --run</code></pre>
       <li><strong>Per-ticket model options</strong> (thinking, variant, effort): no CLI flag exists.</li>
       <li><strong>Inline images in the thread.</strong> The board stores and passes the file path;
       <code>t3 thread send</code> itself accepts text only.</li>
-      <li><strong>Pull-request creation and deploy.</strong> Release stops at a pushed branch, a compare link and
-      a PR body file.</li>
+      <li><strong>Merge observation and production.</strong> PR creation and GitHub auto-merge requests are
+      opt-in when <code>gh</code> and flags are configured; merge polling, required-check/ruleset
+      provisioning, post-merge verification, verification-gate automation and deployment/rollback are not
+      built. Direct base push requires explicit <code>nextStep.directBasePush</code> + typed confirmation.</li>
+      <li><strong>Evidence in backups.</strong> Snapshots cover DB, reports, attachments and audit; evidence
+      manifests (<code>evidence/</code>) are not yet included (T-0011).</li>
       <li><strong>A PDF report.</strong> The report exists as markdown and is delivered as a Telegram document;
       a PDF renderer would add a dependency this machine does not need.</li>
     </ul>

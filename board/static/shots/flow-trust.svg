@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 345" role="img" aria-labelledby="flow-trust-title flow-trust-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, system-ui, sans-serif">
+<title id="flow-trust-title">Auto-merge risk by trust matrix</title><desc id="flow-trust-desc">Low risk requires T2+, medium T3+, high never; additional proof gates apply.</desc>
+<defs><marker id="flow-trust-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5B6472"/></marker><marker id="flow-trust-ind" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4F46E5"/></marker><marker id="flow-trust-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#B91C1C"/></marker></defs>
+<rect width="1000" height="345" rx="12" fill="#F3F5F4"/><text x="24" y="30" font-size="16" fill="#141B1D" text-anchor="start" font-weight="700">Auto-merge matrix · risk × trust</text>
+<text x="24" y="48" font-size="12" fill="#5B6472" text-anchor="start" font-weight="500">Auto-merge is opt-in (release.pullRequest.enabled + release.autoMerge.enabled + gh + ruleset required check).</text>
+<rect x="200" y="76" width="750" height="54" fill="#EEF2FF" stroke="#D9E0DC"/>
+<text x="275.0" y="110" font-size="14" fill="#141B1D" text-anchor="middle" font-weight="700">T0</text>
+<text x="425.0" y="110" font-size="14" fill="#141B1D" text-anchor="middle" font-weight="700">T1</text>
+<text x="575.0" y="110" font-size="14" fill="#141B1D" text-anchor="middle" font-weight="700">T2</text>
+<text x="725.0" y="110" font-size="14" fill="#141B1D" text-anchor="middle" font-weight="700">T3</text>
+<text x="875.0" y="110" font-size="14" fill="#141B1D" text-anchor="middle" font-weight="700">T4</text>
+<rect x="40" y="130" width="160" height="54" fill="#FFFFFF" stroke="#D9E0DC"/>
+<text x="54" y="154" font-size="13" fill="#141B1D" text-anchor="start" font-weight="650">low</text>
+<text x="54" y="172" font-size="10" fill="#5B6472" text-anchor="start" font-weight="500">T2+ allowed</text>
+<rect x="200" y="130" width="150" height="54" fill="#F3F5F4" stroke="#D9E0DC"/>
+<text x="275.0" y="162" font-size="12" fill="#5B6472" text-anchor="middle" font-weight="600">skip</text>
+<rect x="350" y="130" width="150" height="54" fill="#F3F5F4" stroke="#D9E0DC"/>
+<text x="425.0" y="162" font-size="12" fill="#5B6472" text-anchor="middle" font-weight="600">skip</text>
+<rect x="500" y="130" width="150" height="54" fill="#E6F4EF" stroke="#A9D3C8"/>
+<text x="575.0" y="162" font-size="12" fill="#0F766E" text-anchor="middle" font-weight="600">allowed*</text>
+<rect x="650" y="130" width="150" height="54" fill="#E6F4EF" stroke="#A9D3C8"/>
+<text x="725.0" y="162" font-size="12" fill="#0F766E" text-anchor="middle" font-weight="600">allowed*</text>
+<rect x="800" y="130" width="150" height="54" fill="#E6F4EF" stroke="#A9D3C8"/>
+<text x="875.0" y="162" font-size="12" fill="#0F766E" text-anchor="middle" font-weight="600">allowed*</text>
+<rect x="40" y="184" width="160" height="54" fill="#FFFFFF" stroke="#D9E0DC"/>
+<text x="54" y="208" font-size="13" fill="#141B1D" text-anchor="start" font-weight="650">medium</text>
+<text x="54" y="226" font-size="10" fill="#5B6472" text-anchor="start" font-weight="500">T3+ allowed</text>
+<rect x="200" y="184" width="150" height="54" fill="#F3F5F4" stroke="#D9E0DC"/>
+<text x="275.0" y="216" font-size="12" fill="#5B6472" text-anchor="middle" font-weight="600">skip</text>
+<rect x="350" y="184" width="150" height="54" fill="#F3F5F4" stroke="#D9E0DC"/>
+<text x="425.0" y="216" font-size="12" fill="#5B6472" text-anchor="middle" font-weight="600">skip</text>
+<rect x="500" y="184" width="150" height="54" fill="#F3F5F4" stroke="#D9E0DC"/>
+<text x="575.0" y="216" font-size="12" fill="#5B6472" text-anchor="middle" font-weight="600">skip</text>
+<rect x="650" y="184" width="150" height="54" fill="#E6F4EF" stroke="#A9D3C8"/>
+<text x="725.0" y="216" font-size="12" fill="#0F766E" text-anchor="middle" font-weight="600">allowed*</text>
+<rect x="800" y="184" width="150" height="54" fill="#E6F4EF" stroke="#A9D3C8"/>
+<text x="875.0" y="216" font-size="12" fill="#0F766E" text-anchor="middle" font-weight="600">allowed*</text>
+<rect x="40" y="238" width="160" height="54" fill="#FFFFFF" stroke="#D9E0DC"/>
+<text x="54" y="262" font-size="13" fill="#B91C1C" text-anchor="start" font-weight="650">high</text>
+<text x="54" y="280" font-size="10" fill="#5B6472" text-anchor="start" font-weight="500">never auto-merge</text>
+<rect x="200" y="238" width="150" height="54" fill="#FDECEC" stroke="#E7B6B6"/>
+<text x="275.0" y="270" font-size="12" fill="#B91C1C" text-anchor="middle" font-weight="600">never</text>
+<rect x="350" y="238" width="150" height="54" fill="#FDECEC" stroke="#E7B6B6"/>
+<text x="425.0" y="270" font-size="12" fill="#B91C1C" text-anchor="middle" font-weight="600">never</text>
+<rect x="500" y="238" width="150" height="54" fill="#FDECEC" stroke="#E7B6B6"/>
+<text x="575.0" y="270" font-size="12" fill="#B91C1C" text-anchor="middle" font-weight="600">never</text>
+<rect x="650" y="238" width="150" height="54" fill="#FDECEC" stroke="#E7B6B6"/>
+<text x="725.0" y="270" font-size="12" fill="#B91C1C" text-anchor="middle" font-weight="600">never</text>
+<rect x="800" y="238" width="150" height="54" fill="#FDECEC" stroke="#E7B6B6"/>
+<text x="875.0" y="270" font-size="12" fill="#B91C1C" text-anchor="middle" font-weight="600">never</text>
+<text x="24" y="300" font-size="11" fill="#5B6472" text-anchor="start" font-weight="500">* allowed only when ALL gates pass: PR · repo-owned test_cmd · [PASS] proof · verify_result PASS · reviewer ACCEPT anchored to run/tree · eval PASS when relevant · no approval/forced move. Protected paths force high.</text>
+<text x="24" y="320" font-size="11" fill="#B45309" text-anchor="start" font-weight="600">verify_result is currently recorded manually via CLI; auto-merge is therefore unproven live until the verification stage is automated. Deploy is not built.</text></svg>

@@ -127,9 +127,14 @@ One snapshot is four stamp-matched paths:
 | Path | Contents |
 |---|---|
 | `tickets-YYYYMMDD-HHMMSS.sqlite` | tickets, events and approvals (SQLite backup API, consistent while services run) |
-| `reports-YYYYMMDD-HHMMSS/` | `T-xxxx.md`, `T-xxxx.html`, `T-xxxx.pr.md` |
+| `reports-YYYYMMDD-HHMMSS/` | `T-xxxx.md`, `T-xxxx.html`, `T-xxxx.pr.md`, and Next step reports `T-xxxx.next-step-N.md` |
 | `attachments-YYYYMMDD-HHMMSS/` | uploaded ticket files |
 | `audit-YYYYMMDD-HHMMSS.jsonl` | every bridge command and decision |
+
+Evidence manifests under `T3_EVIDENCE_DIR` (default `evidence/`, including
+`T-xxxx.next-step-N.json`) are **not yet copied into backup snapshots**; that gap is tracked by
+`T-0011`. Until it lands, copy `evidence/` separately when turning a snapshot into a full audit
+bundle and note that restore does not restore manifests.
 
 The default sources follow the state layout: `T3_REPORTS_DIR` (or `reports/`),
 `T3_ATTACHMENTS_DIR` (or `attachments/`) and `T3_AUDIT_PATH` (or
@@ -296,13 +301,33 @@ it was moved to, and the next append recreates the live file.
 | Review blocks after two rejections | `verification.maxAttempts` reached | read the findings in the note and the report; fix in the dev thread, then `blocked → ready` |
 | Review blocks with "reviewer timed out" | no verdict within `verification.timeoutMinutes` | inspect the review thread in T3; raise the timeout only if the work is genuinely large |
 
+### Next step runs
+
+- `GET /api/tickets/<id>/next-steps` previews candidates; `POST` with `confirm: true` queues one run
+  (typed phrase required for `integrate`). The parent stays `done`; progress is the `next_steps`
+  row and `next-step-*` events, shown inline on the card with a follow-up link.
+- `reapply` creates a linked follow-up ticket in `ready`; normal watcher dev/test/review/release
+  continues automatically. No base push is performed by the next step itself.
+- `integrate` uses a temporary worktree under `next-step-worktrees/`. If it blocks, inspect the
+  ticket note and `reports/T-xxxx.next-step-N.md` / `evidence/T-xxxx.next-step-N.json`; the
+  worktree is preserved for inspection and the base is unchanged. Fix the cause (for example a
+  moved base or dirty workspace), then retry from the card's Next step dialog when a candidate is
+  available. Remove a stale worktree only after confirming no evidence is needed
+  (`git worktree remove <path>`). Direct base push requires `nextStep.directBasePush=true` and the
+  typed confirmation phrase; failures never force-push.
+- A clean branch with PR/auto-merge off and `directBasePush=false` shows a visible
+  `Next step unavailable: …` reason instead of an action. Configure `gh` + `release.pullRequest`/
+  `release.autoMerge` or enable `nextStep.directBasePush` deliberately, then reopen the dialog.
+
 ## Where the state lives
 
 | Path | Contents | Grows |
 |---|---|---|
 | `~/.local/state/t3-workflow/tickets.sqlite` | tickets, events, approvals | with tickets and moves |
 | `~/.local/state/t3-workflow/attachments/` | uploaded ticket files, token-guarded; not inside SQLite | with uploads |
-| `~/.local/state/t3-workflow/reports/` | `T-xxxx.md`, `T-xxxx.html`, `T-xxxx.pr.md` | markdown report, the readable page sent to Telegram, and the PR body — per finished ticket |
+| `~/.local/state/t3-workflow/reports/` | `T-xxxx.md`, `T-xxxx.html`, `T-xxxx.pr.md`, `T-xxxx.next-step-N.md`, Next step PR body files | markdown report/page/PR body and Next step reports |
+| `~/.local/state/t3-workflow/evidence/` | `T-xxxx.json`, `T-xxxx.next-step-N.json` | evidence manifests (not yet in backups; T-0011) |
+| `~/.local/state/t3-workflow/next-step-worktrees/` | temporary clean worktrees for approved `integrate` runs when a run is active or blocked | one per active/blocked integration; removable after evidence is persisted |
 | `~/.local/state/t3-workflow/backups/` | snapshots | daily, pruned to 7 per family |
 | `~/.local/state/t3-bridge/audit.jsonl` | every bridge command and decision | append-only; rotate with `scripts/rotate_audit.py` (keep 7) |
 | `~/.config/t3-workflow/config.json` | profiles, limits, release policy | rarely |

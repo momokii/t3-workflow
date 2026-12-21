@@ -16,6 +16,7 @@ enforced rather than promised, and what is deliberately out of scope.
 | Repair | findings go into the dev thread, the ticket returns to `in-progress`; testing waits for the next run | `retry`, `continued` |
 | Finish | release pushes `ticket/T-xxxx-…`, writes the report | `branch`, `report`, `done` |
 | Report | the bridge uploads the markdown report as a Telegram document | `report_path` |
+| Next step | owner confirms a real reapply/integrate from a `done` card; watcher drains `next_steps` | `next-step-*` events, follow-up/ticket artifacts, next-step evidence |
 
 ## Decisions
 
@@ -43,7 +44,10 @@ enforced rather than promised, and what is deliberately out of scope.
 7. **PR/auto-merge is opt-in; nothing is deployed.** Release still pushes only the ticket branch.
    With `release.pullRequest.enabled` and an authenticated `gh`, it creates a PR. With
    `release.autoMerge.enabled` it requests GitHub auto-merge only when the V1 risk × trust gate
-   passes; both settings default off. Auto-deploy does not exist.
+   passes; both settings default off. A separate owner-triggered **Next step** action can reapply a
+   done ticket as a linked ready follow-up or integrate a clean single commit through a temp
+   worktree/test/review; direct base push is opt-in (`nextStep.directBasePush`, default false) and
+   requires typed confirmation. Auto-deploy does not exist.
 
 ## What is enforced vs. promised
 
@@ -76,9 +80,10 @@ That is the argument for running the loop on real work before trusting it.
 The report is written twice on `done`: `T-xxxx.md` (canonical) and `T-xxxx.html` (a standalone page with
 the same facts, verdict and history), and Telegram receives the HTML page. That is the lightweight,
 proper report; a PDF would need a renderer this repository does not carry. Reports written before the
-page existed are still readable — the board falls back to the markdown. A browser-driven test for the
-board remains impossible here (AppArmor blocks the sandbox), and deleting a ticket cannot delete a T3
-thread: only `t3 project remove --force` deletes threads, which is why that action is project-wide and
+page existed are still readable — the board falls back to the markdown. An optional external
+Playwright/Chromium smoke test runs the board UI at 390/768/1280/1366/1440 (`docs/browser-smoke.md`);
+it is not in `make check` and never mutates live tickets. Deleting a ticket cannot delete a T3 thread:
+only `t3 project remove --force` deletes threads, which is why that action is project-wide and
 typed-confirmation only.
 
 ## Risk × trust + evidence + eval + PR/auto-merge (V1)
@@ -115,7 +120,9 @@ The V1 contract is in `spec/SPEC-risk-trust-v1.md` and the decision record is
 ## Out of scope for this effort
 
 Per-ticket git worktrees registered as separate T3 projects (clean-tree + start SHA is the V2
-guard), automatic cleanup of dirty workspaces, auto-deploy production, canary/rollback platform, deploy pipelines, automated trust promotion,
-GitHub ruleset provisioning, read-only sandbox, token/cost accounting (T3 exposes cumulative
-counters only), per-ticket model options (no CLI flag), image attachments (`thread send` is text),
-and a browser-driven test in CI (the optional smoke is documented in `docs/browser-smoke.md`).
+guard; transient Next step integration worktrees are implemented), automatic cleanup of dirty
+workspaces, auto-deploy production, canary/rollback platform, deploy pipelines, automated trust
+promotion, GitHub ruleset provisioning, merge polling/post-merge verification, read-only sandbox,
+token/cost accounting (T3 exposes cumulative counters only), per-ticket model options (no CLI flag),
+image attachments (`thread send` is text), and a required browser test in CI (the optional smoke is
+documented in `docs/browser-smoke.md`).

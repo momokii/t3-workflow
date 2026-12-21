@@ -43,9 +43,9 @@ Everything runs on one machine, without a daemon on the target side of T3 and wi
 | Piece | Responsibility |
 |---|---|
 | `tickets/store.py` | SQLite source of truth: tickets, allowed transitions, atomic claim, approvals, proofs, reports, edits and deletions |
-| `watcher.py` | Four stages: start a thread for `ready` tickets, test `testing` tickets, review `review` tickets with a fresh thread, release on `VERDICT: ACCEPT`; optional PR and GitHub auto-merge for eligible low/medium changes |
+| `watcher.py` | Stage executor: claim/dev, host test, independent review, release, plus queued Next step runs (reapply a completed ticket or validate an integration in a temporary worktree) |
 | `bridge/t3_bridge.py` | Telegram ⇄ T3 over long polling: read, send, create tickets, decide approvals |
-| `board/` | Local kanban on the tailnet: an Active-first board with counted Backlog/Done shelves, compact cards with drag and an accessible Move control, approvals, ticket and project creation, thread adoption, and a read-only **Second Brain** view of the vault |
+| `board/` | Local kanban on the tailnet: an Active-first flow rail with Backlog/Done bands, compact cards with drag/an accessible Move control and owner-confirmed **Next step**, approvals, ticket/project creation, thread adoption, and a read-only **Second Brain** view |
 | `scripts/alert.py` | One Telegram message when a `t3-*` unit fails |
 
 T3 keeps owning threads and projects; this repository owns the queue, the evidence and the release step. The board reads T3's `statev2.sqlite` to list projects and recent threads, and can adopt an existing thread as an `in-progress` ticket.
@@ -174,6 +174,14 @@ journalctl --user -u t3-watcher -f
   compare link and changed files; Independent review is one section, not the whole report; `/#list`,
   `/#live-T-xxxx` and `/#report-T-xxxx` are deep links. Blocked cards offer **Retry**; **Delete ticket**
   lives in **More actions** with a confirmation and keeps the report and a snapshot.
+- **Next step** appears as the primary action on a `done` card only when the backend computes a real
+  follow-up from its branch/base/report state. The confirmation dialog previews real branch/base SHAs:
+  `reapply` creates a linked follow-up ticket in `ready` on the current clean base and runs the normal
+  test/review/release pipeline; `integrate` runs a clean temporary worktree, integration agent, host
+  test and independent review before finalizing through configured PR/auto-merge, or—only when
+  `nextStep.directBasePush` is true and the owner types the shown confirmation phrase—a direct base
+  push. History moves to **More actions** when Next step is primary; failed or moved-base integration
+  blocks with evidence and never force-pushes.
 - **Second Brain** (`/#brain`) is a separate destination: a searchable note list plus an interactive
   graph of `~/brain`, read-only and token-guarded. Hover information, a graph-options help dialog,
   Preview/Raw Markdown, scrollable backlinks and a light/dark/system theme button are included. Desktop splits
@@ -253,6 +261,7 @@ installation; the values below are illustrative.
 | `release.baseBranch` | used for the compare link and PR base |
 | `release.pullRequest.enabled` | create a GitHub PR via `gh` after pushing the ticket branch; default `false` |
 | `release.autoMerge.enabled` | request GitHub auto-merge when the risk × trust gate passes; default `false` |
+| `nextStep.directBasePush` | allow an explicit typed-confirmed direct base push for `done` ticket integration when PR/auto-merge is unavailable; default `false` |
 | `verification.maxInfraAttempts` | bounded retry for reviewer transport failures before blocking; default `2` |
 | `risk.defaultTier` | fallback ticket tier; default `high` (protected paths still force high) |
 | `trust.default`, `trust.projects` | per-project/flow trust level `T0..T4`; manual promotion via `tickets/cli.py trust` |
@@ -297,7 +306,9 @@ paths, approval/forced moves, unknown change sets, auto-discovered test commands
 missing verification `PASS`, missing reviewer `ACCEPT`, or missing eval for skill/rule/feature-map
 changes are refused.
 Release still pushes only the ticket branch and requests GitHub auto-merge via `gh pr merge --auto`;
-it never pushes base and never deploys. A release touching a skill/rule/prompt/feature map also
+it never pushes base and never deploys. A separate owner-triggered **Next step** action can reapply a
+completed ticket or run a validated integration; direct base push is opt-in (`nextStep.directBasePush`,
+default `false`) and requires typed confirmation. A release touching a skill/rule/prompt/feature map also
 requires a passing eval, even when auto-merge is off. Verification results are `PASS|FAIL|BLOCKED`;
 `BLOCKED` is never treated as PASS. Evidence and eval details are in
 [docs/usage.md](docs/usage.md#risk-trust-evidence-and-auto-merge-v1),
@@ -337,7 +348,7 @@ requires a passing eval, even when auto-merge is off. Verification results are `
 | `~/.local/state/t3-workflow/reports/T-xxxx.md` | report, written automatically when a ticket reaches `done` |
 | `~/.local/state/t3-workflow/reports/T-xxxx.pr.md` | PR body |
 | `~/.local/state/t3-workflow/evidence/T-xxxx.json` | structured evidence manifest, written for done and blocked tickets (override with `T3_EVIDENCE_DIR`) |
-| `~/.local/state/t3-workflow/backups/` | one snapshot: `tickets-YYYYMMDD-HHMMSS.sqlite`, a `reports-*` copy, an `attachments-*` copy and `audit-*.jsonl`; retention 7 per family |
+| `~/.local/state/t3-workflow/backups/` | one snapshot: `tickets-YYYYMMDD-HHMMSS.sqlite`, a `reports-*` copy, an `attachments-*` copy and `audit-*.jsonl`; retention 7 per family. Evidence manifests under `evidence/` are **not yet included** (T-0011) |
 | `~/.local/state/t3-bridge/audit.jsonl` | every bridge command and decision; append-only |
 
 Backups use SQLite's own backup API, so they are consistent while the services run. A snapshot
@@ -426,6 +437,7 @@ docs/           architecture, API, operations
 | [docs/installation.md](docs/installation.md) | fresh-machine install: T3, config, token, services, optional components |
 | [docs/agent-setup.md](docs/agent-setup.md) | agent-executable setup contract, checkpoints and completion report |
 | [docs/architecture.md](docs/architecture.md) | components, data model, state machine, sequences |
+| [docs/e2e-flow.md](docs/e2e-flow.md) | canonical end-to-end flow map with diagrams, stages, Next step, gates, evidence and deferred boundaries |
 | [docs/usage.md](docs/usage.md) | how to use it, which workflow to pick, model and priority guidance, FAQ |
 | [docs/report-structure.md](docs/report-structure.md) | what the final report is, every section, and why Independent review is only one tab |
 | [docs/security.md](docs/security.md) | threat model, trust boundaries, controls and residual security risks |
@@ -451,6 +463,7 @@ docs/           architecture, API, operations
 | [spec/SPEC-risk-trust-v1.md](spec/SPEC-risk-trust-v1.md) | V1 feature contract and success criteria |
 | [docs/adr-002-ticket-isolation-ui.md](docs/adr-002-ticket-isolation-ui.md) | V2 ticket isolation, blocked reports and test-gate decisions |
 | [spec/SPEC-ticket-flow-e2e.md](spec/SPEC-ticket-flow-e2e.md) | V2 ticket isolation/board flow contract |
+| [spec/SPEC-agent-next-step.md](spec/SPEC-agent-next-step.md) | Owner-triggered Next step for done tickets (V1) |
 | [docs/retry-evidence.md](docs/retry-evidence.md) | what a failed run records, and which failures may retry |
 | [docs/test-command-detection.md](docs/test-command-detection.md) | what each project declares as its test command, and which declarations are safe unattended |
 | [docs/ui-live-status.md](docs/ui-live-status.md) | what a running thread actually updates, heartbeat and upload measurements |

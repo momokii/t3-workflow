@@ -1,6 +1,7 @@
 # Architecture
 
-How the four pieces fit together, what each one owns, and where the boundaries are.
+How the pieces fit together, what each one owns, and where the boundaries are. The canonical
+operator flow with diagrams is [docs/e2e-flow.md](e2e-flow.md).
 
 ## Components
 
@@ -22,8 +23,9 @@ flowchart LR
 
 | Component | Owns | Never does |
 |---|---|---|
-| `tickets/store.py` | the state machine, atomic claim, approvals, proofs, reports | call T3 or the network |
-| `watcher.py` | the dev, test, review and release stages | invent a model profile; push the base branch |
+| `tickets/store.py` | the state machine, atomic claim, approvals, proofs, reports, `next_steps` side table and evidence artifacts | call T3 or the network |
+| `tickets/next_step.py` | compute real Next step candidates from branches/reports and build reapply/integration prompts/artifacts | mutate live tickets or run T3 from candidate reads |
+| `watcher.py` | dev, test, review and release stages; drains queued Next step runs (reapply follow-up or temporary-worktree integration) | invent a model profile; push the base branch automatically |
 | `bridge/t3_bridge.py` | Telegram commands, audit log, approval notices, plan/verdict/report delivery | answer a T3 approval request itself |
 | `board/static/index.html` | queue, dialogs, live thread view, watcher heartbeat, attachments | write a ticket outside the store API |
 | `board/server.py` + `index.html` | HTTP API and the single-page board | write a ticket outside `store.move`/`store.add` |
@@ -34,6 +36,10 @@ T3 remains the owner of projects, threads and runs. This repository reads `state
 (`mode=ro`; the live run/turn queries also set `query_only`) for three things: the project list, recent
 threads, and the latest run and turn item per thread so a card can say what is happening now. Nothing is
 ever written to it.
+
+![End-to-end ticket flow](../board/static/shots/flow-e2e.svg)
+
+![Ticket and next-step state model](../board/static/shots/flow-states.svg)
 
 ## Second Brain seam
 
@@ -105,6 +111,14 @@ cannot replace the original research conclusion. The report renders these before
 `build_sha`, `created_at`. Missing files have an empty hash, never invented bytes.
 
 `trust_audit` — manual project trust promotions: `at`, `project`, `trust_level`, `reason`.
+
+`next_steps` — owner-confirmed side runs linked to a ticket: `next_step_id`, `ticket_id`, `kind`
+(`integrate|reapply`), `state` (`queued|in-progress|testing|review|done|blocked`), base/source
+branch and SHA, follow-up ticket id, integration/review thread ids, verify verdict/attempt/baseline,
+proof, test attempts, report/evidence paths, temporary worktree path, result SHA, PR URL,
+confirmation and timestamps. These runs never change the parent ticket's status; the parent records
+`next-step-*` events and a compact summary (`next_step`, `next_step_available`, `next_step_kind`,
+`next_step_reason`) appears in the ticket payload.
 
 Migrations run on open (`MIGRATIONS` in `store.py`); a column is added with `alter table` when missing, so an older database keeps working.
 
@@ -291,6 +305,46 @@ and are reported separately from a REJECT verdict. `compare_url()` turns an HTTP
 `…/compare/<base>...<branch>?expand=1` link; a local path yields no link. PR and auto-merge are
 opt-in (`release.pullRequest.enabled`, `release.autoMerge.enabled`); high-risk and protected paths
 never auto-merge, and no deploy step exists. See `docs/adr-001-risk-trust-v1.md`.
+
+### Next step stage
+
+`done` tickets are intentionally terminal in the ticket state machine. An owner can still ask the
+watcher to perform a real follow-up through the side table:
+
+```mermaid
+flowchart LR
+    D[done ticket] --> R{real branch state}
+    R -->|stacked / old / diverged| RA[reapply]
+    R -->|single ticket commit ahead| IN[integrate]
+    RA --> C[confirm in dialog] --> F[linked T-xxxx ready]
+    F --> P[normal dev → test → review → release]
+    IN --> W[clean temp worktree] --> A[integration agent]
+    A --> T[host test_cmd] --> V[independent reviewer]
+    V -->|ACCEPT + base SHA still matches| M[PR/auto-merge path or confirmed direct base push]
+    V -->|failure / moved base / missing verdict| B[blocked with report + evidence; base untouched]
+```
+
+- Candidate computation (`tickets/next_step.py`) reads the real ticket row, report/evidence paths,
+  clean workspace, configured remote, base branch/head and recorded branch/commit. It returns
+  `integrate` only when the base is an ancestor of a single ticket commit matching `commit_sha`; a
+  stacked/old/diverged branch becomes `reapply`; an already integrated branch returns no candidate.
+  With PR/auto-merge off and `nextStep.directBasePush=false`, a clean branch reports why it cannot
+  integrate instead of offering a dead action.
+- Confirmation (`POST /api/tickets/<id>/next-steps`, token/rate-limited) revalidates and inserts a
+  `queued` row; no long work runs in HTTP. The watcher only dequeues when no ticket stage is active,
+  and only one active next step per ticket is allowed.
+- `reapply` creates one linked follow-up ticket in `ready` with copied project/test/profile/risk/
+  trust fields and a body built from the parent's real description, report/evidence paths, source
+  branch/SHA and clean base SHA; the normal watcher pipeline handles the rest.
+- `integrate` creates a clean temporary worktree under `<state>/next-step-worktrees/`, starts an
+  T3 agent thread, runs the host test command, then an independent verifier anchored to the worktree
+  diff/fingerprint. Failures, conflict, moved base, missing verdict or exhausted retry budgets write
+  report/evidence and block with the base untouched and the worktree preserved. Success finalizes
+  through configured PR/auto-merge or, only when enabled and typed-confirmed, a direct base push
+  with the base SHA still equal to the recorded start; no force-push. Temporary worktrees are removed
+  only after evidence paths are persisted.
+- Artifacts: `T-xxxx.next-step-N.md` and `T-xxxx.next-step-N.json` in the reports/evidence
+  directories. Evidence manifests are not yet in backup snapshots (T-0011).
 
 ## How the harness and model are chosen
 

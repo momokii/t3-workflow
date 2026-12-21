@@ -7,6 +7,8 @@ The board also serves the same material as a page: open **Guide** in its header,
 
 ## 1. The mental model
 
+The canonical end-to-end map (with diagrams and every gate/artifact) is [docs/e2e-flow.md](e2e-flow.md).
+
 | Object | Lives in | Meaning |
 |---|---|---|
 | **Ticket** | this repository (`tickets.sqlite`) | the unit of work: what to do, how it is tested, which model, how urgent |
@@ -268,14 +270,17 @@ gate makes the chosen source explicit and editable. `tickets/cli.py add` still u
 
 ### The board, scopes and cards
 
-The first load opens the **Active** board: Ready, In progress, Testing, Review and Blocked. Backlog and
-Done stay out of the way as counted shelves in the toolbar (`Backlog 7`, `Done 6`); clicking a shelf adds
-that column and sets `?show=backlog`, `?show=done` or `?show=backlog,done`. The URL wins over stored
-state, and reloads restore the choice; search (`?q=…`), project (`?project=…`) and view (`?view=list`)
-follow the same URL-first rule. A search that only matches hidden Backlog/Done tickets says so and
-offers to show that shelf; search and project filter Board and List identically. On a phone the stage
-rail shows one active stage at a time and a selected shelf becomes the visible stage. A top row of
-columns plus a long stage rail scroll horizontally inside the board, never the page.
+The first load opens the **Active** board: the flow rail shows Ready, In progress, Testing, Review and
+Blocked counts, and only populated active lanes render (an empty stage is a rail chip; selecting it
+opens a short empty lane). **Backlog** is a full-width band above the active flow and **Done** is a
+band below it when toggled (`Backlog 7`, `Done 6` set `?show=backlog`, `?show=done` or
+`?show=backlog,done`); each band lays cards in a 3-column grid on wide screens (2 ≤1100px, 1 on
+phones). This keeps the lifecycle readable top-to-bottom and never squeezes or clips seven equal
+columns. The URL wins over stored state, and reloads restore the choice; search (`?q=…`), project
+(`?project=…`) and view (`?view=list`) follow the same URL-first rule. A search that only matches
+hidden Backlog/Done tickets says so and offers to open that band; search and project filter Board and
+List identically. On a phone the flow rail shows one active stage at a time; a toggled shelf band is
+visible independently, not as a fake active stage.
 
 The header holds the brand, Board/Second Brain links, **＋ Ticket**, a **More** menu (Adopt thread,
 Register project, Check now, watcher heartbeat, time zone, Board legend, Guide) and the theme button.
@@ -506,7 +511,7 @@ merging remains yours.
 - **Do** use approval for tickets that touch credentials, money or production configuration.
 - **Do** keep one ticket for one deliverable; split large work into several tickets.
 - **Do not** put secrets in the ticket body: it is stored in SQLite and echoed in reports.
-- **Do not** expect the watcher to merge or deploy; those steps are deliberate gaps.
+- **Do not** expect the watcher to merge or deploy automatically; PR creation and auto-merge requests are opt-in, but merge polling, ruleset provisioning, verification-gate automation and deployment remain separate gaps. Use the explicit **Next step** action for an owner-triggered reapply or validated integration.
 - **Do not** run the systemd watcher and the compose watcher at the same time.
 
 ## Risk, trust, evidence and auto-merge (V1)
@@ -569,6 +574,40 @@ python3 tickets/cli.py evidence-manifest T-0001
   does it automatically before `done`.
 - `tickets/cli.py false-accept T-0001 --detail "..."` records a manually observed reviewer false
   accept for `/metrics`.
+
+## Next step for completed tickets (V1)
+
+A `done` card shows **Next step** as its contextual primary action only when the backend computes a
+real follow-up from the ticket store, report/evidence paths and the project's git state; otherwise it
+keeps History. Clicking opens a token-guarded dialog (`GET/POST /api/tickets/<id>/next-steps`) with the
+preview and an explicit confirmation; nothing runs on GET or while the dialog is open.
+
+- **Reapply on clean base** appears when the recorded branch is stacked, based on older history or
+  otherwise unsafe to integrate (for example a contaminated old ticket branch). Confirming creates one
+  linked follow-up ticket in `ready` using the real parent description, report/evidence paths, source
+  branch/commit and current base SHA; the parent stays `done` and links to the child. The watcher then
+  runs the normal dev → host test → independent review → ticket-branch release pipeline, with copied
+  project/test/profile/risk/trust fields and bounded retries.
+- **Integrate** appears for a clean single ticket commit ahead of the current base. It runs in a clean
+  temporary git worktree (the original checkout is not reset/stashed), starts an integration agent
+  thread, runs the repo-owned `test_cmd`, then starts an independent reviewer anchored to the
+  worktree/tree diff. Any test/review failure, conflict, missing verdict or moved base blocks with a
+  report/evidence manifest and leaves the base untouched. On success the result lands through a
+  configured PR/auto-merge path; if that is unavailable, direct base push is offered only when
+  `nextStep.directBasePush` is `true` (default `false`) and the owner types the exact confirmation
+  phrase. No force-push is used and integration evidence is written next to normal reports/evidence.
+- The dialog uses real data only: candidate kind, base/source names and SHAs, reason and confirmation
+  phrase are computed from the live ticket and repository. The card keeps its normal three-action
+  contract; active/completed next-step state and follow-up links are shown inline. Candidates also
+  revalidate at POST and again when the watcher dequeues the run. When a clean branch cannot be
+  integrated because PR/auto-merge is off and `nextStep.directBasePush` is false, the card shows
+  `Next step unavailable: …` with that visible reason instead of a dead button.
+- Runs live in the separate `next_steps` table (`queued|in-progress|testing|review|done|blocked`) with
+  base/source SHAs, follow-up/thread/reviewer links, proof, report/evidence paths, worktree/result SHA
+  and confirmation; events on the parent record each transition. The parent's `verify_result` stays
+  separate: an integration run uses its own host-test + independent-review evidence and does not
+  fabricate a PASS for auto-merge policy. Reapply artifacts are `reports/T-xxxx.next-step-N.md` and
+  `evidence/T-xxxx.next-step-N.json` (the latter is not yet included in backups, T-0011).
 
 ## Ticket isolation, test gate and blocked reports (V2)
 

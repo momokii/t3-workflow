@@ -179,6 +179,11 @@ Each ticket also carries `thread_state` and `review_state` (from T3's latest run
 read; the card then says the thread is starting rather than guessing a failure.
 
 Each ticket also carries `attachments_openable`, a path→boolean map used by the board's Open control.
+For `done` tickets it also carries `next_step` (latest/active compact side-table summary),
+`next_step_available` (true when a real candidate or active run exists), `next_step_kind`
+(`integrate|reapply`) and `next_step_reason` (visible explanation when a clean branch cannot be
+integrated because PR/auto-merge is off and `nextStep.directBasePush` is false). No candidate is
+invented when the ticket is not `done` or its branch is already integrated.
 
 `proof`, `changed_files` and `change_stat` are deliberately absent from this response — they can
 contain build logs, a detailed change set or environment detail. The review is trimmed the same way: a ticket exposes `verify_verdict`, `verify_attempt`, `verify_provider`,
@@ -486,6 +491,57 @@ curl -s -X POST "http://127.0.0.1:8787/api/threads/$THREAD_ID/adopt" \
 ```
 
 The resulting ticket has `status=in-progress`, `thread_id` set to the adopted thread, and the note `adopted from a T3 thread`.
+
+## GET /api/tickets/<id>/next-steps
+
+Token required; rate-limited (`next-step` bucket, 20/min/client). Read-only: computes real follow-up
+candidates from the ticket, report/evidence paths, project workspace and git branch/base state.
+
+```json
+{
+  "ticket_id": "T-0002",
+  "candidates": [
+    { "kind": "reapply", "label": "Reapply on clean base",
+      "reason": "branch 'ticket/…' is not based on the current 'main' history; …",
+      "base_branch": "main", "base_sha": "a421c3f…",
+      "source_branch": "ticket/t-0002-…", "source_sha": "be3314e…",
+      "requires_confirmation": false, "confirmation_phrase": "" }
+  ],
+  "reasons": [],
+  "active": null,
+  "latest": null,
+  "directBasePush": false
+}
+```
+
+- `integrate` requires a clean single ticket commit ahead of the base; `requires_confirmation` is
+  true and `confirmation_phrase` is `merge <ticket_id> into <base>`.
+- `reapply` covers stacked/old/diverged branches. If no candidate exists, `reasons` explains why;
+  an already completed reapply returns no new candidate and points at its follow-up ticket.
+- `active`/`latest` expose the side run (`next_step_id`, `kind`, `state`, note, follow-up ticket id,
+  thread/reviewer ids, report/evidence paths).
+- `401` without/wrong `X-Board-Token`, `404` unknown ticket, `409`/`429` through the shared error
+  contract; GET never mutates state.
+
+## POST /api/tickets/<id>/next-steps
+
+Token required and rate-limited. Body must be a JSON object with `kind` (`integrate|reapply`),
+`confirm: true`, and for `integrate` the exact typed `confirmation` phrase from the preview. The
+candidate is revalidated live; the endpoint only inserts a `queued` row and returns:
+
+```json
+{ "next_step": { "next_step_id": 1, "ticket_id": "T-0019", "kind": "reapply",
+                 "state": "queued", "base_sha": "…", "source_sha": "…" },
+  "ticket": { "id": "T-0019", "status": "done", "next_step": { … } } }
+```
+
+- `400` invalid kind, missing `confirm: true`, missing/wrong confirmation phrase;
+- `401` invalid token; `404` unknown ticket; `409` ticket not `done`, no current candidate, or a
+  second active next step for the same ticket; `429` rate limit.
+- Execution is asynchronous: the watcher drains the queue under its existing lock. The parent
+  ticket status remains `done`; `reapply` creates a linked `ready` follow-up ticket and `integrate`
+  uses a temporary worktree with host test + independent review before finalization. Invalid or
+  stale candidates leave state untouched.
 
 ## GET /api/tickets/<id>/events
 
