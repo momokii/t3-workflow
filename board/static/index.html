@@ -544,17 +544,29 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .blocked-alert .btn { padding: 4px 8px; font-size: 11px; min-height: 24px; }
   .hidden-match { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; font-size: 12px; }
   .hidden-match .btn { padding: 3px 8px; font-size: 11px; min-height: 24px; }
-  .board-scroll { overflow-x: auto; padding-bottom: 4px; }
-  .gate-rail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 0; overflow: visible; border-bottom: 1px solid var(--line); margin: 2px 0 10px; }
-  .gate-btn { appearance: none; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--ink-soft); font: inherit; font-size: 13px; padding: 6px 14px 8px; display: inline-flex; align-items: baseline; gap: 6px; cursor: pointer; white-space: nowrap; width: 100%; justify-content: flex-start; }
+  .board-scroll { overflow: visible; padding-bottom: 4px; }
+  .gate-rail { display: flex; gap: 0; overflow-x: auto; border-bottom: 1px solid var(--line); margin: 2px 0 10px; }
+  .gate-btn { appearance: none; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--ink-soft); font: inherit; font-size: 13px; padding: 6px 14px 8px; display: inline-flex; align-items: baseline; gap: 6px; cursor: pointer; white-space: nowrap; width: auto; justify-content: flex-start; }
   .gate-btn:first-child { padding-left: 4px; }
   .gate-btn .n { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
   .gate-btn:hover { color: var(--ink); }
   .gate-btn[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 650; }
   .gate-btn[data-stage="blocked"].has-blocked { color: var(--danger); }
   .gate-btn[data-stage="blocked"].has-blocked[aria-pressed="true"] { border-bottom-color: var(--danger); }
-  .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); grid-template-columns: none; gap: 0; align-items: start; overflow: visible; padding-bottom: 8px; scroll-snap-type: none; }
-  section.col { position: relative; scroll-snap-align: none; background: none; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 0 14px; min-height: 0; max-width: none; }
+  .board { display: flex; flex-wrap: wrap; gap: 0; align-items: flex-start; overflow: visible; padding-bottom: 8px; }
+  section.col { position: relative; flex: 1 1 240px; max-width: 360px; min-width: 0; background: none; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 0 14px; min-height: 0; }
+  .shelf-band { margin: 0 0 12px; }
+  .shelf-band-done { margin: 12px 0 0; }
+  .shelf-band-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding: 2px 0 6px; }
+  .shelf-band-head h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .shelf-band-head .n { font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .shelf-band-head .hint { margin: 0 0 0 auto; font-size: 11px; }
+  .shelf-band[data-drop="on"] { outline: 2px dashed var(--accent); outline-offset: 2px; }
+  .shelf-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 8px; align-items: start; }
+  .shelf-grid article.card { margin-bottom: 0; }
+  .shelf-grid .empty { grid-column: 1 / -1; }
+  @media (max-width: 1100px) { .shelf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 660px) { .shelf-grid { grid-template-columns: 1fr; } .shelf-band-head .hint { margin-left: 0; flex-basis: 100%; } }
   section.col:first-child { border-left: 0; padding-left: 0; }
   section.col[data-drop="on"] { outline: 2px dashed var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
   .col-head { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -637,14 +649,29 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     .brand { gap: 0; }
     .brand img { width: 24px; height: 24px; }
     header.top .bar { gap: 6px; }
-    .board { grid-template-columns: 1fr; }
-    section.col { border-left: 0; padding: 0; }
+    section.col { flex-basis: 100%; max-width: none; border-left: 0; padding: 0; }
     section.col[hidden] { display: none; }
     .board-scroll { overflow: visible; }
-    .gate-rail { display: flex; overflow-x: auto; margin: 2px 0 8px; }
+    .gate-rail { margin: 2px 0 8px; }
     .gate-btn { width: auto; padding: 5px 9px 7px; font-size: 12px; }
-    .board { display: grid; grid-template-columns: 1fr; grid-auto-flow: row; grid-auto-columns: auto; }
+    .board { display: flex; }
   }
+
+
+  /* ------------------------------------------------ Next step (V1) */
+  .next-step-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 5px; font-size: 11px; color: var(--ink-soft); }
+  .next-step-line .next-step-state { overflow-wrap: anywhere; }
+  .next-step-link { font: inherit; font-size: 11px; color: var(--accent); background: none; border: 0; padding: 4px 2px; min-height: 24px; cursor: pointer; text-decoration: underline; }
+  .next-step-link:hover { color: var(--ink); }
+  .next-step-candidate { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 7px; cursor: pointer; background: var(--surface); }
+  .next-step-candidate:has(input:checked) { border-color: var(--accent); }
+  .next-step-candidate input { margin-right: 6px; accent-color: var(--accent); }
+  .next-step-candidate .candidate-title { font-weight: 600; font-size: 13px; }
+  .next-step-candidate .hint { display: block; margin: 3px 0 0; font-size: 11px; overflow-wrap: anywhere; }
+  .next-step-meta { margin: 5px 0 0; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-soft); overflow-wrap: anywhere; }
+  #next-step-body { display: grid; gap: 2px; max-height: 46vh; overflow-y: auto; }
+  #next-step-confirm-label { margin-top: 6px; }
+  @media (prefers-reduced-motion: reduce) { .next-step-candidate { transition: none; } }
 
 </style>
 </head>
@@ -698,8 +725,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       <label class="sr-only" for="project">Filter by project</label>
       <select id="project" class="filter"><option value="">All projects</option></select>
       <div class="shelf-toggles" role="group" aria-label="Show parked or finished columns">
-        <button class="btn shelf-toggle" id="toggle-backlog" type="button" aria-expanded="false" aria-controls="col-backlog" title="Show Backlog column">Backlog <span class="n" id="shelf-backlog-count">0</span></button>
-        <button class="btn shelf-toggle" id="toggle-done" type="button" aria-expanded="false" aria-controls="col-done" title="Show Done column">Done <span class="n" id="shelf-done-count">0</span></button>
+        <button class="btn shelf-toggle" id="toggle-backlog" type="button" aria-expanded="false" aria-controls="shelf-band-backlog" title="Show Backlog column">Backlog <span class="n" id="shelf-backlog-count">0</span></button>
+        <button class="btn shelf-toggle" id="toggle-done" type="button" aria-expanded="false" aria-controls="shelf-band-done" title="Show Done column">Done <span class="n" id="shelf-done-count">0</span></button>
       </div>
       <button class="btn" id="view-toggle" type="button" title="Switch between the board and a list">List</button>
       <span class="result-count" id="result-count" role="status" aria-live="polite"></span>
@@ -733,10 +760,26 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     </div>
     <div class="blocked-alert" id="blocked-alert" role="status" hidden></div>
     <div class="hidden-match hint" id="hidden-match-hint" role="status" hidden></div>
+    <section class="shelf-band shelf-band-backlog" id="shelf-band-backlog" aria-labelledby="shelf-band-backlog-title" hidden>
+      <div class="shelf-band-head">
+        <h2 id="shelf-band-backlog-title">Backlog</h2>
+        <span class="n" id="shelf-band-backlog-count"></span>
+        <span class="hint">Parked work. Pull it into Ready when it should compete for the watcher.</span>
+      </div>
+      <div class="shelf-grid" id="shelf-grid-backlog"></div>
+    </section>
     <div class="board-scroll" id="board-scroll">
-      <div class="gate-rail" id="gate-rail" role="group" aria-label="Stages"></div>
+      <div class="gate-rail" id="gate-rail" role="group" aria-label="Active stages"></div>
       <div class="board" id="board" aria-label="Ticket board"></div>
     </div>
+    <section class="shelf-band shelf-band-done" id="shelf-band-done" aria-labelledby="shelf-band-done-title" hidden>
+      <div class="shelf-band-head">
+        <h2 id="shelf-band-done-title">Done</h2>
+        <span class="n" id="shelf-band-done-count"></span>
+        <span class="hint">Finished work. Reports, evidence and follow-up actions stay on the cards.</span>
+      </div>
+      <div class="shelf-grid" id="shelf-grid-done"></div>
+    </section>
     <div class="list-wrap" id="list-view" hidden></div>
   </div>
   <section id="brain-view" class="brain-view" hidden aria-labelledby="brain-title" data-mobile-pane="list">
@@ -1065,6 +1108,25 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   </form>
 </dialog>
 
+<dialog id="dlg-next-step" class="mid" aria-labelledby="dlg-next-step-title">
+  <form method="dialog">
+    <h3 id="dlg-next-step-title">Next step</h3>
+    <p class="hint" id="next-step-intro">Choose the next real action computed from this ticket's branch, base and report. Nothing runs until you confirm.</p>
+    <p class="hint" id="next-step-status" role="status"></p>
+    <div id="next-step-body"></div>
+    <label id="next-step-confirm-label" hidden>
+      <span id="next-step-confirm-text"></span>
+      <input id="next-step-confirm-input" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="hint warn" id="next-step-error" role="alert"></p>
+    <div class="row actions">
+      <button class="btn" type="button" data-close>Close</button>
+      <span class="spacer"></span>
+      <button class="btn primary" id="next-step-run" type="button" disabled>Run next step</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="dlg-thread" aria-labelledby="dlg-thread-title">
   <form method="dialog">
     <h3 id="dlg-thread-title">T3 thread</h3>
@@ -1291,7 +1353,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     if (!projectFilter) projectSel.value = '';
     try {
       const savedStage = sessionStorage.getItem('boardStage');
-      if (savedStage && ORDER.includes(savedStage)) {
+      if (savedStage && ACTIVE_STATUSES.includes(savedStage)) {
         state.selectedStage = savedStage;
         state.stageTouched = true;
       }
@@ -1351,6 +1413,175 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
 
   function approvalFor(t) {
     return (state.approvals || []).find(a => a.ticket_id === t.id);
+  }
+
+  let nextStepTicket = null;
+  let nextStepCandidates = [];
+  let nextStepSelected = null;
+  let nextStepBusy = false;
+
+  function syncNextStepSelection() {
+    const run = document.getElementById('next-step-run');
+    const label = document.getElementById('next-step-confirm-label');
+    const text = document.getElementById('next-step-confirm-text');
+    const input = document.getElementById('next-step-confirm-input');
+    const candidate = nextStepCandidates.find((item) => item.kind === nextStepSelected) || null;
+    const typed = candidate && candidate.requires_confirmation
+      ? String(candidate.confirmation_phrase || '')
+      : '';
+    label.hidden = !typed;
+    if (typed) text.textContent = `Type “${typed}” to confirm`;
+    run.hidden = !candidate;
+    run.disabled = nextStepBusy || !candidate || Boolean(typed && input.value.trim() !== typed);
+  }
+
+  function appendNextStepLinks(container, run) {
+    if (!run || !run.followup_ticket_id) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.textContent = `Open follow-up ${run.followup_ticket_id}`;
+    button.addEventListener('click', () => {
+      document.getElementById('dlg-next-step').close();
+      openReportById(run.followup_ticket_id);
+    });
+    container.appendChild(button);
+  }
+
+  function appendNextStepResult(container, latest) {
+    const line = document.createElement('p');
+    line.className = 'hint';
+    line.textContent = `Last next step #${latest.next_step_id} · ${latest.kind} · ${latest.state}${latest.note ? ` — ${latest.note}` : ''}`;
+    container.appendChild(line);
+    appendNextStepLinks(container, latest);
+  }
+
+  function renderNextStepCandidates(ticket, data) {
+    const body = document.getElementById('next-step-body');
+    const status = document.getElementById('next-step-status');
+    const error = document.getElementById('next-step-error');
+    body.textContent = '';
+    error.textContent = '';
+    nextStepCandidates = [];
+    nextStepSelected = null;
+    document.getElementById('next-step-confirm-input').value = '';
+    if (data.active) {
+      const active = data.active;
+      setStatus(status, `Next step #${active.next_step_id} is already ${active.state} (${active.kind}).`);
+      const message = document.createElement('p');
+      message.className = 'hint';
+      message.textContent = active.note || 'The watcher is working on this next step in the background. Close this dialog and refresh the board to see the follow-up result.';
+      body.appendChild(message);
+      appendNextStepLinks(body, active);
+      syncNextStepSelection();
+      return;
+    }
+    setStatus(status, '');
+    const candidates = Array.isArray(data.candidates) ? data.candidates : [];
+    if (!candidates.length) {
+      const message = document.createElement('p');
+      message.className = 'hint';
+      message.textContent = (data.reasons || []).join(' ') || 'No real next step is available for this ticket right now.';
+      body.appendChild(message);
+      if (data.latest) appendNextStepResult(body, data.latest);
+      syncNextStepSelection();
+      return;
+    }
+    nextStepCandidates = candidates;
+    candidates.forEach((candidate, index) => {
+      const label = document.createElement('label');
+      label.className = 'next-step-candidate';
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'next-step-kind';
+      radio.value = candidate.kind;
+      radio.checked = index === 0;
+      if (index === 0) nextStepSelected = candidate.kind;
+      radio.addEventListener('change', () => {
+        nextStepSelected = candidate.kind;
+        document.getElementById('next-step-error').textContent = '';
+        document.getElementById('next-step-confirm-input').value = '';
+        syncNextStepSelection();
+      });
+      const title = document.createElement('span');
+      title.className = 'candidate-title';
+      title.textContent = candidate.label || candidate.kind;
+      label.append(radio, title);
+      const reason = document.createElement('span');
+      reason.className = 'hint';
+      reason.textContent = candidate.reason || '';
+      label.appendChild(reason);
+      const meta = document.createElement('p');
+      meta.className = 'next-step-meta';
+      meta.textContent = `Base: ${candidate.base_branch || ''} @ ${candidate.base_sha || ''} · Source: ${candidate.source_branch || ''} @ ${candidate.source_sha || ''}`;
+      label.appendChild(meta);
+      body.appendChild(label);
+    });
+    document.getElementById('next-step-intro').textContent =
+      `Choose the next real action for ${ticket.id}. ${data.directBasePush ? 'Direct base push is enabled for confirmed integration.' : 'Direct base push is disabled unless PR/auto-merge is configured.'}`;
+    syncNextStepSelection();
+  }
+
+  async function openNextStepDialog(ticket) {
+    nextStepTicket = ticket;
+    nextStepBusy = false;
+    nextStepCandidates = [];
+    nextStepSelected = null;
+    const dlg = document.getElementById('dlg-next-step');
+    document.getElementById('dlg-next-step-title').textContent = `${ticket.id} · next step`;
+    document.getElementById('next-step-intro').textContent =
+      "Choose the next real action computed from this ticket\'s branch, base and report. Nothing runs until you confirm.";
+    document.getElementById('next-step-body').textContent = '';
+    document.getElementById('next-step-error').textContent = '';
+    document.getElementById('next-step-confirm-label').hidden = true;
+    document.getElementById('next-step-run').disabled = true;
+    setStatus(document.getElementById('next-step-status'), 'Reading the real branch and base state…', true);
+    dlg.showModal();
+    try {
+      const data = await api(`/api/tickets/${encodeURIComponent(ticket.id)}/next-steps`);
+      renderNextStepCandidates(ticket, data);
+    } catch (err) {
+      setStatus(document.getElementById('next-step-status'), '');
+      document.getElementById('next-step-error').textContent = `Could not read next steps: ${err.message || err}`;
+    }
+  }
+
+  async function runNextStep() {
+    if (!nextStepTicket || !nextStepSelected || nextStepBusy) return;
+    const candidate = nextStepCandidates.find((item) => item.kind === nextStepSelected);
+    if (!candidate) return;
+    const input = document.getElementById('next-step-confirm-input');
+    const confirmation = input.value.trim();
+    if (candidate.requires_confirmation && confirmation !== candidate.confirmation_phrase) {
+      document.getElementById('next-step-error').textContent = 'Type the confirmation phrase exactly.';
+      input.focus();
+      return;
+    }
+    nextStepBusy = true;
+    const run = document.getElementById('next-step-run');
+    run.disabled = true;
+    const status = document.getElementById('next-step-status');
+    const error = document.getElementById('next-step-error');
+    error.textContent = '';
+    setStatus(status, 'Queueing next step…', true);
+    try {
+      await api(`/api/tickets/${encodeURIComponent(nextStepTicket.id)}/next-steps`, {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: candidate.kind,
+          confirm: true,
+          confirmation: candidate.requires_confirmation ? confirmation : '',
+        }),
+      });
+      say(`${nextStepTicket.id} next step queued (${candidate.kind})`);
+      await load();
+      document.getElementById('dlg-next-step').close();
+    } catch (err) {
+      setStatus(status, '');
+      error.textContent = err.message || String(err);
+      nextStepBusy = false;
+      syncNextStepSelection();
+    }
   }
 
   function card(t) {
@@ -1476,6 +1707,45 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       el.appendChild(box);
     }
 
+    if (t.next_step) {
+      const ns = t.next_step;
+      const line = document.createElement('div');
+      line.className = 'next-step-line';
+      const stateLabels = {
+        queued: 'Next step queued', 'in-progress': 'Next step running', testing: 'Next step testing',
+        review: 'Next step review', done: 'Next step done', blocked: 'Next step blocked',
+      };
+      const stateText = document.createElement('span');
+      stateText.className = 'next-step-state';
+      let label = stateLabels[ns.state] || `Next step ${ns.state}`;
+      if (ns.kind) label += ` (${ns.kind})`;
+      if (ns.state === 'blocked' && (ns.note || '').trim()) label += ` — ${(ns.note || '').trim()}`;
+      else if (ns.followup_ticket_id) label += ` → follow-up ${ns.followup_ticket_id}`;
+      stateText.textContent = label;
+      if (ns.note) stateText.title = ns.note;
+      line.appendChild(stateText);
+      if (ns.followup_ticket_id) {
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'next-step-link';
+        open.textContent = `Open ${ns.followup_ticket_id}`;
+        open.setAttribute('aria-label', `Open follow-up ticket ${ns.followup_ticket_id}`);
+        open.addEventListener('click', () => openReportById(ns.followup_ticket_id));
+        line.appendChild(open);
+      }
+      el.appendChild(line);
+    }
+
+    if (t.status === 'done' && !t.next_step_available && t.next_step_reason) {
+      const reason = document.createElement('div');
+      reason.className = 'next-step-line';
+      const stateText = document.createElement('span');
+      stateText.className = 'next-step-state';
+      stateText.textContent = `Next step unavailable: ${t.next_step_reason}`;
+      reason.appendChild(stateText);
+      el.appendChild(reason);
+    }
+
     const foot = document.createElement('div');
     foot.className = 'card-foot';
     const actions = document.createElement('div');
@@ -1524,6 +1794,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       addPrimary('Retry', `Move ${t.id} back to Ready and try again`, () => moveTicket(t.id, 'ready', false));
     } else if (isWorking(t.status) && t.thread_id) {
       addPrimary('Live', `Follow ${t.id}'s thread while it works`, () => openLive(t));
+    } else if (t.status === 'done' && t.next_step_available) {
+      addPrimary('Next step', `Open the next step for ${t.id}`, () => openNextStepDialog(t));
     } else if (t.status === 'done' && t.thread_id) {
       addPrimary('History', `Read the thread record of how ${t.id} was done`, () => openLive(t));
     } else if (t.status === 'backlog' || t.status === 'ready' || allowed.length) {
@@ -1555,6 +1827,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     };
     panel.appendChild(menuAction(t.status === 'done' ? 'Open final report' : 'Open current report',
       () => openReport(t), { title: 'Read the report', ariaLabel: `Open report for ${t.id}` }));
+    if (t.status === 'done' && t.thread_id && t.next_step_available) {
+      panel.appendChild(menuAction('History', () => openLive(t),
+        { title: 'Read the thread record of how this ticket was done', ariaLabel: `History for ${t.id}` }));
+    }
     if (t.thread_id) {
       panel.appendChild(menuAction('Thread details', () => openThreadDialog(t.thread_id),
         { title: 'T3 thread title, project, status and id', ariaLabel: `Thread details for ${t.id}` }));
@@ -1755,7 +2031,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   function renderGateRail(filtered) {
     const rail = document.getElementById('gate-rail');
     rail.textContent = '';
-    const statuses = visibleStatuses();
+    const statuses = ACTIVE_STATUSES;
     if (!state.stageTouched || !statuses.includes(state.selectedStage)) {
       const firstActive = ACTIVE_STATUSES.find((status) =>
         filtered.some((ticket) => ticket.status === status));
@@ -1842,10 +2118,62 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     }
   }
 
+  function wireDropTarget(element, status) {
+    element.addEventListener('dragover', (e) => { e.preventDefault(); element.dataset.drop = 'on'; });
+    element.addEventListener('dragleave', () => { delete element.dataset.drop; });
+    element.addEventListener('drop', (e) => {
+      e.preventDefault();
+      delete element.dataset.drop;
+      const id = e.dataTransfer.getData('text/ticket');
+      if (!id) return;
+      const ticket = state.tickets.find((item) => item.id === id);
+      if (!ticket || ticket.status === status) return;
+      const allowed = state.transitions[ticket.status] || [];
+      if (!allowed.includes(status)) {
+        say(`${id}: ${LABELS[ticket.status]} → ${LABELS[status]} is not allowed. Use Force move in More actions if you really mean it.`, true);
+        return;
+      }
+      moveTicket(id, status, false);
+    });
+  }
+
+  function renderShelfBands(filtered) {
+    for (const status of SHELF_STATUSES) {
+      const band = document.getElementById(`shelf-band-${status}`);
+      const grid = document.getElementById(`shelf-grid-${status}`);
+      if (!state.show.has(status)) {
+        band.hidden = true;
+        grid.textContent = '';
+        continue;
+      }
+      const items = filtered.filter((ticket) => ticket.status === status);
+      band.hidden = false;
+      document.getElementById(`shelf-band-${status}-count`).textContent = String(items.length);
+      grid.textContent = '';
+      if (!items.length) {
+        const empty = document.createElement('p');
+        empty.className = 'empty';
+        empty.textContent = status === 'backlog' ? 'No Backlog tickets match' : 'No finished tickets match';
+        grid.appendChild(empty);
+        continue;
+      }
+      for (const ticket of items) grid.appendChild(card(ticket));
+    }
+  }
+
   function renderBoard(filtered) {
     board.textContent = '';
-    const statuses = visibleStatuses();
     const mobile = isMobile();
+    const statuses = mobile
+      ? [state.selectedStage].filter((status) => ACTIVE_STATUSES.includes(status))
+      : ACTIVE_STATUSES.filter((status) =>
+        filtered.some((ticket) => ticket.status === status) ||
+        (state.stageTouched && state.selectedStage === status));
+    if (!statuses.length) {
+      board.hidden = true;
+      return;
+    }
+    board.hidden = false;
     for (const status of statuses) {
       const col = document.createElement('section');
       col.className = 'col';
@@ -1860,25 +2188,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
         `<span class="n" aria-label="${items.length} tickets">${items.length}</span>`;
       col.setAttribute('aria-labelledby', `h-${status}`);
       col.appendChild(head);
-      if (mobile) col.hidden = status !== state.selectedStage;
-
-      col.addEventListener('dragover', (e) => { e.preventDefault(); col.dataset.drop = 'on'; });
-      col.addEventListener('dragleave', () => { delete col.dataset.drop; });
-      col.addEventListener('drop', (e) => {
-        e.preventDefault();
-        delete col.dataset.drop;
-        const id = e.dataTransfer.getData('text/ticket');
-        if (!id) return;
-        const ticket = state.tickets.find((item) => item.id === id);
-        if (!ticket || ticket.status === status) return;
-        const allowed = state.transitions[ticket.status] || [];
-        if (!allowed.includes(status)) {
-          say(`${id}: ${LABELS[ticket.status]} → ${LABELS[status]} is not allowed. Use Force move in More actions if you really mean it.`, true);
-          return;
-        }
-        moveTicket(id, status, false);
-      });
-
+      wireDropTarget(col, status);
       if (!items.length) {
         const empty = document.createElement('p');
         empty.className = 'empty';
@@ -1960,9 +2270,11 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     const hideBoard = loading || fatalError || empty || noMatch || activeEmpty;
     const gateRail = document.getElementById('gate-rail');
     gateRail.hidden = hideBoard || viewMode === 'list';
+    const shelfBands = SHELF_STATUSES.map((status) => document.getElementById(`shelf-band-${status}`));
     if (hideBoard) {
       board.hidden = true;
       board.textContent = '';
+      shelfBands.forEach((band) => { band.hidden = true; });
       document.getElementById('list-view').hidden = true;
       document.getElementById('list-view').textContent = '';
       return;
@@ -1970,12 +2282,13 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     if (viewMode === 'list') {
       board.hidden = true;
       board.textContent = '';
+      shelfBands.forEach((band) => { band.hidden = true; });
       document.getElementById('list-view').hidden = false;
       renderList(filteredShown);
       return;
     }
-    board.hidden = false;
     document.getElementById('list-view').hidden = true;
+    renderShelfBands(filtered);
     renderGateRail(filtered);
     renderBoard(filtered);
   }
@@ -1983,14 +2296,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   function toggleShow(status, chooseStageOnMobile = false) {
     if (!SHELF_STATUSES.includes(status)) return;
     if (state.show.has(status)) state.show.delete(status);
-    else {
-      state.show.add(status);
-      if (chooseStageOnMobile && isMobile()) {
-        state.selectedStage = status;
-        state.stageTouched = true;
-        rememberStage(status);
-      }
-    }
+    else state.show.add(status);
+    void chooseStageOnMobile;
     writeBoardUrl();
     render();
   }
@@ -3509,6 +3816,24 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     }));
   document.getElementById('empty-new-ticket').addEventListener('click', () =>
     openTicketDialog().catch((err) => say(err.message, true)));
+  for (const status of SHELF_STATUSES) {
+    const band = document.getElementById(`shelf-band-${status}`);
+    const grid = document.getElementById(`shelf-grid-${status}`);
+    if (band && grid) wireDropTarget(band, status);
+  }
+  document.getElementById('next-step-run').addEventListener('click', () => {
+    runNextStep().catch((err) => say(err.message || String(err), true));
+  });
+  document.getElementById('next-step-confirm-input').addEventListener('input', () => {
+    document.getElementById('next-step-error').textContent = '';
+    syncNextStepSelection();
+  });
+  document.getElementById('dlg-next-step').addEventListener('close', () => {
+    nextStepTicket = null;
+    nextStepCandidates = [];
+    nextStepSelected = null;
+    nextStepBusy = false;
+  });
   document.getElementById('active-empty-new').addEventListener('click', () =>
     openTicketDialog().catch((err) => say(err.message, true)));
   document.getElementById('active-empty-backlog').addEventListener('click', () => toggleShow('backlog', true));
@@ -3523,13 +3848,13 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     if (boardMenu && boardMenu.open && !event.target.closest('#board-menu')) {
       boardMenu.removeAttribute('open');
     }
-    document.querySelectorAll('#board .inline-menu[open]').forEach((details) => {
+    document.querySelectorAll('.inline-menu[open]').forEach((details) => {
       if (!details.contains(event.target)) details.removeAttribute('open');
     });
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    const open = [...document.querySelectorAll('#board-menu[open], #board .inline-menu[open]')];
+    const open = [...document.querySelectorAll('#board-menu[open], .inline-menu[open]')];
     if (!open.length) return;
     event.preventDefault();
     open.forEach((details) => details.removeAttribute('open'));

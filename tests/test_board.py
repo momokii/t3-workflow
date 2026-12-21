@@ -621,7 +621,8 @@ class BoardApiTests(unittest.TestCase):
             body = image.read()
             conn.close()
             self.assertEqual(image.status, 200, src)
-            self.assertEqual(image.headers.get("Content-Type"), "image/png", src)
+            expected_type = "image/svg+xml" if src.endswith(".svg") else "image/png"
+            self.assertEqual(image.headers.get("Content-Type"), expected_type, src)
             self.assertGreater(len(body), 1000, src)
 
     def test_dialogs_explain_their_fields(self) -> None:
@@ -1285,8 +1286,11 @@ class BoardApiTests(unittest.TestCase):
             'id="hidden-match-hint"', 'id="no-match-title"', 'id="no-match-text"',
             'id="active-empty"', 'id="active-empty-text"', 'id="active-empty-backlog"',
             'id="active-empty-done"', 'id="active-empty-new"',
-            'aria-label="Show parked or finished columns"', 'aria-controls="col-backlog"',
-            'aria-controls="col-done"', 'aria-expanded="false"',
+            'aria-label="Show parked or finished columns"', 'aria-controls="shelf-band-backlog"',
+            'aria-controls="shelf-band-done"', 'aria-expanded="false"', 'id="shelf-band-backlog"',
+            'id="shelf-band-done"', 'id="shelf-grid-backlog"', 'id="shelf-grid-done"',
+            'id="dlg-next-step"', 'id="next-step-run"', 'id="next-step-confirm-input"',
+            'openNextStepDialog', 'runNextStep',
             "const ACTIVE_STATUSES", "function writeBoardUrl", "function renderGateRail",
             "function renderBoard", "function renderHiddenHint", "card-title-btn", "more-button",
         ):
@@ -1830,6 +1834,109 @@ class BoardApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status, 400)
         self.assertIn("path", json.loads(raw)["error"])
+
+    def _make_next_step_repo(self, *, stacked: bool = False) -> tuple[str, str]:
+        repo = self.tmp / "next-step-repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+        remote = self.tmp / "next-step-remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+        subprocess.run(["git", "remote", "add", "origin", str(remote)], cwd=repo, check=True)
+        (repo / "app.py").write_text("print('one')\n")
+        subprocess.run(["git", "add", "app.py"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "base"], cwd=repo, check=True)
+        base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+        subprocess.run(["git", "push", "-qu", "origin", "main"], cwd=repo, check=True)
+        subprocess.run(["git", "checkout", "-qb", "ticket/t-0003-stacked", "main"], cwd=repo, check=True)
+        for index in range(2 if stacked else 1):
+            (repo / "work.py").write_text(f"value = {index}\n")
+            subprocess.run(["git", "add", "work.py"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-qm", f"work {index}"], cwd=repo, check=True)
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+        subprocess.run(["git", "checkout", "-q", "main"], cwd=repo, check=True)
+        store = TicketStore(self.db, self.config)
+        ticket = store.add("Next step API", str(repo), model_profile="fast", test_cmd="true", status="done")
+        store.set_branch(ticket["id"], "ticket/t-0003-stacked")
+        store.set_release_changes(ticket["id"], sha, [{"status": "M", "path": "work.py"}], "1 file changed")
+        store.close()
+        return ticket["id"], base
+
+    def test_next_step_api_token_confirm_queue_and_payload(self) -> None:
+        ticket_id, _base = self._make_next_step_repo(stacked=True)
+        response, _ = self.request("GET", f"/api/tickets/{ticket_id}/next-steps")
+        self.assertEqual(response.status, 401)
+        response, _ = self.request("POST", f"/api/tickets/{ticket_id}/next-steps",
+                                   {"kind": "reapply", "confirm": True})
+        self.assertEqual(response.status, 401)
+        response, raw = self.request("GET", f"/api/tickets/{ticket_id}/next-steps", token="secret")
+        self.assertEqual(response.status, 200, raw)
+        payload = json.loads(raw)
+        self.assertEqual([item["kind"] for item in payload["candidates"]], ["reapply"])
+        self.assertEqual(payload["active"], None)
+        store = TicketStore(self.db, self.config)
+        self.assertEqual(store.list_next_steps(ticket_id), [])
+        store.close()
+        response, raw = self.request("POST", f"/api/tickets/{ticket_id}/next-steps",
+                                     {"kind": "reapply", "confirm": False}, token="secret")
+        self.assertEqual(response.status, 400)
+        response, raw = self.request("POST", f"/api/tickets/{ticket_id}/next-steps",
+                                     {"kind": "reapply", "confirm": True}, token="secret")
+        self.assertEqual(response.status, 200, raw)
+        queued = json.loads(raw)["next_step"]
+        self.assertEqual(queued["state"], "queued")
+        self.assertEqual(queued["kind"], "reapply")
+        response, raw = self.request("POST", f"/api/tickets/{ticket_id}/next-steps",
+                                     {"kind": "reapply", "confirm": True}, token="secret")
+        self.assertEqual(response.status, 409)
+        response, raw = self.request("GET", "/api/tickets")
+        payload = json.loads(raw)
+        ticket = next(item for item in payload["tickets"] if item["id"] == ticket_id)
+        self.assertTrue(ticket["next_step_available"])
+        self.assertEqual(ticket["next_step_kind"], "reapply")
+        self.assertEqual(ticket["next_step"]["state"], "queued")
+        self.assertEqual(ticket["next_step"]["kind"], "reapply")
+
+    def test_next_step_unavailable_reason_is_exposed_without_action(self) -> None:
+        ticket_id, _base = self._make_next_step_repo(stacked=False)
+        response, raw = self.request("GET", "/api/tickets")
+        self.assertEqual(response.status, 200)
+        ticket = next(item for item in json.loads(raw)["tickets"] if item["id"] == ticket_id)
+        self.assertFalse(ticket["next_step_available"])
+        self.assertEqual(ticket["next_step_kind"], "")
+        self.assertIn("directBasePush", ticket["next_step_reason"])
+        response, raw = self.request("GET", f"/api/tickets/{ticket_id}/next-steps", token="secret")
+        self.assertEqual(response.status, 200, raw)
+        preview = json.loads(raw)
+        self.assertEqual(preview["candidates"], [])
+        self.assertIn("directBasePush", " ".join(preview["reasons"]))
+
+    def test_next_step_integrate_api_requires_typed_confirmation(self) -> None:
+        config = json.loads(self.config.read_text())
+        config["nextStep"] = {"directBasePush": True}
+        self.config.write_text(json.dumps(config))
+        ticket_id, _base = self._make_next_step_repo(stacked=False)
+        response, raw = self.request("GET", f"/api/tickets/{ticket_id}/next-steps", token="secret")
+        self.assertEqual(response.status, 200, raw)
+        candidate = json.loads(raw)["candidates"][0]
+        self.assertEqual(candidate["kind"], "integrate")
+        phrase = candidate["confirmation_phrase"]
+        response, raw = self.request("POST", f"/api/tickets/{ticket_id}/next-steps",
+                                     {"kind": "integrate", "confirm": True}, token="secret")
+        self.assertEqual(response.status, 400)
+        self.assertIn("confirmation", json.loads(raw)["error"])
+        response, raw = self.request("POST", f"/api/tickets/{ticket_id}/next-steps",
+                                     {"kind": "integrate", "confirm": True, "confirmation": "wrong"},
+                                     token="secret")
+        self.assertEqual(response.status, 400)
+        response, raw = self.request("POST", f"/api/tickets/{ticket_id}/next-steps",
+                                     {"kind": "integrate", "confirm": True, "confirmation": phrase},
+                                     token="secret")
+        self.assertEqual(response.status, 200, raw)
+        queued = json.loads(raw)["next_step"]
+        self.assertEqual(queued["kind"], "integrate")
+        self.assertEqual(queued["confirmation"], phrase)
 
     def test_page_is_served(self) -> None:
         response, raw = self.request("GET", "/")

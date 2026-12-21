@@ -41,6 +41,7 @@ sys.path.insert(0, str(ROOT / "tickets"))
 from catalog import CatalogError, load_catalog_cached, resolve_selection  # noqa: E402
 from project_test import detect_test_command_info  # noqa: E402
 import workspace  # noqa: E402
+import next_step as next_step_lib  # noqa: E402
 from store import (  # noqa: E402
     CONFIG_PATH,
     DB_PATH,
@@ -628,7 +629,7 @@ class Handler(BaseHTTPRequestHandler):
     attachment_dir = str(Path.home() / ".local/state/t3-workflow/attachments")
     backup_dir = str(BACKUPS_DIR)
     rate_limiter = RateLimiter()
-    rate_limits = {"answer": (30, 60), "watcher": (10, 60), "attachments": (60, 60)}
+    rate_limits = {"answer": (30, 60), "watcher": (10, 60), "attachments": (60, 60), "next-step": (20, 60)}
     watcher_lock = threading.Lock()
     _csp_nonce = ""
     server_version = "t3-kanban/1.0"
@@ -910,6 +911,31 @@ class Handler(BaseHTTPRequestHandler):
             status, payload = self._fs_listing((query.get("path") or [""])[0])
             self._json(status, payload)
             return
+        if path.startswith("/api/tickets/") and path.endswith("/next-steps"):
+            if not self._authorised():
+                self._json(401, {"error": "invalid token"})
+                return
+            if self._rate_limited("next-step"):
+                return
+            ticket_id = path.split("/")[3]
+            store = self._store()
+            try:
+                ticket = store.get(ticket_id)
+                config = load_config(Path(self.config_path))
+                project_dir = next_step_lib.resolve_project_dir(
+                    ticket.get("project") or "", Path(self.t3_db_path),
+                )
+                payload = next_step_lib.preview_payload(
+                    ticket, config, project_dir,
+                    active=store.active_next_step(ticket_id),
+                    latest=store.latest_next_step(ticket_id),
+                )
+                self._json(200, payload)
+            except TicketError as exc:
+                self._json(404, {"error": str(exc)})
+            finally:
+                store.close()
+            return
         if path.startswith("/api/tickets/") and path.endswith("/live"):
             if not self._authorised():
                 self._json(401, {"error": "invalid token"})
@@ -1040,6 +1066,32 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         # An empty title set means T3 could not be read; say nothing.
                         ticket["project_missing"] = bool(titles) and project not in titles
+                for ticket in tickets:
+                    ticket["next_step"] = store.next_step_summary(ticket["id"])
+                    ticket["next_step_available"] = False
+                    ticket["next_step_kind"] = ""
+                    ticket["next_step_reason"] = ""
+                    if ticket.get("status") == "done":
+                        active = store.active_next_step(ticket["id"])
+                        if active:
+                            ticket["next_step_available"] = True
+                            ticket["next_step_kind"] = active["kind"]
+                        else:
+                            project_dir = next_step_lib.resolve_project_dir(
+                                ticket.get("project") or "", Path(self.t3_db_path),
+                            )
+                            preview = next_step_lib.preview_payload(
+                                ticket, config, project_dir,
+                                active=None, latest=store.latest_next_step(ticket["id"]),
+                            )
+                            candidates = preview.get("candidates") or []
+                            if candidates:
+                                ticket["next_step_available"] = True
+                                ticket["next_step_kind"] = candidates[0]["kind"]
+                            else:
+                                reason = "; ".join(preview.get("reasons") or [])
+                                if "directBasePush" in reason or "PR/auto-merge" in reason:
+                                    ticket["next_step_reason"] = reason[:400]
                 for ticket in tickets:
                     ticket["attachments_openable"] = {
                         path: attachment_target(path) is not None
@@ -1198,6 +1250,72 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 store.close()
             self._json(200, {"ticket": result})
+            return
+        if path.startswith("/api/tickets/") and path.endswith("/next-steps"):
+            if not self._authorised():
+                self._json(401, {"error": "invalid token"})
+                return
+            if self._rate_limited("next-step"):
+                return
+            payload = self._payload()
+            if payload is None:
+                return
+            ticket_id = path.split("/")[3]
+            kind = str(payload.get("kind") or "").strip()
+            if kind not in ("integrate", "reapply"):
+                self._json(400, {"error": "kind must be integrate or reapply"})
+                return
+            if payload.get("confirm") is not True:
+                self._json(400, {"error": "next step needs confirm: true"})
+                return
+            store = self._store()
+            try:
+                ticket = store.get(ticket_id)
+                if ticket["status"] != "done":
+                    self._json(409, {"error": f"ticket {ticket_id} is {ticket['status']}; Next step is for done tickets"})
+                    return
+                active = store.active_next_step(ticket_id)
+                if active:
+                    self._json(409, {"error": f"next step #{active['next_step_id']} is already {active['state']}"})
+                    return
+                config = load_config(Path(self.config_path))
+                project_dir = next_step_lib.resolve_project_dir(
+                    ticket.get("project") or "", Path(self.t3_db_path),
+                )
+                preview = next_step_lib.preview_payload(
+                    ticket, config, project_dir, active=None,
+                    latest=store.latest_next_step(ticket_id),
+                )
+                candidate = next(
+                    (item for item in preview.get("candidates") or [] if item.get("kind") == kind),
+                    None,
+                )
+                if candidate is None:
+                    reason = "; ".join(preview.get("reasons") or ["this next step is no longer available"])
+                    self._json(409, {"error": reason[:500]})
+                    return
+                confirmation = str(payload.get("confirmation") or "").strip()
+                if candidate.get("requires_confirmation"):
+                    expected = str(candidate.get("confirmation_phrase") or "")
+                    if not expected or confirmation != expected:
+                        self._json(400, {
+                            "error": "type the confirmation phrase exactly",
+                            "confirmation_phrase": expected,
+                        })
+                        return
+                next_step = store.create_next_step(
+                    ticket_id, kind,
+                    base_branch=str(candidate.get("base_branch") or ""),
+                    base_sha=str(candidate.get("base_sha") or ""),
+                    source_branch=str(candidate.get("source_branch") or ""),
+                    source_sha=str(candidate.get("source_sha") or ""),
+                    confirmation=confirmation if candidate.get("requires_confirmation") else "",
+                )
+                self._json(200, {"next_step": next_step, "ticket": store.get(ticket_id)})
+            except TicketError as exc:
+                self._json(409, {"error": str(exc)})
+            finally:
+                store.close()
             return
         if path == "/api/watcher/run":
             if not self._authorised():
