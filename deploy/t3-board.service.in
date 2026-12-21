@@ -6,6 +6,7 @@ OnFailure=t3-alert@%N.service
 [Service]
 Type=simple
 EnvironmentFile=-@HOME@/.config/t3-workflow/board.env
+Environment=PATH=@HOME@/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStart=@PYTHON@ @REPO@/board/server.py --host @HOST@ --port @PORT@
 Restart=on-failure
 RestartSec=5

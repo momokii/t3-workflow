@@ -10,6 +10,7 @@ ExecStart=@PYTHON@ @REPO@/watcher.py --loop
 Restart=on-failure
 RestartSec=15
 Environment=PYTHONUNBUFFERED=1
+Environment=PATH=@HOME@/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 NoNewPrivileges=yes
 PrivateTmp=yes
 
