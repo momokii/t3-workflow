@@ -163,7 +163,7 @@ Defaults are conservative; enabling a conditional is an explicit owner action.
 | `nextStep.directBasePush` | false | typed-confirmed direct base push fallback for clean integrate | off |
 | `verify_result` | empty | auto-merge eligibility gate | manual CLI only; all live done tickets empty |
 | `risk.defaultTier` / `trust.default` | high / T0 | risk × trust matrix | defaults; no trust promotions |
-| GitHub ruleset / required check | absent/unverified | real merge gating | needs `T-0009`; public ruleset API currently empty |
+| GitHub ruleset / required check | absent/unverified | real merge gating | active `protect-main-pr-check` (PR + required `check`) on `t3-workflow` `main`; `allow_auto_merge=true`; evidence in `docs/t-0009-live-ruleset.md` |
 | Prod deploy / rollback | not built | production release | deferred; separate ADR/spec required |
 
 See `spec/SPEC-agent-next-step.md`, `docs/usage.md`, `docs/architecture.md`, `docs/operations.md`
