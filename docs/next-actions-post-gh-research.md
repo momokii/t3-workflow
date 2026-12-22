@@ -2,6 +2,8 @@
 
 Measured 2026-12-21 on `main` `f14f4ef`; no secrets reproduced. Citations inline.
 
+Post-research updates (2026-12-22): T-0011 evidence backup landed, live T-0008/T-0009 proofs are recorded in `docs/t-0008-live-gh-evidence.md` and `docs/t-0009-live-ruleset.md`; the matrix below remains the 2026-12-21 measurement.
+
 ## 1. Readiness matrix vs previous recommendations
 
 | Recommendation / item | Status | Evidence | Still missing |

@@ -134,7 +134,7 @@ class SnapshotTests(unittest.TestCase):
             **kwargs,
         )
 
-    def test_snapshot_contains_database_reports_attachments_and_audit(self) -> None:
+    def test_snapshot_contains_database_reports_attachments_evidence_and_audit(self) -> None:
         snap = self.snapshot()
 
         self.assertRegex(snap["stamp"], r"^\d{8}-\d{6}$")

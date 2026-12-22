@@ -67,7 +67,7 @@ def default_attachments_dir() -> Path:
 
 
 def default_evidence_dir() -> Path:
-    """Structured manifests written by the watcher/CLI and read by the board."""
+    """Structured manifests written by the watcher and CLI under T3_EVIDENCE_DIR."""
     return _env_path("T3_EVIDENCE_DIR", STATE_DIR / "evidence")
 
 
