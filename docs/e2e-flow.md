@@ -29,8 +29,8 @@ guide (`/guide`) is the web version of the same flow.
   - `~/.local/state/t3-workflow/evidence/T-xxxx.json` — structured manifest (overridable with
     `T3_EVIDENCE_DIR`);
   - `T-xxxx.next-step-N.md` / `T-xxxx.next-step-N.json` — Next step run report/evidence;
-  - backups currently snapshot DB, reports, attachments and audit JSONL; evidence manifests are
-    **not yet included** (ticket `T-0011`).
+  - backups snapshot DB, reports, attachments, evidence manifests and audit JSONL as five
+    stamp-matched families.
 
 ## 2. Lifecycle at a glance
 
@@ -158,7 +158,7 @@ Defaults are conservative; enabling a conditional is an explicit owner action.
 | `watcher.enabled` | true | polling loop | enabled |
 | `watcher.maxConcurrent` | 1 | active ticket slots (global) | 1 |
 | `release.enabled` | false | branch push stage | true (branch mode) |
-| `release.pullRequest.enabled` | false | `gh pr create` | off; `gh` absent |
+| `release.pullRequest.enabled` | false | `gh pr create` | off; `gh` installed/authenticated (v2.108.0, `momokii`) |
 | `release.autoMerge.enabled` | false | `gh pr merge --auto` request | off |
 | `nextStep.directBasePush` | false | typed-confirmed direct base push fallback for clean integrate | off |
 | `verify_result` | empty | auto-merge eligibility gate | manual CLI only; all live done tickets empty |
@@ -187,7 +187,7 @@ for the implementation details and the operational backlog (`T-0008`–`T-0012`)
 Auto-deploy, production environments/secrets/rollback, merge polling/conflict/failed-check
 feedback and post-merge CI capture, `verify-gate` automation, durable multi-worker leases and
 per-ticket T3 worktrees (transient integration worktrees are implemented), observability
-SLO/alerts, evidence manifests in backup (`T-0011`), Backlog filtering/sorting (`ui-queue`) and
+SLO/alerts, Backlog filtering/sorting (`ui-queue`) and
 full write-flow browser CI (`ui-e2e`). These are recorded in `spec/capability-map-autonomy.md`;
 do not describe them as shipped.
 

@@ -46,10 +46,10 @@ same clean-workspace, test-proof, independent-review, evidence and report standa
 The user should not need to type git commands or manually translate a finished ticket into a
 follow-up ticket. The system should make the handoff obvious, bounded and auditable.
 
-## Current Behavior
+## Baseline before this change (historical, measured 2026-12-20)
 
-- `done` cards show the title (report), `History`, and `More actions` (report, thread details,
-  delete); there is no next-step control (`board/static/index.html` card builder; `docs/usage.md`).
+- `done` cards showed the title (report), `History`, and `More actions` (report, thread details,
+  delete); there was no next-step control (`board/static/index.html` card builder; `docs/usage.md`).
 - Release pushes only `ticket/T-xxxx-…`, records branch/commit/files and writes a report/evidence
   manifest; with PR/auto-merge enabled it can create a PR and request `gh pr merge --auto`
   (`watcher.py:577-713`, `tickets/github.py:35-54`). The release stage never pushes base.
@@ -57,9 +57,9 @@ follow-up ticket. The system should make the handoff obvious, bounded and audita
   `/move`; all mutating routes require `X-Board-Token` (`board/server.py`).
 - Workspace safety (`tickets/workspace.py`) checks clean trees and `start_sha`; the watcher claims
   ready tickets atomically and runs dev → test → review → release in a single loop.
-- Live proof today: T-0018 was done and clean but required a manual merge to land; T-0019 remains a
-  stacked branch needing reapply. Auto-merge cannot handle either now (`gh` absent; high risk/tT0
-  never auto-merges; `verify_result` is manual).
+- Baseline live proof: T-0018 was done and clean but required a manual merge to land; T-0019
+  remained a stacked branch needing reapply. Auto-merge could not handle either (`gh` absent; high
+  risk/T0 never auto-merged; `verify_result` was manual).
 
 ## New Behavior
 
@@ -331,6 +331,8 @@ None blocking. Owner approved the recommendations on 2026-12-20:
   `Next step unavailable: …` (served from `/api/tickets` as `next_step_reason`) instead of a dead
   button. Active dialogs hide Run and explain the background watcher; completed reapply links the
   follow-up ticket inline.
-- The board layout was revised after the ratio research (`docs/ui-ratio-e2e-docs-research.md`):
+- `gh` was installed/authenticated on the host after this implementation and added to the service
+  `PATH`; PR/auto-merge flags remain off pending the operational backlog. The board layout was
+  revised after the ratio research (`docs/ui-ratio-e2e-docs-research.md`):
   active flow rail + populated lanes, Backlog/Done full-width bands with 3/2/1-column card grids,
   and no horizontal shelf clipping. See `docs/e2e-flow.md` for the complete diagrammed flow.
