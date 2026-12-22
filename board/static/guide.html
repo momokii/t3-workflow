@@ -412,7 +412,7 @@ npm test -- --run</code></pre>
     default <code>false</code>) typed-confirmed direct base push; no force-push is used.</p>
     <p>Runs live in the <code>next_steps</code> side table and never change the parent's <code>done</code>
     status. Reports/evidence are <code>T-xxxx.next-step-N.md</code> and
-    <code>T-xxxx.next-step-N.json</code>; the latter is not yet included in backups (T-0011).</p>
+    <code>T-xxxx.next-step-N.json</code>; both manifest families are included in the evidence backup family.</p>
   </section>
 
   <section id="auto-merge">
@@ -438,7 +438,7 @@ npm test -- --run</code></pre>
     <p>Evidence manifest: <code>~/.local/state/t3-workflow/evidence/T-xxxx.json</code> records commit/files,
     proof, verification, reviewer model/thread/run/tree, eval and artifact SHA-256 hashes (missing artifacts
     get no hash). Reports and evidence are generated from state; never hand-edit them. Backups cover DB,
-    reports, attachments and audit; evidence manifests are <strong>not yet included</strong> (T-0011).</p>
+    reports, attachments, evidence manifests and audit as five stamp-matched families.</p>
   </section>
 
   <section id="limits">
@@ -531,8 +531,8 @@ npm test -- --run</code></pre>
       <tbody>
         <tr><td>Tickets, events, approvals, next-step side runs</td><td><code>~/.local/state/t3-workflow/tickets.sqlite</code></td></tr>
         <tr><td>Reports, PR bodies, next-step reports</td><td><code>~/.local/state/t3-workflow/reports/</code></td></tr>
-        <tr><td>Evidence manifests (including next-step JSON; excluded from backups)</td><td><code>~/.local/state/t3-workflow/evidence/</code></td></tr>
-        <tr><td>Backups (four families: DB/reports/attachments/audit)</td><td><code>~/.local/state/t3-workflow/backups/</code></td></tr>
+        <tr><td>Evidence manifests (including next-step JSON; included in backups)</td><td><code>~/.local/state/t3-workflow/evidence/</code></td></tr>
+        <tr><td>Backups (five families: DB/reports/attachments/evidence/audit)</td><td><code>~/.local/state/t3-workflow/backups/</code></td></tr>
         <tr><td>Active/blocked integration worktrees</td><td><code>~/.local/state/t3-workflow/next-step-worktrees/</code></td></tr>
         <tr><td>Model presets and limits</td><td><code>~/.config/t3-workflow/config.json</code></td></tr>
         <tr><td>Projects and threads</td><td>T3's own database, read-only from here</td></tr>
@@ -605,8 +605,6 @@ npm test -- --run</code></pre>
       opt-in when <code>gh</code> and flags are configured; merge polling, required-check/ruleset
       provisioning, post-merge verification, verification-gate automation and deployment/rollback are not
       built. Direct base push requires explicit <code>nextStep.directBasePush</code> + typed confirmation.</li>
-      <li><strong>Evidence in backups.</strong> Snapshots cover DB, reports, attachments and audit; evidence
-      manifests (<code>evidence/</code>) are not yet included (T-0011).</li>
       <li><strong>A PDF report.</strong> The report exists as markdown and is delivered as a Telegram document;
       a PDF renderer would add a dependency this machine does not need.</li>
     </ul>

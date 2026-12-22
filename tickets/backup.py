@@ -7,6 +7,7 @@ into the state directory:
     tickets-<stamp>.sqlite     database (SQLite backup API, consistent while running)
     reports-<stamp>/           markdown, HTML and PR-body reports
     attachments-<stamp>/       uploaded ticket files
+    evidence-<stamp>/          structured JSON evidence manifests
     audit-<stamp>.jsonl        bridge audit evidence
 
 Families that do not exist are skipped. Retention prunes each family to `keep`
@@ -35,6 +36,7 @@ FAMILIES = (
     ("db", "tickets-*.sqlite", False),
     ("reports", "reports-*", True),
     ("attachments", "attachments-*", True),
+    ("evidence", "evidence-*", True),
     ("audit", "audit-*.jsonl", False),
 )
 
@@ -62,6 +64,11 @@ def default_reports_dir() -> Path:
 
 def default_attachments_dir() -> Path:
     return _env_path("T3_ATTACHMENTS_DIR", STATE_DIR / "attachments")
+
+
+def default_evidence_dir() -> Path:
+    """Structured manifests written by the watcher/CLI and read by the board."""
+    return _env_path("T3_EVIDENCE_DIR", STATE_DIR / "evidence")
 
 
 def default_audit_path() -> Path:
@@ -108,6 +115,7 @@ def backup_snapshot(
     *,
     reports_dir,
     attachments_dir,
+    evidence_dir,
     audit_path,
     keep: int = DEFAULT_KEEP,
     offsite=None,
@@ -115,7 +123,8 @@ def backup_snapshot(
     """Write one snapshot and return its paths (plus `pruned`).
 
     Keys present in the result: `stamp`, `db`, then `reports`, `attachments`,
-    `audit` only when that source exists, `offsite` when requested, and `pruned`.
+    `evidence`, `audit` only when that source exists, `offsite` when requested,
+    and `pruned`.
     """
     out_dir = Path(out_dir).expanduser()
     if offsite is not None and Path(offsite).expanduser().resolve() == out_dir.resolve():
@@ -131,6 +140,7 @@ def backup_snapshot(
     sources = {
         "reports": Path(reports_dir).expanduser(),
         "attachments": Path(attachments_dir).expanduser(),
+        "evidence": Path(evidence_dir).expanduser(),
         "audit": Path(audit_path).expanduser(),
     }
     missing = [key for key in SOURCE_KEYS if key not in sources]

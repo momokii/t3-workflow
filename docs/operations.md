@@ -122,27 +122,23 @@ python3 tickets/cli.py backup --offsite /mnt/backup   # plus an off-host copy
 ls -lh ~/.local/state/t3-workflow/backups/
 ```
 
-One snapshot is four stamp-matched paths:
+One snapshot is five stamp-matched paths:
 
 | Path | Contents |
 |---|---|
 | `tickets-YYYYMMDD-HHMMSS.sqlite` | tickets, events and approvals (SQLite backup API, consistent while services run) |
 | `reports-YYYYMMDD-HHMMSS/` | `T-xxxx.md`, `T-xxxx.html`, `T-xxxx.pr.md`, and Next step reports `T-xxxx.next-step-N.md` |
 | `attachments-YYYYMMDD-HHMMSS/` | uploaded ticket files |
+| `evidence-YYYYMMDD-HHMMSS/` | structured evidence manifests `T-xxxx.json` and `T-xxxx.next-step-N.json` |
 | `audit-YYYYMMDD-HHMMSS.jsonl` | every bridge command and decision |
 
-Evidence manifests under `T3_EVIDENCE_DIR` (default `evidence/`, including
-`T-xxxx.next-step-N.json`) are **not yet copied into backup snapshots**; that gap is tracked by
-`T-0011`. Until it lands, copy `evidence/` separately when turning a snapshot into a full audit
-bundle and note that restore does not restore manifests.
-
 The default sources follow the state layout: `T3_REPORTS_DIR` (or `reports/`),
-`T3_ATTACHMENTS_DIR` (or `attachments/`) and `T3_AUDIT_PATH` (or
-`~/.local/state/t3-bridge/audit.jsonl`); `--reports`, `--attachments` and `--audit` override them per
-run. `T3_AUDIT_PATH` only tells `backup` where to read the log from: the bridge always appends to
+`T3_ATTACHMENTS_DIR` (or `attachments/`), `T3_EVIDENCE_DIR` (or `evidence/`) and `T3_AUDIT_PATH` (or
+`~/.local/state/t3-bridge/audit.jsonl`); `--reports`, `--attachments`, `--evidence` and `--audit`
+override them per run. `T3_AUDIT_PATH` only tells `backup` where to read the log from: the bridge always appends to
 `~/.local/state/t3-bridge/audit.jsonl` and has no env override, so a moved audit file is an empty source.
 An empty or whitespace-only environment value counts as unset (it falls back to the state default,
-never to the working directory), and a blank `--reports`, `--attachments`, `--audit` or `--out` is
+never to the working directory), and a blank `--reports`, `--attachments`, `--evidence`, `--audit` or `--out` is
 rejected instead of being guessed at, so no run can snapshot its own working directory. A source that
 does not exist is skipped rather than failing the backup.
 Retention prunes each family independently to the newest 7 snapshots; `--keep 0` keeps everything.
@@ -160,7 +156,7 @@ message instead of a stack trace.
 
 ## Restore
 
-Stop the writers first, so nothing is appended during the swap. One snapshot restores all four pieces;
+Stop the writers first, so nothing is appended during the swap. One snapshot restores all five pieces;
 the stamp is the whole `YYYYMMDD-HHMMSS` suffix.
 
 ```bash
@@ -178,7 +174,7 @@ mkdir -p "$KEEP/t3-workflow" "$KEEP/t3-bridge"
 if [ -f "$STATE/tickets.sqlite" ]; then
   mv "$STATE/tickets.sqlite" "$KEEP/t3-workflow/tickets.sqlite"
 fi
-for piece in reports attachments; do
+for piece in reports attachments evidence; do
   if [ -d "$STATE/$piece" ]; then
     mv "$STATE/$piece" "$KEEP/t3-workflow/$piece"
   fi
@@ -189,7 +185,7 @@ fi
 
 # 2. copy every piece the snapshot carries back into place
 cp "$LATEST" "$STATE/tickets.sqlite"
-for piece in reports attachments; do
+for piece in reports attachments evidence; do
   if [ -d "$BACKUPS/$piece-$STAMP" ]; then
     cp -r "$BACKUPS/$piece-$STAMP" "$STATE/$piece"
   fi
@@ -216,8 +212,8 @@ PY
 systemctl --user start t3-bridge t3-watcher
 ```
 
-`$KEEP` holds the state exactly as it was before the restore — database, `reports/`, `attachments/`
-and the bridge audit log — so reports, attachments and audit lines written after the snapshot are
+`$KEEP` holds the state exactly as it was before the restore — database, `reports/`, `attachments/`,
+`evidence/` and the bridge audit log — so reports, attachments, evidence manifests and audit lines written after the snapshot are
 preserved instead of deleted, and a restore can be undone by moving them back. Remove it only after
 the verification passes. A snapshot that lacks a family (an older snapshot, or a source that did not
 exist at backup time) skips that copy; the current copy then stays in `$KEEP` and nothing is invented.
@@ -228,7 +224,7 @@ them valid; after restoring to a different location, re-point a ticket with
 (`~/.local/state/t3-bridge/`), which is where the bridge appends it; `T3_AUDIT_PATH` is only the
 `backup` source and does not move the bridge's log. A snapshot written before this
 layout holds only the database and a short-stamp `reports-HHMMSS/` copy; skip the attachment and audit
-copies for that older snapshot.
+copies for that older snapshot (including `evidence-*`).
 
 Verification that the restore worked: `tickets/cli.py list` shows the tickets from that snapshot, `pending_approvals()` is consistent (no orphan `approval_id`), the attachment check prints an empty list, and the board loads with the same counts.
 
@@ -326,7 +322,7 @@ it was moved to, and the next append recreates the live file.
 | `~/.local/state/t3-workflow/tickets.sqlite` | tickets, events, approvals | with tickets and moves |
 | `~/.local/state/t3-workflow/attachments/` | uploaded ticket files, token-guarded; not inside SQLite | with uploads |
 | `~/.local/state/t3-workflow/reports/` | `T-xxxx.md`, `T-xxxx.html`, `T-xxxx.pr.md`, `T-xxxx.next-step-N.md`, Next step PR body files | markdown report/page/PR body and Next step reports |
-| `~/.local/state/t3-workflow/evidence/` | `T-xxxx.json`, `T-xxxx.next-step-N.json` | evidence manifests (not yet in backups; T-0011) |
+| `~/.local/state/t3-workflow/evidence/` | `T-xxxx.json`, `T-xxxx.next-step-N.json` | evidence manifests (included in backups) |
 | `~/.local/state/t3-workflow/next-step-worktrees/` | temporary clean worktrees for approved `integrate` runs when a run is active or blocked | one per active/blocked integration; removable after evidence is persisted |
 | `~/.local/state/t3-workflow/backups/` | snapshots | daily, pruned to 7 per family |
 | `~/.local/state/t3-bridge/audit.jsonl` | every bridge command and decision | append-only; rotate with `scripts/rotate_audit.py` (keep 7) |
@@ -446,6 +442,7 @@ STAMP=$(basename "$LATEST" .sqlite | cut -d- -f2-)
 cp "$LATEST" "$DRILL/tickets.sqlite"
 cp -r "$BACKUPS/reports-$STAMP" "$DRILL/reports"
 cp -r "$BACKUPS/attachments-$STAMP" "$DRILL/attachments"
+cp -r "$BACKUPS/evidence-$STAMP" "$DRILL/evidence"
 cp "$BACKUPS/audit-$STAMP.jsonl" "$DRILL/audit.jsonl"
 python3 tickets/cli.py --db "$DRILL/tickets.sqlite" list | head -3
 python3 - "$DRILL" <<'PY'

@@ -348,11 +348,11 @@ requires a passing eval, even when auto-merge is off. Verification results are `
 | `~/.local/state/t3-workflow/reports/T-xxxx.md` | report, written automatically when a ticket reaches `done` |
 | `~/.local/state/t3-workflow/reports/T-xxxx.pr.md` | PR body |
 | `~/.local/state/t3-workflow/evidence/T-xxxx.json` | structured evidence manifest, written for done and blocked tickets (override with `T3_EVIDENCE_DIR`) |
-| `~/.local/state/t3-workflow/backups/` | one snapshot: `tickets-YYYYMMDD-HHMMSS.sqlite`, a `reports-*` copy, an `attachments-*` copy and `audit-*.jsonl`; retention 7 per family. Evidence manifests under `evidence/` are **not yet included** (T-0011) |
+| `~/.local/state/t3-workflow/backups/` | one snapshot: `tickets-YYYYMMDD-HHMMSS.sqlite`, `reports-*`, `attachments-*`, `evidence-*` and `audit-*.jsonl`; retention 7 per family |
 | `~/.local/state/t3-bridge/audit.jsonl` | every bridge command and decision; append-only |
 
 Backups use SQLite's own backup API, so they are consistent while the services run. A snapshot
-contains the database, reports, attachments and audit evidence under one stamp. `--offsite PATH`
+contains the database, reports, evidence manifests, attachments and audit under one stamp. `--offsite PATH`
 copies that snapshot to a second directory (another disk or host) with the same retention. Restore
 procedure: [docs/operations.md](docs/operations.md#restore).
 

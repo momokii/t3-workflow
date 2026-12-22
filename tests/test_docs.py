@@ -354,13 +354,13 @@ class DocsTests(unittest.TestCase):
                        "next_step_available", "next_step_reason", "confirmation_phrase"):
             self.assertIn(needle, api)
         operations = (root / "docs" / "operations.md").read_text(encoding="utf-8")
-        for needle in ("next-step-worktrees", "next-step-N.md", "not yet copied into backup snapshots",
-                       "T-0011", "Next step runs"):
+        for needle in ("next-step-worktrees", "next-step-N.md", "evidence-YYYYMMDD-HHMMSS",
+                       "five stamp-matched paths", "Next step runs"):
             self.assertIn(needle, operations)
         guide = (root / "board" / "static" / "guide.html").read_text(encoding="utf-8")
         for needle in ("flow-e2e.svg", "flow-states.svg", "flow-next-step.svg", "flow-trust.svg",
                        "next-step.png", "next-step-followup.png", "nextStep.directBasePush",
-                       "not yet included", "auto-merge"):
+                       "five families", "auto-merge"):
             self.assertIn(needle, guide)
         self.assertNotIn("Release stops at a pushed branch, a compare link and", guide)
         usage = (root / "docs" / "usage.md").read_text(encoding="utf-8")

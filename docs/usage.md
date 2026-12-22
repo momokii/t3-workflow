@@ -607,7 +607,7 @@ preview and an explicit confirmation; nothing runs on GET or while the dialog is
   and confirmation; events on the parent record each transition. The parent's `verify_result` stays
   separate: an integration run uses its own host-test + independent-review evidence and does not
   fabricate a PASS for auto-merge policy. Reapply artifacts are `reports/T-xxxx.next-step-N.md` and
-  `evidence/T-xxxx.next-step-N.json` (the latter is not yet included in backups, T-0011).
+  `evidence/T-xxxx.next-step-N.json` (both manifest families are included in backups).
 
 ## Ticket isolation, test gate and blocked reports (V2)
 

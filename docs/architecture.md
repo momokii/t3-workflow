@@ -344,7 +344,8 @@ flowchart LR
   with the base SHA still equal to the recorded start; no force-push. Temporary worktrees are removed
   only after evidence paths are persisted.
 - Artifacts: `T-xxxx.next-step-N.md` and `T-xxxx.next-step-N.json` in the reports/evidence
-  directories. Evidence manifests are not yet in backup snapshots (T-0011).
+  directories. The `evidence-<stamp>/` backup family carries structured manifests alongside reports,
+  attachments and audit.
 
 ## How the harness and model are chosen
 
