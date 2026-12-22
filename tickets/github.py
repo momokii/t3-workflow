@@ -8,7 +8,7 @@ checks pass. Auto-merge is only requested; it is not a synchronous merge.
 
 from __future__ import annotations
 
-import json
+import re
 import subprocess
 
 
@@ -34,18 +34,19 @@ class GhAdapter:
 
     def create_pull_request(self, path: str, branch: str, base: str, title: str,
                             body_file: str) -> dict:
+        # `gh pr create` has no `--json` flag (measured with gh 2.108.0). It prints
+        # the PR URL on stdout; parse the URL and its numeric id from it.
         proc = self._run([
             "pr", "create", "--base", base, "--head", branch, "--title", title,
-            "--body-file", body_file, "--json", "url,number",
+            "--body-file", body_file,
         ], cwd=path)
-        try:
-            data = json.loads(proc.stdout or "{}")
-        except json.JSONDecodeError as exc:
-            raise GitHubError("gh pr create returned invalid JSON") from exc
-        url = str(data.get("url") or "").strip()
-        if not url:
-            raise GitHubError("gh pr create returned no URL")
-        return {"url": url, "number": int(data.get("number") or 0)}
+        urls = [line.strip() for line in (proc.stdout or "").splitlines()
+                if line.strip().startswith(("http://", "https://"))]
+        url = urls[-1] if urls else ""
+        match = re.search(r"/pull/(\d+)(?:[/?#]|$)", url)
+        if not url or not match:
+            raise GitHubError("gh pr create returned no pull request URL")
+        return {"url": url, "number": int(match.group(1))}
 
     def enable_auto_merge(self, path: str, reference: str | int, method: str = "squash") -> None:
         method = str(method or "squash").lower()
