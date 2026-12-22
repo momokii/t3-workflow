@@ -40,8 +40,11 @@ flags and adds a hermetic regression test; `python3 -m unittest tests.test_githu
   Stored `auto_merge_status=requested`; `gh pr view 2` observed `state=MERGED` at
   `2026-12-22T05:40:03Z` with merge commit `30c1505a15d7b1ef91e5b5ffeb6c84dfe80c2af5` and remote
   `refs/heads/main` at that commit.
-- Report: `~/.local/state/t3-workflow-pilot-t0008/reports/T-0002.md`.
-  Evidence manifest: `~/.local/state/t3-workflow-pilot-t0008/evidence/T-0002.json`.
+- Report and manifest are copied into [`docs/evidence/t-0008/T-0002.md`](evidence/t-0008/T-0002.md)
+  and [`docs/evidence/t-0008/T-0002.json`](evidence/t-0008/T-0002.json); the live `gh pr view 2`
+  output is in [`docs/evidence/t-0008/pr-2-merged-view.json`](evidence/t-0008/pr-2-merged-view.json).
+  `autoMergeRequest` is `null` after the immediate merge; the separate pending probe below shows
+  the request object before merge.
 
 ## Refusal path: protected path forces high risk
 
@@ -53,14 +56,29 @@ flags and adds a hermetic regression test; `python3 -m unittest tests.test_githu
   `high risk never auto-merges; protected path .github/pilot-note.txt matches .github/**`.
   `gh pr view 3` shows `state=OPEN`, `autoMergeRequest=null`, `mergedAt=null`; no auto-merge was
   requested.
-- Report: `~/.local/state/t3-workflow-pilot-t0008/reports/T-0003.md`.
-  Evidence manifest: `~/.local/state/t3-workflow-pilot-t0008/evidence/T-0003.json`.
+- Report and manifest are copied into [`docs/evidence/t-0008/T-0003.md`](evidence/t-0008/T-0003.md)
+  and [`docs/evidence/t-0008/T-0003.json`](evidence/t-0008/T-0003.json); the live `gh pr view 3`
+  output is in [`docs/evidence/t-0008/pr-3-skipped-view.json`](evidence/t-0008/pr-3-skipped-view.json).
 
 An earlier isolated ticket `T-0001` used an absolute-path project key without a matching
 `trust.projects` entry, so it was clamped to `T0`; its PR
 <https://github.com/momokii/t3-workflow-pilot-20261222/pull/1> correctly skipped auto-merge with
 `low risk requires T2+ (ticket trust T0)`. That first attempt remains open as an audit record and
 is not counted as the T2 happy path.
+
+## Pending request observation (before merge)
+
+Because PR #2 had no required checks it merged immediately, leaving `autoMergeRequest` null
+afterward. A fourth isolated low-risk/T2 ticket (`T-0004`) ran the same reviewer/release path while
+a temporary ruleset required the never-reported status check `check-pending-probe`. Release stored
+`auto_merge_status=requested`; `gh pr view 4` then returned a live non-null `autoMergeRequest`
+(`mergeMethod: SQUASH`, `enabledAt: 2026-12-22T05:50:33Z`, `enabledBy: momokii`),
+`state=OPEN`, `mergedAt=null` and `mergeStateStatus=BLOCKED`. The temporary ruleset
+(`30192226`) was deleted and PR #4 was closed without merge and its branch deleted after capturing
+[`docs/evidence/t-0008/pr-4-pending-auto-merge-view.json`](evidence/t-0008/pr-4-pending-auto-merge-view.json)
+and [`docs/evidence/t-0008/pr-4-after-close-view.json`](evidence/t-0008/pr-4-after-close-view.json).
+Its report/manifest are [`docs/evidence/t-0008/T-0004.md`](evidence/t-0008/T-0004.md) and
+[`docs/evidence/t-0008/T-0004.json`](evidence/t-0008/T-0004.json).
 
 ## Not proven yet
 
