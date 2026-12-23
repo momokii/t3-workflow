@@ -73,10 +73,14 @@ afterward. A fourth isolated low-risk/T2 ticket (`T-0004`) ran the same reviewer
 a temporary ruleset required the never-reported status check `check-pending-probe`. Release stored
 `auto_merge_status=requested`; `gh pr view 4` then returned a live non-null `autoMergeRequest`
 (`mergeMethod: SQUASH`, `enabledAt: 2026-12-22T05:50:33Z`, `enabledBy: momokii`),
-`state=OPEN`, `mergedAt=null` and `mergeStateStatus=BLOCKED`. The temporary ruleset
-(`30192226`) was deleted and PR #4 was closed without merge and its branch deleted after capturing
+`state=OPEN`, `mergedAt=null` and `mergeStateStatus=BLOCKED`. After capturing the pending view,
+the temporary ruleset (`30192226`) was deleted; the pending auto-merge then completed and
+`gh pr view 4` shows `state=MERGED` at `2026-12-22T05:50:56Z` with merge commit
+`cf6acec0dd3a59f0c5357fca07618fbb37ad96bf` (`autoMergeRequest` becomes null after merge). A
+simultaneous close/delete-branch command did not prevent the merge; the final state is `MERGED`,
+not closed-unmerged. Evidence:
 [`docs/evidence/t-0008/pr-4-pending-auto-merge-view.json`](evidence/t-0008/pr-4-pending-auto-merge-view.json)
-and [`docs/evidence/t-0008/pr-4-after-close-view.json`](evidence/t-0008/pr-4-after-close-view.json).
+and [`docs/evidence/t-0008/pr-4-final-view.json`](evidence/t-0008/pr-4-final-view.json).
 Its report/manifest are [`docs/evidence/t-0008/T-0004.md`](evidence/t-0008/T-0004.md) and
 [`docs/evidence/t-0008/T-0004.json`](evidence/t-0008/T-0004.json).
 
@@ -85,5 +89,5 @@ Its report/manifest are [`docs/evidence/t-0008/T-0004.md`](evidence/t-0008/T-000
 This is control-plane/live adapter evidence for T-0008, not the complete T-0012 external pilot:
 full dev → test → review → release tickets, a repository-owned `check` workflow and ruleset
 required status check, P3/P4 refusals, E1 eval with a frozen holdout and negative report, and the
-production T-0009/T-0010 enablement remain open. Do not treat this note, the `requested` status
+T-0010 production enablement remains open (T-0009 ruleset is active on `t3-workflow`). Do not treat this note, the `requested` status
 alone, or unit tests as proof of those items.
