@@ -1,0 +1,191 @@
+{
+  "updated": "2026-12-24",
+  "note": "Guide media manifest. state ids match docs/e2e-flow.md and the guide state matrix; live screenshots are point-in-time examples, diagrams carry the full contract.",
+  "images": [
+    {
+      "file": "state-card-gallery.svg",
+      "kind": "diagram",
+      "states": [
+        "backlog",
+        "ready",
+        "ready-approval-required",
+        "ready-approval-pending",
+        "ready-approval-approved",
+        "in-progress",
+        "in-progress-no-thread",
+        "testing-repo-owned",
+        "testing-auto-discovered",
+        "testing-discovery",
+        "review-queued",
+        "review-running",
+        "review-accepted-host-pending",
+        "review-host-pass",
+        "review-host-fail",
+        "review-host-blocked",
+        "review-reject",
+        "review-infra",
+        "done",
+        "done-legacy",
+        "done-unavailable",
+        "done-next-step-available",
+        "done-next-step-active",
+        "done-next-step-completed",
+        "done-next-step-blocked",
+        "blocked"
+      ],
+      "updated": "2026-12-24"
+    },
+    {
+      "file": "flow-states.svg",
+      "kind": "diagram",
+      "states": [
+        "backlog",
+        "ready",
+        "in-progress",
+        "testing",
+        "review",
+        "done",
+        "done-legacy",
+        "done-unavailable",
+        "done-next-step-available",
+        "done-next-step-active",
+        "done-next-step-completed",
+        "done-next-step-blocked",
+        "blocked",
+        "review-accepted-host-pending",
+        "review-host-pass",
+        "review-host-fail",
+        "review-host-blocked"
+      ],
+      "updated": "2026-12-24"
+    },
+    {
+      "file": "flow-e2e.svg",
+      "kind": "diagram",
+      "states": [
+        "backlog",
+        "ready",
+        "in-progress",
+        "testing",
+        "review",
+        "done",
+        "blocked",
+        "review-accepted-host-pending",
+        "review-host-pass"
+      ],
+      "updated": "2026-12-24"
+    },
+    {
+      "file": "flow-next-step.svg",
+      "kind": "diagram",
+      "states": [
+        "done-next-step-available",
+        "done-next-step-active",
+        "done-next-step-completed",
+        "done-next-step-blocked"
+      ],
+      "updated": "2026-12-21"
+    },
+    {
+      "file": "flow-trust.svg",
+      "kind": "diagram",
+      "states": [
+        "done",
+        "review-host-pass"
+      ],
+      "updated": "2026-12-24"
+    },
+    {
+      "file": "next-step.png",
+      "kind": "live-screenshot",
+      "states": [
+        "done-next-step-available",
+        "done-next-step-active"
+      ],
+      "updated": "2026-12-24"
+    },
+    {
+      "file": "next-step-followup.png",
+      "kind": "live-screenshot",
+      "states": [
+        "done",
+        "done-legacy",
+        "done-unavailable",
+        "done-next-step-completed"
+      ],
+      "updated": "2026-12-24"
+    },
+    {
+      "file": "board.png",
+      "kind": "live-screenshot",
+      "states": [
+        "backlog",
+        "ready",
+        "in-progress",
+        "testing",
+        "review",
+        "done",
+        "blocked"
+      ],
+      "updated": "2026-12-24"
+    },
+    {
+      "file": "board-empty.png",
+      "kind": "live-screenshot",
+      "states": [
+        "backlog",
+        "done"
+      ],
+      "updated": "2026-12-24"
+    },
+    {
+      "file": "board-mobile.png",
+      "kind": "live-screenshot",
+      "states": [
+        "backlog",
+        "done"
+      ],
+      "updated": "2026-12-24"
+    },
+    {
+      "file": "new-ticket.png",
+      "kind": "live-screenshot",
+      "states": [
+        "backlog"
+      ],
+      "updated": "2026-12-02"
+    },
+    {
+      "file": "adopt-thread.png",
+      "kind": "live-screenshot",
+      "states": [
+        "in-progress"
+      ],
+      "updated": "2026-12-02"
+    },
+    {
+      "file": "brain.png",
+      "kind": "live-screenshot",
+      "states": [],
+      "updated": "2026-11-28"
+    },
+    {
+      "file": "brain-dark.png",
+      "kind": "live-screenshot",
+      "states": [],
+      "updated": "2026-11-29"
+    },
+    {
+      "file": "brain-mobile.png",
+      "kind": "live-screenshot",
+      "states": [],
+      "updated": "2026-11-28"
+    },
+    {
+      "file": "brain-mobile-list.png",
+      "kind": "live-screenshot",
+      "states": [],
+      "updated": "2026-11-28"
+    }
+  ]
+}

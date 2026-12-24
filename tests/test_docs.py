@@ -355,7 +355,8 @@ class DocsTests(unittest.TestCase):
         api = (root / "docs" / "api.md").read_text(encoding="utf-8")
         for needle in ("GET /api/tickets/<id>/next-steps", "POST /api/tickets/<id>/next-steps",
                        "next_step_available", "next_step_reason", "confirmation_phrase",
-                       "verify_result_source", "verify_result_command", "verify_result_duration_ms"):
+                       "verify_result_source", "verify_result_command", "verify_result_duration_ms",
+                       "approval_state", "next_step_reason"):
             self.assertIn(needle, api)
         operations = (root / "docs" / "operations.md").read_text(encoding="utf-8")
         for needle in ("next-step-worktrees", "next-step-N.md", "evidence-YYYYMMDD-HHMMSS",
@@ -380,6 +381,76 @@ class DocsTests(unittest.TestCase):
         # Every guide figure resolves to a real static asset.
         for src in re.findall(r'src="/static/shots/([^"]+)"', guide):
             self.assertTrue((root / "board" / "static" / "shots" / src).is_file(), src)
+
+    def test_state_gallery_matrix_image_manifest_and_captions_are_current(self) -> None:
+        root = ROOT
+        canonical = [
+            "backlog", "ready", "ready-approval-required", "ready-approval-pending",
+            "ready-approval-approved", "in-progress", "in-progress-no-thread",
+            "testing", "testing-repo-owned", "testing-auto-discovered", "testing-discovery",
+            "review", "review-queued", "review-running", "review-accepted-host-pending",
+            "review-host-pass", "review-host-fail", "review-host-blocked",
+            "review-reject", "review-infra", "done", "done-legacy", "done-unavailable",
+            "done-next-step-available", "done-next-step-active", "done-next-step-completed",
+            "done-next-step-blocked", "blocked",
+        ]
+        guide = (root / "board" / "static" / "guide.html").read_text(encoding="utf-8")
+        e2e = (root / "docs" / "e2e-flow.md").read_text(encoding="utf-8")
+        gallery = (root / "board" / "static" / "shots" / "state-card-gallery.svg").read_text(encoding="utf-8")
+        self.assertIn('id="states"', guide)
+        self.assertIn('href="#states"', guide)
+        guide_states = set(re.findall(r'<tr[^>]*data-state="([^"]+)"', guide))
+        self.assertEqual(guide_states, set(canonical))
+        gallery_states = set(re.findall(r'data-state="([^"]+)"', gallery))
+        self.assertEqual(gallery_states, set(canonical))
+        self.assertIn("### State and action matrix", e2e)
+        for state_id in canonical:
+            self.assertIn(f"`{state_id}`", e2e, state_id)
+        manifest = json.loads(
+            (root / "board" / "static" / "shots" / "manifest.json").read_text(encoding="utf-8")
+        )
+        entries = {entry["file"]: entry for entry in manifest["images"]}
+        self.assertEqual(len(entries), len(manifest["images"]))
+        covered = set()
+        for name, entry in entries.items():
+            self.assertTrue((root / "board" / "static" / "shots" / name).is_file(), name)
+            self.assertIn(entry["kind"], ("diagram", "live-screenshot", "fixture"), name)
+            self.assertTrue(entry.get("updated"), name)
+            self.assertTrue(set(entry.get("states", [])) <= set(canonical), name)
+            covered.update(entry.get("states", []))
+        self.assertEqual(covered, set(canonical))
+        refs = set(re.findall(r'src="/static/shots/([^"]+)"', guide))
+        self.assertEqual(refs, set(entries))
+        files = {
+            path.name for path in (root / "board" / "static" / "shots").iterdir()
+            if path.suffix in (".png", ".svg")
+        }
+        self.assertEqual(files, set(entries))
+        for entry in manifest["images"]:
+            self.assertIn(entry["file"], refs, entry["file"])
+        # Stale T-0011 / old caption facts must not return to the guide or flow map.
+        for stale in (
+            "not yet in snapshot families", "T-0011", "base main SHA a421c3f",
+            "commit be3314e", "T-0020 explaining why a clean branch",
+            "Real preview from the live ticket database and git state (T-0002)",
+        ):
+            self.assertNotIn(stale, guide, stale)
+            self.assertNotIn(stale, e2e, stale)
+        self.assertNotIn("T-0011", gallery)
+        self.assertIn("Host verification", guide)
+        self.assertIn("host verification", guide.lower())
+        smoke_doc = (root / "docs" / "browser-smoke.md").read_text(encoding="utf-8")
+        self.assertIn("capture_shots.js", smoke_doc)
+        self.assertTrue((root / "tests" / "browser" / "capture_shots.js").is_file())
+        # Guide card/action prose must not promise Edit on Done or omit Report/Next step.
+        for phrase in ("Edit on non-Done", "Force move", "Next step", "Report"):
+            self.assertIn(phrase, guide)
+        self.assertIn("Edit is never offered on Done", guide)
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Done is final (no Edit)", readme)
+        self.assertIn("State and action matrix", e2e)
+        self.assertIn("state-card-gallery.svg", guide)
+        self.assertIn("state-card-gallery.svg", e2e)
 
     def test_config_example_is_valid_and_safe(self) -> None:
         data = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))

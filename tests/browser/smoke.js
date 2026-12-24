@@ -316,6 +316,9 @@ async function boardSurface(page) {
   await page.click('#view-toggle');
   await page.waitForSelector('#list-view:not([hidden])');
   expect(await page.locator('#list-view tbody tr').count() >= 1, 'List did not follow the search filter');
+  const listHeaders = await page.locator('#list-view thead th').allTextContents();
+  expect(listHeaders.includes('State') && listHeaders.includes('Next step'),
+    `List headers lack State/Next step: ${listHeaders.join(', ')}`);
   expect(new URL(page.url()).searchParams.get('view') === 'list', 'List view did not update ?view');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#list-view:not([hidden])');
@@ -391,6 +394,52 @@ async function boardSurface(page) {
   await page.waitForSelector('#dlg-report[open]');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('dlg-report').open);
+
+  // Done card state/action contract: every Done card shows outcome + Next-step rows,
+  // no stale thread stage line, and a deterministic primary/More menu.
+  const doneTickets = tickets.filter((ticket) => ticket.status === 'done');
+  if (doneTickets.length) {
+    const doneOpen = await page.locator('#toggle-done').getAttribute('aria-expanded') === 'true';
+    if (!doneOpen) await page.click('#toggle-done');
+    await page.waitForSelector('#shelf-band-done:not([hidden]) article.card');
+    const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
+    const doneShapes = await page.evaluate(() => [...document.querySelectorAll('#shelf-band-done article.card')].map((card) => ({
+      id: card.dataset.id,
+      outcome: card.querySelector('.outcome-line')?.textContent || '',
+      nextStep: card.querySelector('.next-step-line')?.textContent || '',
+      primary: card.querySelector('.card-actions .primary-action')?.textContent || '',
+      stateLine: card.querySelector('.state-line')?.textContent || '',
+    })));
+    for (const shape of doneShapes) {
+      const ticket = byId.get(shape.id) || {};
+      expect(shape.outcome.includes('review:') && shape.outcome.includes('verify:'),
+        `done card ${shape.id} lacks outcome provenance: ${shape.outcome}`);
+      expect(shape.nextStep.includes('Next step'),
+        `done card ${shape.id} lacks Next-step row: ${shape.nextStep}`);
+      expect(shape.stateLine === '', `done card ${shape.id} leaks stale stage line: ${shape.stateLine}`);
+      expect(shape.primary.trim().length > 0, `done card ${shape.id} has no primary action`);
+      if (!ticket.thread_id) {
+        expect(shape.outcome.includes('no thread recorded'), `legacy done ${shape.id} lacks no-thread copy`);
+        if (!ticket.next_step_available) {
+          expect(shape.primary.trim() === 'Report', `legacy done ${shape.id} primary is ${shape.primary}`);
+        }
+      } else if (!ticket.next_step_available) {
+        expect(shape.primary.trim() === 'History', `done ${shape.id} primary is ${shape.primary}`);
+      }
+      if (ticket.next_step_available) {
+        expect(shape.primary.includes('Next step'), `candidate done ${shape.id} lacks Next step primary`);
+      }
+    }
+    const doneCard = page.locator('#shelf-band-done article.card').first();
+    await doneCard.locator('.card-more > summary').click();
+    const doneMore = await doneCard.locator('.card-more .menu-panel').innerText();
+    expect(doneMore.includes('Open final report') && doneMore.includes('Force move'),
+      `done More menu lacks report/Force move: ${doneMore.slice(0, 120)}`);
+    expect(!doneMore.includes('Edit'), 'done More menu must not offer Edit (Done is final)');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('#shelf-band-done .card-more[open]'));
+    if (!doneOpen) await page.click('#toggle-done');
+  }
 
   let nextStepDetail = '';
   const nextStepTicket = tickets.find((ticket) => ticket.status === 'done' && ticket.next_step_available);

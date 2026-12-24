@@ -1,6 +1,6 @@
 # Capability Map: Board state truth + E2E state atlas
 
-Status: proposed (2026-12-24)
+Status: approved (2026-12-24)
 Research: `docs/board-state-flow-research.md`
 Existing related specs: `spec/SPEC-board-focus.md`, `spec/SPEC-agent-next-step.md`,
 `spec/SPEC-verify-gate.md`, `spec/SPEC-risk-trust-v1.md`.

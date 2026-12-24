@@ -1,0 +1,398 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1108" role="img" aria-labelledby="state-gallery-title state-gallery-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, system-ui, sans-serif">
+<title id="state-gallery-title">Ticket card state and action contract</title>
+<desc id="state-gallery-desc">Every ticket status and substate with its card face, primary action, More actions and next transition. Machine-checked state ids match guide and e2e-flow tables.</desc>
+<rect width="1200" height="1108" rx="12" fill="#F3F5F4"/>
+<text x="24" y="28" font-size="16" fill="#141B1D" font-weight="700">t3-workflow · card state &amp; action contract</text>
+<text x="24" y="47" font-size="10.5" fill="#5B6472" font-weight="500">Every state renders one deterministic face, primary action and More menu. The guide/e2e tables carry the authoritative prose; tests check every data-state id.</text>
+<g data-state="backlog">
+<rect x="24" y="68" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="34" y="86" font-size="9.5" fill="#4F46E5" font-weight="700">backlog</text>
+<text x="34" y="102" font-size="11.5" fill="#141B1D" font-weight="650">Backlog</text>
+<text x="34" y="118" font-size="8.8" fill="#5B6472" font-weight="500">No stage or outcome line; id/title/project and</text>
+<text x="34" y="129" font-size="8.8" fill="#5B6472" font-weight="500">exceptions only.</text>
+<text x="34" y="144" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Move (Ready / Blocked)</text>
+<text x="34" y="158" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Force</text>
+<text x="34" y="168" font-size="8.2" fill="#5B6472" font-weight="500">move… · Delete</text>
+<text x="34" y="181" font-size="8.2" fill="#5B6472" font-weight="500">Owner queues it; no watcher action until Ready.</text>
+</g>
+<g data-state="ready">
+<rect x="318" y="68" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="328" y="86" font-size="9.5" fill="#4F46E5" font-weight="700">ready</text>
+<text x="328" y="102" font-size="11.5" fill="#141B1D" font-weight="650">Ready</text>
+<text x="328" y="118" font-size="8.8" fill="#5B6472" font-weight="500">Stage line: queued for the watcher.</text>
+<text x="328" y="144" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Move (allowed transitions)</text>
+<text x="328" y="158" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Edit · Force move… · Delete</text>
+<text x="328" y="171" font-size="8.2" fill="#5B6472" font-weight="500">Watcher claims on clean tree + slot; dirty tree blocks</text>
+<text x="328" y="181" font-size="8.2" fill="#5B6472" font-weight="500">the claim.</text>
+</g>
+<g data-state="ready-approval-required">
+<rect x="612" y="68" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="622" y="86" font-size="9.5" fill="#4F46E5" font-weight="700">ready-approval-required</text>
+<text x="622" y="102" font-size="11.5" fill="#141B1D" font-weight="650">Ready · approval required</text>
+<text x="622" y="118" font-size="8.8" fill="#5B6472" font-weight="500">Stage line + Approval required before the watcher</text>
+<text x="622" y="129" font-size="8.8" fill="#5B6472" font-weight="500">starts.</text>
+<text x="622" y="144" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Move</text>
+<text x="622" y="158" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Edit · Force move… · Delete</text>
+<text x="622" y="171" font-size="8.2" fill="#5B6472" font-weight="500">requires_approval is visible before the watcher asks.</text>
+</g>
+<g data-state="ready-approval-pending">
+<rect x="906" y="68" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="916" y="86" font-size="9.5" fill="#4F46E5" font-weight="700">ready-approval-pending</text>
+<text x="916" y="102" font-size="11.5" fill="#141B1D" font-weight="650">Ready · approval pending</text>
+<text x="916" y="118" font-size="8.8" fill="#5B6472" font-weight="500">Stage line + pending approval box with Approve /</text>
+<text x="916" y="129" font-size="8.8" fill="#5B6472" font-weight="500">Reject.</text>
+<text x="916" y="144" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Move</text>
+<text x="916" y="158" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Edit · Force move… · Delete</text>
+<text x="916" y="171" font-size="8.2" fill="#5B6472" font-weight="500">First answer wins; approve proceeds, reject blocks.</text>
+</g>
+<g data-state="ready-approval-approved">
+<rect x="24" y="210" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="34" y="228" font-size="9.5" fill="#4F46E5" font-weight="700">ready-approval-approved</text>
+<text x="34" y="244" font-size="11.5" fill="#141B1D" font-weight="650">Ready · approval approved</text>
+<text x="34" y="260" font-size="8.8" fill="#5B6472" font-weight="500">Stage line + Approval approved — queued for the</text>
+<text x="34" y="271" font-size="8.8" fill="#5B6472" font-weight="500">watcher.</text>
+<text x="34" y="286" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Move</text>
+<text x="34" y="300" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Edit · Force move… · Delete</text>
+<text x="34" y="313" font-size="8.2" fill="#5B6472" font-weight="500">Watcher claims when slot is free.</text>
+</g>
+<g data-state="in-progress">
+<rect x="318" y="210" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="328" y="228" font-size="9.5" fill="#4F46E5" font-weight="700">in-progress</text>
+<text x="328" y="244" font-size="11.5" fill="#141B1D" font-weight="650">In progress · thread</text>
+<text x="328" y="260" font-size="8.8" fill="#5B6472" font-weight="500">Stage line: thread status · last step · age.</text>
+<text x="328" y="286" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="328" y="300" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="328" y="310" font-size="8.2" fill="#5B6472" font-weight="500">Force move…; no Delete</text>
+<text x="328" y="323" font-size="8.2" fill="#5B6472" font-weight="500">Completed thread → testing; failed → blocked/retry;</text>
+<text x="328" y="333" font-size="8.2" fill="#5B6472" font-weight="500">waiting asks for answer.</text>
+</g>
+<g data-state="in-progress-no-thread">
+<rect x="612" y="210" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="622" y="228" font-size="9.5" fill="#4F46E5" font-weight="700">in-progress-no-thread</text>
+<text x="622" y="244" font-size="11.5" fill="#141B1D" font-weight="650">In progress · no thread</text>
+<text x="622" y="260" font-size="8.8" fill="#5B6472" font-weight="500">Stage line: claimed — starting the thread…</text>
+<text x="622" y="286" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Move</text>
+<text x="622" y="300" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Edit · Force move…; no Thread</text>
+<text x="622" y="310" font-size="8.2" fill="#5B6472" font-weight="500">details or Delete</text>
+<text x="622" y="323" font-size="8.2" fill="#5B6472" font-weight="500">Watcher starts the T3 thread; start failure retries</text>
+<text x="622" y="333" font-size="8.2" fill="#5B6472" font-weight="500">bounded then blocks.</text>
+</g>
+<g data-state="testing-repo-owned">
+<rect x="906" y="210" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="916" y="228" font-size="9.5" fill="#4F46E5" font-weight="700">testing-repo-owned</text>
+<text x="916" y="244" font-size="11.5" fill="#141B1D" font-weight="650">Testing · repo-owned command</text>
+<text x="916" y="260" font-size="8.8" fill="#5B6472" font-weight="500">Stage line: running repo-owned test command.</text>
+<text x="916" y="286" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="916" y="300" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="916" y="310" font-size="8.2" fill="#5B6472" font-weight="500">Force move…</text>
+<text x="916" y="323" font-size="8.2" fill="#5B6472" font-weight="500">Exit 0 → review; non-zero tail to dev, bounded by</text>
+<text x="916" y="333" font-size="8.2" fill="#5B6472" font-weight="500">retry.maxTestAttempts.</text>
+</g>
+<g data-state="testing-auto-discovered">
+<rect x="24" y="352" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="34" y="370" font-size="9.5" fill="#4F46E5" font-weight="700">testing-auto-discovered</text>
+<text x="34" y="386" font-size="11.5" fill="#141B1D" font-weight="650">Testing · auto-discovered command</text>
+<text x="34" y="402" font-size="8.8" fill="#5B6472" font-weight="500">Stage line: running auto-discovered test command (not</text>
+<text x="34" y="413" font-size="8.8" fill="#5B6472" font-weight="500">auto-merge proof).</text>
+<text x="34" y="428" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="34" y="442" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="34" y="452" font-size="8.2" fill="#5B6472" font-weight="500">Force move…</text>
+<text x="34" y="465" font-size="8.2" fill="#5B6472" font-weight="500">Exit code still advances, but auto-discovery can never</text>
+<text x="34" y="475" font-size="8.2" fill="#5B6472" font-weight="500">satisfy auto-merge.</text>
+</g>
+<g data-state="testing-discovery">
+<rect x="318" y="352" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="328" y="370" font-size="9.5" fill="#4F46E5" font-weight="700">testing-discovery</text>
+<text x="328" y="386" font-size="11.5" fill="#141B1D" font-weight="650">Testing · discovery pending</text>
+<text x="328" y="402" font-size="8.8" fill="#5B6472" font-weight="500">Stage line: finding a test command in the thread…</text>
+<text x="328" y="428" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="328" y="442" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="328" y="452" font-size="8.2" fill="#5B6472" font-weight="500">Force move…</text>
+<text x="328" y="465" font-size="8.2" fill="#5B6472" font-weight="500">Dev thread returns one TEST COMMAND line; missing</text>
+<text x="328" y="475" font-size="8.2" fill="#5B6472" font-weight="500">line/timeout blocks.</text>
+</g>
+<g data-state="review-queued">
+<rect x="612" y="352" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="622" y="370" font-size="9.5" fill="#4F46E5" font-weight="700">review-queued</text>
+<text x="622" y="386" font-size="11.5" fill="#141B1D" font-weight="650">Review · queued</text>
+<text x="622" y="402" font-size="8.8" fill="#5B6472" font-weight="500">Stage line: review queued — starting the reviewer…</text>
+<text x="622" y="428" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="622" y="442" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="622" y="452" font-size="8.2" fill="#5B6472" font-weight="500">Force move…</text>
+<text x="622" y="465" font-size="8.2" fill="#5B6472" font-weight="500">Watcher starts a fresh reviewer thread anchored to</text>
+<text x="622" y="475" font-size="8.2" fill="#5B6472" font-weight="500">run/tree.</text>
+</g>
+<g data-state="review-running">
+<rect x="906" y="352" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="916" y="370" font-size="9.5" fill="#4F46E5" font-weight="700">review-running</text>
+<text x="916" y="386" font-size="11.5" fill="#141B1D" font-weight="650">Review · running</text>
+<text x="916" y="402" font-size="8.8" fill="#5B6472" font-weight="500">Stage line: reviewer running · step · age (or finished</text>
+<text x="916" y="413" font-size="8.8" fill="#5B6472" font-weight="500">— verdict pending).</text>
+<text x="916" y="428" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="916" y="442" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="916" y="452" font-size="8.2" fill="#5B6472" font-weight="500">Force move…</text>
+<text x="916" y="465" font-size="8.2" fill="#5B6472" font-weight="500">Only VERDICT ACCEPT/REJECT; missing verdict/infra retries</text>
+<text x="916" y="475" font-size="8.2" fill="#5B6472" font-weight="500">bounded then blocks.</text>
+</g>
+<g data-state="review-accepted-host-pending">
+<rect x="24" y="494" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="34" y="512" font-size="9.5" fill="#4F46E5" font-weight="700">review-accepted-host-pending</text>
+<text x="34" y="528" font-size="11.5" fill="#141B1D" font-weight="650">Review · accepted, host pending</text>
+<text x="34" y="544" font-size="8.8" fill="#5B6472" font-weight="500">Stage line: reviewer accepted — host verification</text>
+<text x="34" y="555" font-size="8.8" fill="#5B6472" font-weight="500">pending.</text>
+<text x="34" y="570" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="34" y="584" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="34" y="594" font-size="8.2" fill="#5B6472" font-weight="500">Force move…</text>
+<text x="34" y="607" font-size="8.2" fill="#5B6472" font-weight="500">Watcher runs repo-owned test_cmd on the reviewed tree; no</text>
+<text x="34" y="617" font-size="8.2" fill="#5B6472" font-weight="500">release until PASS.</text>
+</g>
+<g data-state="review-host-pass">
+<rect x="318" y="494" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="328" y="512" font-size="9.5" fill="#4F46E5" font-weight="700">review-host-pass</text>
+<text x="328" y="528" font-size="11.5" fill="#141B1D" font-weight="650">Review · host verification PASS</text>
+<text x="328" y="544" font-size="8.8" fill="#5B6472" font-weight="500">Stage line: reviewer accepted · host verification PASS</text>
+<text x="328" y="555" font-size="8.8" fill="#5B6472" font-weight="500">— releasing.</text>
+<text x="328" y="570" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="328" y="584" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="328" y="594" font-size="8.2" fill="#5B6472" font-weight="500">Force move…</text>
+<text x="328" y="607" font-size="8.2" fill="#5B6472" font-weight="500">Host PASS source/baseline recorded; release branch push</text>
+<text x="328" y="617" font-size="8.2" fill="#5B6472" font-weight="500">proceeds.</text>
+</g>
+<g data-state="review-host-fail">
+<rect x="612" y="494" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="622" y="512" font-size="9.5" fill="#4F46E5" font-weight="700">review-host-fail</text>
+<text x="622" y="528" font-size="11.5" fill="#141B1D" font-weight="650">Review · host verification FAIL</text>
+<text x="622" y="544" font-size="8.8" fill="#5B6472" font-weight="500">Badge verify FAIL · host; stage line host verification</text>
+<text x="622" y="555" font-size="8.8" fill="#5B6472" font-weight="500">FAIL.</text>
+<text x="622" y="570" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="622" y="584" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="622" y="594" font-size="8.2" fill="#5B6472" font-weight="500">Force move…</text>
+<text x="622" y="607" font-size="8.2" fill="#5B6472" font-weight="500">Output tail to dev; bounded by</text>
+<text x="622" y="617" font-size="8.2" fill="#5B6472" font-weight="500">verify_gate_attempts/retry.maxTestAttempts, then blocks.</text>
+</g>
+<g data-state="review-host-blocked">
+<rect x="906" y="494" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="916" y="512" font-size="9.5" fill="#4F46E5" font-weight="700">review-host-blocked</text>
+<text x="916" y="528" font-size="11.5" fill="#141B1D" font-weight="650">Review · host verification BLOCKED</text>
+<text x="916" y="544" font-size="8.8" fill="#5B6472" font-weight="500">Badge verify BLOCKED · host; stage line host</text>
+<text x="916" y="555" font-size="8.8" fill="#5B6472" font-weight="500">verification BLOCKED.</text>
+<text x="916" y="570" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="916" y="584" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="916" y="594" font-size="8.2" fill="#5B6472" font-weight="500">Force move…</text>
+<text x="916" y="607" font-size="8.2" fill="#5B6472" font-weight="500">Blocks with report/evidence: missing/auto command,</text>
+<text x="916" y="617" font-size="8.2" fill="#5B6472" font-weight="500">anchor, changed tree, timeout/error.</text>
+</g>
+<g data-state="review-reject">
+<rect x="24" y="636" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="34" y="654" font-size="9.5" fill="#4F46E5" font-weight="700">review-reject</text>
+<text x="34" y="670" font-size="11.5" fill="#141B1D" font-weight="650">Review · rejected</text>
+<text x="34" y="686" font-size="8.8" fill="#5B6472" font-weight="500">Badge review reject; findings shown in report.</text>
+<text x="34" y="712" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="34" y="726" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="34" y="736" font-size="8.2" fill="#5B6472" font-weight="500">Force move…</text>
+<text x="34" y="749" font-size="8.2" fill="#5B6472" font-weight="500">Findings to dev within verification.maxAttempts; at max</text>
+<text x="34" y="759" font-size="8.2" fill="#5B6472" font-weight="500">blocks.</text>
+</g>
+<g data-state="review-infra">
+<rect x="318" y="636" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="328" y="654" font-size="9.5" fill="#4F46E5" font-weight="700">review-infra</text>
+<text x="328" y="670" font-size="11.5" fill="#141B1D" font-weight="650">Review · infrastructure failure</text>
+<text x="328" y="686" font-size="8.8" fill="#5B6472" font-weight="500">Badge review failed/timeout; sanitized cause in</text>
+<text x="328" y="697" font-size="8.8" fill="#5B6472" font-weight="500">details.</text>
+<text x="328" y="712" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="328" y="726" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Move… ·</text>
+<text x="328" y="736" font-size="8.2" fill="#5B6472" font-weight="500">Force move…</text>
+<text x="328" y="749" font-size="8.2" fill="#5B6472" font-weight="500">Bounded by verification.maxInfraAttempts then blocks;</text>
+<text x="328" y="759" font-size="8.2" fill="#5B6472" font-weight="500">never ACCEPT.</text>
+</g>
+<g data-state="done">
+<rect x="612" y="636" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="622" y="654" font-size="9.5" fill="#4F46E5" font-weight="700">done</text>
+<text x="622" y="670" font-size="11.5" fill="#141B1D" font-weight="650">Done · general</text>
+<text x="622" y="686" font-size="8.8" fill="#5B6472" font-weight="500">No stage line; outcome line review + verify; no thread</text>
+<text x="622" y="697" font-size="8.8" fill="#5B6472" font-weight="500">recorded if none.</text>
+<text x="622" y="712" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Next step / History (thread) / Report (legacy)</text>
+<text x="622" y="726" font-size="8.2" fill="#5B6472" font-weight="500">Open final report · Thread details · Force move… ·</text>
+<text x="622" y="736" font-size="8.2" fill="#5B6472" font-weight="500">Delete; no Edit</text>
+<text x="622" y="749" font-size="8.2" fill="#5B6472" font-weight="500">Terminal; Next step side runs never move the parent out</text>
+<text x="622" y="759" font-size="8.2" fill="#5B6472" font-weight="500">of Done.</text>
+</g>
+<g data-state="done-legacy">
+<rect x="906" y="636" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="916" y="654" font-size="9.5" fill="#4F46E5" font-weight="700">done-legacy</text>
+<text x="916" y="670" font-size="11.5" fill="#141B1D" font-weight="650">Done · legacy no thread</text>
+<text x="916" y="686" font-size="8.8" fill="#5B6472" font-weight="500">Outcome: no thread recorded · review: not reviewed ·</text>
+<text x="916" y="697" font-size="8.8" fill="#5B6472" font-weight="500">verify: not recorded; Next step unavailable reason.</text>
+<text x="916" y="712" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Report</text>
+<text x="916" y="726" font-size="8.2" fill="#5B6472" font-weight="500">Open final report · Force move… · Delete</text>
+<text x="916" y="739" font-size="8.2" fill="#5B6472" font-weight="500">Tickets done before thread tracking; read report or force</text>
+<text x="916" y="749" font-size="8.2" fill="#5B6472" font-weight="500">move to reopen.</text>
+</g>
+<g data-state="done-unavailable">
+<rect x="24" y="778" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="34" y="796" font-size="9.5" fill="#4F46E5" font-weight="700">done-unavailable</text>
+<text x="34" y="812" font-size="11.5" fill="#141B1D" font-weight="650">Done · unavailable</text>
+<text x="34" y="828" font-size="8.8" fill="#5B6472" font-weight="500">Outcome line + Next step unavailable: every computed</text>
+<text x="34" y="839" font-size="8.8" fill="#5B6472" font-weight="500">reason.</text>
+<text x="34" y="854" font-size="8.8" fill="#0F766E" font-weight="600">Primary: History (thread) / Report (no thread)</text>
+<text x="34" y="868" font-size="8.2" fill="#5B6472" font-weight="500">Open final report · Thread details · Force move… ·</text>
+<text x="34" y="878" font-size="8.2" fill="#5B6472" font-weight="500">Delete</text>
+<text x="34" y="891" font-size="8.2" fill="#5B6472" font-weight="500">Reasons include no branch/commit, no remote/project,</text>
+<text x="34" y="901" font-size="8.2" fill="#5B6472" font-weight="500">clean branch with PR off/direct false, already</text>
+</g>
+<g data-state="done-next-step-available">
+<rect x="318" y="778" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="328" y="796" font-size="9.5" fill="#4F46E5" font-weight="700">done-next-step-available</text>
+<text x="328" y="812" font-size="11.5" fill="#141B1D" font-weight="650">Done · Next step available</text>
+<text x="328" y="828" font-size="8.8" fill="#5B6472" font-weight="500">Outcome line + Next step available: reapply or</text>
+<text x="328" y="839" font-size="8.8" fill="#5B6472" font-weight="500">integrate.</text>
+<text x="328" y="854" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Next step</text>
+<text x="328" y="868" font-size="8.2" fill="#5B6472" font-weight="500">Open final report · Thread details · History (thread) ·</text>
+<text x="328" y="878" font-size="8.2" fill="#5B6472" font-weight="500">Force move… · Delete</text>
+<text x="328" y="891" font-size="8.2" fill="#5B6472" font-weight="500">Dialog previews real SHAs; confirm queues one side run</text>
+<text x="328" y="901" font-size="8.2" fill="#5B6472" font-weight="500">(integrate needs typed phrase).</text>
+</g>
+<g data-state="done-next-step-active">
+<rect x="612" y="778" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="622" y="796" font-size="9.5" fill="#4F46E5" font-weight="700">done-next-step-active</text>
+<text x="622" y="812" font-size="11.5" fill="#141B1D" font-weight="650">Done · Next step active</text>
+<text x="622" y="828" font-size="8.8" fill="#5B6472" font-weight="500">Outcome line + Next step queued/running/testing/review</text>
+<text x="622" y="839" font-size="8.8" fill="#5B6472" font-weight="500">(kind) + follow-up link if any.</text>
+<text x="622" y="854" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Next step · &lt;state&gt;</text>
+<text x="622" y="868" font-size="8.2" fill="#5B6472" font-weight="500">Open final report · Thread details · History (thread) ·</text>
+<text x="622" y="878" font-size="8.2" fill="#5B6472" font-weight="500">Force move… · Delete</text>
+<text x="622" y="891" font-size="8.2" fill="#5B6472" font-weight="500">Watcher executes side run; parent stays Done; duplicate</text>
+<text x="622" y="901" font-size="8.2" fill="#5B6472" font-weight="500">active request returns 409.</text>
+</g>
+<g data-state="done-next-step-completed">
+<rect x="906" y="778" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="916" y="796" font-size="9.5" fill="#4F46E5" font-weight="700">done-next-step-completed</text>
+<text x="916" y="812" font-size="11.5" fill="#141B1D" font-weight="650">Done · Next step completed</text>
+<text x="916" y="828" font-size="8.8" fill="#5B6472" font-weight="500">Outcome line + Next step done (kind) → follow-up</text>
+<text x="916" y="839" font-size="8.8" fill="#5B6472" font-weight="500">T-xxxx Open link.</text>
+<text x="916" y="854" font-size="8.8" fill="#0F766E" font-weight="600">Primary: History (thread) / Report</text>
+<text x="916" y="868" font-size="8.2" fill="#5B6472" font-weight="500">Open final report · Thread details · History (when Next</text>
+<text x="916" y="878" font-size="8.2" fill="#5B6472" font-weight="500">step primary) · Force move… · Delete</text>
+<text x="916" y="891" font-size="8.2" fill="#5B6472" font-weight="500">Completed reapply links follow-up; completed integrate</text>
+<text x="916" y="901" font-size="8.2" fill="#5B6472" font-weight="500">records result; no duplicate unavailable reason.</text>
+</g>
+<g data-state="done-next-step-blocked">
+<rect x="24" y="920" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="34" y="938" font-size="9.5" fill="#4F46E5" font-weight="700">done-next-step-blocked</text>
+<text x="34" y="954" font-size="11.5" fill="#141B1D" font-weight="650">Done · Next step blocked</text>
+<text x="34" y="970" font-size="8.8" fill="#5B6472" font-weight="500">Outcome line + Next step blocked (kind) — note.</text>
+<text x="34" y="996" font-size="8.8" fill="#0F766E" font-weight="600">Primary: History (thread) / Report</text>
+<text x="34" y="1010" font-size="8.2" fill="#5B6472" font-weight="500">Open final report · Thread details · Force move… ·</text>
+<text x="34" y="1020" font-size="8.2" fill="#5B6472" font-weight="500">Delete</text>
+<text x="34" y="1033" font-size="8.2" fill="#5B6472" font-weight="500">Inspect report/evidence/worktree; retry from Next step</text>
+<text x="34" y="1043" font-size="8.2" fill="#5B6472" font-weight="500">when a candidate is available.</text>
+</g>
+<g data-state="blocked">
+<rect x="318" y="920" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="328" y="938" font-size="9.5" fill="#4F46E5" font-weight="700">blocked</text>
+<text x="328" y="954" font-size="11.5" fill="#141B1D" font-weight="650">Blocked</text>
+<text x="328" y="970" font-size="8.8" fill="#5B6472" font-weight="500">Blocked — &lt;reason&gt;; review/verify provenance badges</text>
+<text x="328" y="981" font-size="8.8" fill="#5B6472" font-weight="500">when present.</text>
+<text x="328" y="996" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Retry (Ready)</text>
+<text x="328" y="1010" font-size="8.2" fill="#5B6472" font-weight="500">Open current report · Thread details · Edit · Force</text>
+<text x="328" y="1020" font-size="8.2" fill="#5B6472" font-weight="500">move… · Delete</text>
+<text x="328" y="1033" font-size="8.2" fill="#5B6472" font-weight="500">Owner fixes cause or parks;</text>
+<text x="328" y="1043" font-size="8.2" fill="#5B6472" font-weight="500">approval/test/review/host/quota causes keep</text>
+</g>
+<g data-state="testing">
+<rect x="612" y="920" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="622" y="938" font-size="9.5" fill="#4F46E5" font-weight="700">testing</text>
+<text x="622" y="954" font-size="11.5" fill="#141B1D" font-weight="650">Testing</text>
+<text x="622" y="970" font-size="8.8" fill="#5B6472">S</text>
+<text x="622" y="981" font-size="8.8" fill="#5B6472">t</text>
+<text x="622" y="992" font-size="8.8" fill="#5B6472">a</text>
+<text x="622" y="1003" font-size="8.8" fill="#5B6472">g</text>
+<text x="622" y="1014" font-size="8.8" fill="#5B6472">e</text>
+<text x="622" y="1025" font-size="8.8" fill="#5B6472"> </text>
+<text x="622" y="1036" font-size="8.8" fill="#5B6472">l</text>
+<text x="622" y="1047" font-size="8.8" fill="#5B6472">i</text>
+<text x="622" y="1058" font-size="8.8" fill="#5B6472">n</text>
+<text x="622" y="1069" font-size="8.8" fill="#5B6472">e</text>
+<text x="622" y="1080" font-size="8.8" fill="#5B6472">:</text>
+<text x="622" y="1091" font-size="8.8" fill="#5B6472"> </text>
+<text x="622" y="1102" font-size="8.8" fill="#5B6472">r</text>
+<text x="622" y="1113" font-size="8.8" fill="#5B6472">e</text>
+<text x="622" y="1124" font-size="8.8" fill="#5B6472">p</text>
+<text x="622" y="1135" font-size="8.8" fill="#5B6472">o</text>
+<text x="622" y="1146" font-size="8.8" fill="#5B6472">-</text>
+<text x="622" y="1157" font-size="8.8" fill="#5B6472">o</text>
+<text x="622" y="1168" font-size="8.8" fill="#5B6472">w</text>
+<text x="622" y="1179" font-size="8.8" fill="#5B6472">n</text>
+<text x="622" y="1190" font-size="8.8" fill="#5B6472">e</text>
+<text x="622" y="1201" font-size="8.8" fill="#5B6472">d</text>
+<text x="622" y="1212" font-size="8.8" fill="#5B6472"> </text>
+<text x="622" y="1223" font-size="8.8" fill="#5B6472">/</text>
+<text x="622" y="1234" font-size="8.8" fill="#5B6472"> </text>
+<text x="622" y="1245" font-size="8.8" fill="#5B6472">a</text>
+<text x="622" y="1256" font-size="8.8" fill="#5B6472">u</text>
+<text x="622" y="1267" font-size="8.8" fill="#5B6472">t</text>
+<text x="622" y="1278" font-size="8.8" fill="#5B6472">o</text>
+<text x="622" y="1289" font-size="8.8" fill="#5B6472">-</text>
+<text x="622" y="1300" font-size="8.8" fill="#5B6472">d</text>
+<text x="622" y="1311" font-size="8.8" fill="#5B6472">i</text>
+<text x="622" y="1322" font-size="8.8" fill="#5B6472">s</text>
+<text x="622" y="1333" font-size="8.8" fill="#5B6472">c</text>
+<text x="622" y="1344" font-size="8.8" fill="#5B6472">o</text>
+<text x="622" y="1355" font-size="8.8" fill="#5B6472">v</text>
+<text x="622" y="1366" font-size="8.8" fill="#5B6472">e</text>
+<text x="622" y="1377" font-size="8.8" fill="#5B6472">r</text>
+<text x="622" y="1388" font-size="8.8" fill="#5B6472">e</text>
+<text x="622" y="1399" font-size="8.8" fill="#5B6472">d</text>
+<text x="622" y="996" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="622" y="1010" font-size="8.2" fill="#5B6472">Open current report · Thread details · Edit</text>
+<text x="622" y="1020" font-size="8.2" fill="#5B6472">Move… · Force move…</text>
+<text x="622" y="1033" font-size="8.2" fill="#5B6472">Exit code decides: 0 → review; failure</text>
+<text x="622" y="1043" font-size="8.2" fill="#5B6472">to dev bounded; missing → discovery</text>
+</g>
+<g data-state="review">
+<rect x="906" y="920" width="284" height="132" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="916" y="938" font-size="9.5" fill="#4F46E5" font-weight="700">review</text>
+<text x="916" y="954" font-size="11.5" fill="#141B1D" font-weight="650">Review</text>
+<text x="916" y="970" font-size="8.8" fill="#5B6472">S</text>
+<text x="916" y="981" font-size="8.8" fill="#5B6472">t</text>
+<text x="916" y="992" font-size="8.8" fill="#5B6472">a</text>
+<text x="916" y="1003" font-size="8.8" fill="#5B6472">g</text>
+<text x="916" y="1014" font-size="8.8" fill="#5B6472">e</text>
+<text x="916" y="1025" font-size="8.8" fill="#5B6472"> </text>
+<text x="916" y="1036" font-size="8.8" fill="#5B6472">l</text>
+<text x="916" y="1047" font-size="8.8" fill="#5B6472">i</text>
+<text x="916" y="1058" font-size="8.8" fill="#5B6472">n</text>
+<text x="916" y="1069" font-size="8.8" fill="#5B6472">e</text>
+<text x="916" y="1080" font-size="8.8" fill="#5B6472"> </text>
+<text x="916" y="1091" font-size="8.8" fill="#5B6472">r</text>
+<text x="916" y="1102" font-size="8.8" fill="#5B6472">e</text>
+<text x="916" y="1113" font-size="8.8" fill="#5B6472">v</text>
+<text x="916" y="1124" font-size="8.8" fill="#5B6472">i</text>
+<text x="916" y="1135" font-size="8.8" fill="#5B6472">e</text>
+<text x="916" y="1146" font-size="8.8" fill="#5B6472">w</text>
+<text x="916" y="1157" font-size="8.8" fill="#5B6472">e</text>
+<text x="916" y="1168" font-size="8.8" fill="#5B6472">r</text>
+<text x="916" y="1179" font-size="8.8" fill="#5B6472"> </text>
+<text x="916" y="1190" font-size="8.8" fill="#5B6472">q</text>
+<text x="916" y="1201" font-size="8.8" fill="#5B6472">u</text>
+<text x="916" y="1212" font-size="8.8" fill="#5B6472">e</text>
+<text x="916" y="1223" font-size="8.8" fill="#5B6472">u</text>
+<text x="916" y="1234" font-size="8.8" fill="#5B6472">e</text>
+<text x="916" y="1245" font-size="8.8" fill="#5B6472">d</text>
+<text x="916" y="1256" font-size="8.8" fill="#5B6472">/</text>
+<text x="916" y="1267" font-size="8.8" fill="#5B6472">r</text>
+<text x="916" y="1278" font-size="8.8" fill="#5B6472">u</text>
+<text x="916" y="1289" font-size="8.8" fill="#5B6472">n</text>
+<text x="916" y="1300" font-size="8.8" fill="#5B6472">n</text>
+<text x="916" y="1311" font-size="8.8" fill="#5B6472">i</text>
+<text x="916" y="1322" font-size="8.8" fill="#5B6472">n</text>
+<text x="916" y="1333" font-size="8.8" fill="#5B6472">g</text>
+<text x="916" y="1344" font-size="8.8" fill="#5B6472">;</text>
+<text x="916" y="996" font-size="8.8" fill="#0F766E" font-weight="600">Primary: Live (thread) or Move</text>
+<text x="916" y="1010" font-size="8.2" fill="#5B6472">Open current report · Thread details · Edit</text>
+<text x="916" y="1020" font-size="8.2" fill="#5B6472">Move… · Force move…</text>
+<text x="916" y="1033" font-size="8.2" fill="#5B6472">ACCEPT → host pending/PASS/FAIL/BLOCKED;</text>
+<text x="916" y="1043" font-size="8.2" fill="#5B6472">REJECT/infra → dev or blocked</text>
+</g>
+<text x="24" y="1090" font-size="8.2" fill="#5B6472" font-weight="500">Source: board/static/index.html + board/server.py · canonical state ids: backlog, ready, ready-approval-required, ready-approval-pending, ready-approval-approved, in-progress, in-progress-no-thread, testing-repo-owned, testing-auto-discovered, testing-discovery, review-queued, review-running, review-accepted-host-pending, review-host-pass, review-host-fail, review-host-blocked, review-reject, review-infra, done, done-legacy, done-unavailable, done-next-step-available, done-next-step-active, done-next-step-completed, done-next-step-blocked, blocked</text>
+</svg>

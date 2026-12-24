@@ -101,11 +101,11 @@ Every surface, at every width, also asserts:
 
 ```text
 board http://127.0.0.1:8787 · widths 390, 768, 1280, 1366, 1440 · surfaces board, board-dark, report, brain
-ok    board  @  390px: Active-first board, shelves/URL/List state, bands (366/366px cards), card density (119px, 3 stops), overflow/Move/report, error Retry, dark=false, header=56px, boardTop=118px, columns=1, active-empty panel, next-step preview for T-0002, preset toggle checked
-ok    board-dark @ 390px: Active-first board, shelves/URL/List state, bands (366/366px cards), card density (119px, 3 stops), overflow/Move/report, error Retry, dark=true, header=56px, boardTop=118px, columns=1, active-empty panel, next-step preview for T-0002, preset toggle checked
-ok    report @  390px: page (11365 characters) and dialog (8 tabs) rendered
+ok    board  @  390px: Active-first board, shelves/URL/List state, bands (366/366px cards), card density (119px, 3 stops), overflow/Move/report, error Retry, dark=false, header=56px, boardTop=118px, columns=1, active-empty panel, next-step preview for T-0022, preset toggle checked
+ok    board-dark @ 390px: Active-first board, shelves/URL/List state, bands (366/366px cards), card density (119px, 3 stops), overflow/Move/report, error Retry, dark=true, header=56px, boardTop=118px, columns=1, active-empty panel, next-step preview for T-0022, preset toggle checked
+ok    report @  390px: page (11526 characters) and dialog (8 tabs) rendered
 ok    brain  @  390px: note dialog rendered, graph canvas drawn (Note graph with 661 notes and 680 links)
-ok    board  @ 1366px: Active-first board, shelves/URL/List state, bands (438/438px cards), card density (119px, 3 stops), overflow/Move/report, error Retry, dark=false, header=36px, boardTop=77px, columns=0, active-empty panel, next-step preview for T-0002, preset toggle checked
+ok    board  @ 1366px: Active-first board, shelves/URL/List state, bands (438/438px cards), card density (119px, 3 stops), overflow/Move/report, error Retry, dark=false, header=36px, boardTop=77px, columns=0, active-empty panel, next-step preview for T-0022, preset toggle checked
 ...
 OK: 20 checks passed.
 ```
@@ -117,6 +117,22 @@ Exit codes:
 | `0` | every check passed (a `SKIP` line is not a failure) |
 | `1` | at least one surface failed; the offending console/CSP/overflow detail is printed |
 | `2` | the prerequisites are missing: no `T3_BASE_URL`, Node older than 18, Playwright not resolvable, or its Chromium build missing or failing to launch |
+
+## Refreshing guide screenshots (optional)
+
+`tests/browser/capture_shots.js` uses the same external Playwright setup to refresh live guide
+captures (`board.png`, `board-empty.png` when the live board has no active tickets,
+`board-mobile.png`, `next-step.png`, `next-step-followup.png`) and updates those entries' `updated`
+dates in `board/static/shots/manifest.json`:
+
+```bash
+T3_BASE_URL=http://127.0.0.1:8787 T3_CHROME=/path/to/chrome \
+NODE_PATH=/path/to/node_modules node tests/browser/capture_shots.js
+```
+
+It is read-only against the board and refuses to fabricate `next-step.png` when no live Done ticket
+has an available Next step. Captions are intentionally generic (ticket ids/SHAs are point-in-time);
+the canonical state/action matrix in the guide and `docs/e2e-flow.md` is authoritative.
 
 ## What it does not cover
 

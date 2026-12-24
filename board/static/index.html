@@ -625,6 +625,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   .approval button.yes { border-color: var(--ok); color: var(--ok); }
   .approval button.no { border-color: var(--danger); color: var(--danger); }
   .state-line { margin-top: 5px; font-size: 11px; }
+  .outcome-line { margin-top: 5px; font-size: 11px; line-height: 1.35; color: var(--ink-soft); overflow-wrap: anywhere; }
+  .approval-state-line { margin-top: 5px; font-size: 11px; color: var(--warn); overflow-wrap: anywhere; }
+  .approval-state-line.ok { color: var(--ok); }
+  .approval-state-line.bad { color: var(--danger); }
   .empty { color: var(--ink-soft); font-size: 11px; padding: 4px 0; margin: 0; }
   .list-wrap { border-radius: 8px; }
   table.list th { text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 11px; }
@@ -1584,6 +1588,67 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     }
   }
 
+  const NEXT_STEP_STATE_LABELS = {
+    queued: 'queued', 'in-progress': 'running', testing: 'testing',
+    review: 'review', done: 'done', blocked: 'blocked',
+  };
+
+  function nextStepStateText(ns) {
+    const state = typeof ns === 'string' ? ns : ((ns && ns.state) || '');
+    return NEXT_STEP_STATE_LABELS[state] || state || 'unknown';
+  }
+
+  function reviewOutcomeText(t) {
+    if (t.verify_verdict || t.verify_attempt) {
+      return `review: ${t.review_label || String(t.verify_verdict || 'pending').toLowerCase()}`;
+    }
+    return 'review: not reviewed';
+  }
+
+  function verificationOutcomeText(t) {
+    const result = String(t.verify_result || '').toUpperCase();
+    if (!result) return 'verify: not recorded';
+    const source = String(t.verify_result_source || '').toLowerCase();
+    return `verify: ${result}${source ? ` · ${source}` : ''}`;
+  }
+
+  function doneOutcomeText(t) {
+    const parts = [];
+    if (!t.thread_id) parts.push('no thread recorded');
+    parts.push(reviewOutcomeText(t));
+    parts.push(verificationOutcomeText(t));
+    return parts.join(' · ');
+  }
+
+  function ticketOutcomeText(t) {
+    if (t.status === 'done') return doneOutcomeText(t);
+    return `${reviewOutcomeText(t)} · ${verificationOutcomeText(t)}`;
+  }
+
+  function nextStepTruth(t) {
+    if (t.next_step) {
+      const ns = t.next_step;
+      let label = `Next step ${nextStepStateText(ns)}`;
+      if (ns.kind) label += ` (${ns.kind})`;
+      if (ns.state === 'blocked' && String(ns.note || '').trim()) {
+        label += ` — ${String(ns.note).trim()}`;
+      } else if (ns.followup_ticket_id) {
+        label += ` → follow-up ${ns.followup_ticket_id}`;
+      }
+      return { kind: ns.state || 'state', text: label, ns };
+    }
+    if (t.next_step_available) {
+      return {
+        kind: 'available',
+        text: `Next step available: ${t.next_step_kind || 'candidate'}`,
+        ns: null,
+      };
+    }
+    const reason = String(t.next_step_reason || '').trim() ||
+      'no follow-up candidate in the current branch state';
+    return { kind: 'unavailable', text: `Next step unavailable: ${reason}`, ns: null };
+  }
+
   function card(t) {
     const el = document.createElement('article');
     el.className = 'card';
@@ -1643,26 +1708,36 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       missing.title = 'This project no longer exists in T3; the ticket and its report are kept';
       meta.appendChild(missing);
     }
-    const verdict = String(t.verify_verdict || '').toLowerCase();
-    if (['reject', 'failed', 'timeout'].includes(verdict)) {
-      const review = document.createElement('span');
-      review.className = 'tag verdict ' + verdict;
-      review.textContent = `review ${t.review_label || verdict}`;
-      review.title = 'Independent review verdict; open the report for the findings.';
-      meta.appendChild(review);
-    }
-    const verifyResult = String(t.verify_result || '').toUpperCase();
-    if (verifyResult) {
-      const verifySource = String(t.verify_result_source || '').toLowerCase();
-      const verified = document.createElement('span');
-      const tone = verifyResult === 'PASS' ? ' accept'
-        : (verifyResult === 'FAIL' ? ' reject' : ' timeout');
-      verified.className = 'tag verdict' + tone;
-      verified.textContent = `verify ${verifyResult}${verifySource ? ` · ${verifySource}` : ''}`;
-      verified.title = 'Recorded host/manual verification result; open the report for details.';
-      meta.appendChild(verified);
+    if (t.status !== 'done') {
+      const verdict = String(t.verify_verdict || '').toLowerCase();
+      if (['reject', 'failed', 'timeout'].includes(verdict)) {
+        const review = document.createElement('span');
+        review.className = 'tag verdict ' + verdict;
+        review.textContent = `review ${t.review_label || verdict}`;
+        review.title = 'Independent review verdict; open the report for the findings.';
+        meta.appendChild(review);
+      }
+      const verifyResult = String(t.verify_result || '').toUpperCase();
+      if (verifyResult) {
+        const verifySource = String(t.verify_result_source || '').toLowerCase();
+        const verified = document.createElement('span');
+        const tone = verifyResult === 'PASS' ? ' accept'
+          : (verifyResult === 'FAIL' ? ' reject' : ' timeout');
+        verified.className = 'tag verdict' + tone;
+        verified.textContent = `verify ${verifyResult}${verifySource ? ` · ${verifySource}` : ''}`;
+        verified.title = 'Recorded host/manual verification result; open the report for details.';
+        meta.appendChild(verified);
+      }
     }
     el.appendChild(meta);
+    if (t.status === 'done') {
+      const outcome = document.createElement('div');
+      outcome.className = 'outcome-line';
+      outcome.dataset.outcome = 'done';
+      outcome.textContent = doneOutcomeText(t);
+      outcome.title = 'Review verdict, host/manual verification result and thread presence; open the report for full evidence.';
+      el.appendChild(outcome);
+    }
 
     if (t.status === 'blocked') {
       const reason = (t.note || '').trim();
@@ -1675,7 +1750,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     }
 
     const stage = stageLine(t);
-    if (stage && !['backlog', 'ready', 'blocked'].includes(t.status)) {
+    if (stage && !['backlog', 'done', 'blocked'].includes(t.status)) {
       const line = document.createElement('div');
       line.className = 'state-line';
       const dot = document.createElement('span');
@@ -1708,45 +1783,43 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       row.append(yes, no);
       box.append(question, row);
       el.appendChild(box);
-    }
-
-    if (t.next_step) {
-      const ns = t.next_step;
+    } else if (t.requires_approval && ['backlog', 'ready'].includes(t.status)) {
       const line = document.createElement('div');
-      line.className = 'next-step-line';
-      const stateLabels = {
-        queued: 'Next step queued', 'in-progress': 'Next step running', testing: 'Next step testing',
-        review: 'Next step review', done: 'Next step done', blocked: 'Next step blocked',
-      };
-      const stateText = document.createElement('span');
-      stateText.className = 'next-step-state';
-      let label = stateLabels[ns.state] || `Next step ${ns.state}`;
-      if (ns.kind) label += ` (${ns.kind})`;
-      if (ns.state === 'blocked' && (ns.note || '').trim()) label += ` — ${(ns.note || '').trim()}`;
-      else if (ns.followup_ticket_id) label += ` → follow-up ${ns.followup_ticket_id}`;
-      stateText.textContent = label;
-      if (ns.note) stateText.title = ns.note;
-      line.appendChild(stateText);
-      if (ns.followup_ticket_id) {
-        const open = document.createElement('button');
-        open.type = 'button';
-        open.className = 'next-step-link';
-        open.textContent = `Open ${ns.followup_ticket_id}`;
-        open.setAttribute('aria-label', `Open follow-up ticket ${ns.followup_ticket_id}`);
-        open.addEventListener('click', () => openReportById(ns.followup_ticket_id));
-        line.appendChild(open);
+      const approvalState = String(t.approval_state || 'none');
+      let text = 'Approval required before the watcher starts';
+      let tone = '';
+      if (approvalState === 'approved') {
+        text = 'Approval approved — queued for the watcher';
+        tone = ' ok';
+      } else if (approvalState === 'rejected') {
+        text = 'Approval rejected';
+        tone = ' bad';
       }
+      line.className = 'approval-state-line' + tone;
+      line.textContent = text;
       el.appendChild(line);
     }
 
-    if (t.status === 'done' && !t.next_step_available && t.next_step_reason) {
-      const reason = document.createElement('div');
-      reason.className = 'next-step-line';
+    if (t.status === 'done') {
+      const truth = nextStepTruth(t);
+      const line = document.createElement('div');
+      line.className = 'next-step-line';
+      line.dataset.nextStep = truth.kind;
       const stateText = document.createElement('span');
       stateText.className = 'next-step-state';
-      stateText.textContent = `Next step unavailable: ${t.next_step_reason}`;
-      reason.appendChild(stateText);
-      el.appendChild(reason);
+      stateText.textContent = truth.text;
+      if (truth.ns && truth.ns.note) stateText.title = truth.ns.note;
+      line.appendChild(stateText);
+      if (truth.ns && truth.ns.followup_ticket_id) {
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'next-step-link';
+        open.textContent = `Open ${truth.ns.followup_ticket_id}`;
+        open.setAttribute('aria-label', `Open follow-up ticket ${truth.ns.followup_ticket_id}`);
+        open.addEventListener('click', () => openReportById(truth.ns.followup_ticket_id));
+        line.appendChild(open);
+      }
+      el.appendChild(line);
     }
 
     const foot = document.createElement('div');
@@ -1793,14 +1866,19 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       actions.appendChild(move);
     };
 
+    const activeNextStep = t.next_step &&
+      ['queued', 'in-progress', 'testing', 'review'].includes(t.next_step.state);
     if (t.status === 'blocked') {
       addPrimary('Retry', `Move ${t.id} back to Ready and try again`, () => moveTicket(t.id, 'ready', false));
     } else if (isWorking(t.status) && t.thread_id) {
       addPrimary('Live', `Follow ${t.id}'s thread while it works`, () => openLive(t));
     } else if (t.status === 'done' && t.next_step_available) {
-      addPrimary('Next step', `Open the next step for ${t.id}`, () => openNextStepDialog(t));
+      const nextLabel = activeNextStep ? `Next step · ${nextStepStateText(t.next_step)}` : 'Next step';
+      addPrimary(nextLabel, `Open the next step for ${t.id}`, () => openNextStepDialog(t));
     } else if (t.status === 'done' && t.thread_id) {
       addPrimary('History', `Read the thread record of how ${t.id} was done`, () => openLive(t));
+    } else if (t.status === 'done') {
+      addPrimary('Report', `Open the final report for ${t.id}`, () => openReport(t));
     } else if (t.status === 'backlog' || t.status === 'ready' || allowed.length) {
       addMoveMenu();
     }
@@ -1864,7 +1942,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       moveMore.appendChild(row);
       panel.appendChild(moveMore);
     }
-    if (allowed.length) {
+    if (allowed.length || t.status === 'done') {
       const force = document.createElement('details');
       force.className = 'force-move';
       const forceSummary = document.createElement('summary');
@@ -1946,8 +2024,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     const head = document.createElement('thead');
     head.innerHTML = '<caption class="sr-only">Tickets</caption>' +
       '<tr><th scope="col">Ticket</th><th scope="col">Title</th><th scope="col">Status</th>' +
-      '<th scope="col">Priority</th><th scope="col">Project</th><th scope="col">Review</th>' +
-      '<th scope="col">Updated</th><th scope="col">Actions</th></tr>';
+      '<th scope="col">Priority</th><th scope="col">Project</th><th scope="col">State</th>' +
+      '<th scope="col">Next step</th><th scope="col">Updated</th><th scope="col">Actions</th></tr>';
     table.appendChild(head);
     const body = document.createElement('tbody');
     for (const ticket of tickets) {
@@ -1962,13 +2040,19 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       priority.textContent = `p${ticket.priority}`;
       const project = document.createElement('td');
       project.textContent = ticket.project;
-      const review = document.createElement('td');
-      review.textContent = ticket.review_label || '';
+      const stateCell = document.createElement('td');
+      stateCell.textContent = ticketOutcomeText(ticket);
+      const nextStepCell = document.createElement('td');
+      nextStepCell.textContent = ticket.status === 'done' ? nextStepTruth(ticket).text : '—';
       const updated = document.createElement('td');
       updated.textContent = relativeTime(ticket.updated_at);
       updated.title = stamp(ticket.updated_at, true);
       const actions = document.createElement('td');
       actions.className = 'acts';
+      if (ticket.status === 'done' && ticket.next_step_available) {
+        actions.appendChild(actButton('next step', 'Open the next step',
+          () => openNextStepDialog(ticket)));
+      }
       if (ticket.thread_id) {
         actions.appendChild(actButton(ticket.status === 'done' ? 'history' : 'live',
           'Read the thread', () => openLive(ticket)));
@@ -1991,7 +2075,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       if (!isWorking(ticket.status)) {
         actions.appendChild(actButton('delete', 'Delete the ticket', () => deleteTicket(ticket), true));
       }
-      row.append(id, title, status, priority, project, review, updated, actions);
+      row.append(id, title, status, priority, project, stateCell, nextStepCell, updated, actions);
       body.appendChild(row);
     }
     table.appendChild(body);
@@ -3289,12 +3373,27 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   function stageLine(ticket) {
     if (ticket.status === 'ready') return { dot: '', text: 'queued for the watcher' };
     if (ticket.status === 'testing') {
-      return ticket.test_cmd
-        ? { dot: 'running', text: 'running the test command…' }
-        : { dot: 'running', text: 'finding a test command in the thread…' };
+      if (!ticket.test_cmd) return { dot: 'running', text: 'finding a test command in the thread…' };
+      if (Number(ticket.test_discovery) === 2) {
+        return { dot: 'running', text: 'running auto-discovered test command (not auto-merge proof)' };
+      }
+      return { dot: 'running', text: 'running repo-owned test command' };
     }
     if (ticket.status === 'review') {
       const verdict = (ticket.verify_verdict || '').toLowerCase();
+      const verifyResult = String(ticket.verify_result || '').toUpperCase();
+      if (verdict === 'accept') {
+        if (verifyResult === 'PASS') {
+          return { dot: 'ok', text: 'reviewer accepted · host verification PASS — releasing' };
+        }
+        if (verifyResult === 'FAIL') {
+          return { dot: 'fail', text: 'reviewer accepted · host verification FAIL' };
+        }
+        if (verifyResult === 'BLOCKED') {
+          return { dot: 'fail', text: 'reviewer accepted · host verification BLOCKED' };
+        }
+        return { dot: 'running', text: 'reviewer accepted — host verification pending' };
+      }
       if (ticket.review_state) {
         const status = ticket.review_state.status || 'unknown';
         if (status === 'completed' && !verdict) {
@@ -3314,10 +3413,6 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     }
     if (ticket.thread_state) {
       const status = ticket.thread_state.status || 'unknown';
-      if (ticket.status === 'done' && ['running', 'queued', 'preparing', 'starting'].includes(status)) {
-        // A finished ticket may share a thread that is still being talked to; that is not its work.
-        return { dot: '', text: 'thread still active — this ticket is done' };
-      }
       return { dot: dotFor(status), text: `thread ${status}${stepSuffix(ticket.thread_state)}` };
     }
     return null;

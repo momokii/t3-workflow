@@ -118,6 +118,7 @@
       <li><a href="#next-step">Next step on done tickets</a></li>
       <li><a href="#auto-merge">Auto-merge, trust and evidence</a></li>
       <li><a href="#lifecycle">Ticket lifecycle</a></li>
+      <li><a href="#states">State &amp; action matrix</a></li>
       <li><a href="#test-command">Test command</a></li>
       <li><a href="#model">Harness, model and presets</a></li>
       <li><a href="#fields">What each ticket field does</a></li>
@@ -143,21 +144,22 @@
     PR/auto-merge request, and evidence/report artifacts. The diagrams below are static SVGs served by
     the board for offline use; the canonical text version lives in <code>docs/e2e-flow.md</code>.</p>
     <figure class="shot">
-      <img src="/static/shots/flow-e2e.svg" alt="End-to-end flow: ticket, claim, dev agent, host test, independent review, release, PR/auto-merge; feedback loops for failing tests and rejected reviews; evidence, Next step and pre-merge gates." width="1200" height="420" loading="lazy" decoding="async">
-      <figcaption>Implemented stages and boundaries. Auto-merge is an opt-in request; merge polling and deploy are not built.</figcaption>
+      <img src="/static/shots/flow-e2e.svg" alt="End-to-end flow: ticket, approval, claim, dev agent, host test, independent review, host verification, release, opt-in PR/auto-merge and deferred server deploy; feedback loops and evidence." width="1200" height="440" loading="lazy" decoding="async">
+      <figcaption>Implemented stages and boundaries. Host verification runs after review ACCEPT and before release; auto-merge is an opt-in request; merge polling and deploy are not built.</figcaption>
     </figure>
     <figure class="shot">
-      <img src="/static/shots/flow-states.svg" alt="Ticket state machine and the separate Next step side table with reapply and integrate outcomes." width="1200" height="400" loading="lazy" decoding="async">
-      <figcaption>Ticket statuses are unchanged; Next step runs in a side table and never moves the parent out of done.</figcaption>
+      <img src="/static/shots/flow-states.svg" alt="Ticket state machine with approval, testing, review, host verification and Done substates plus the separate Next step side table." width="1200" height="570" loading="lazy" decoding="async">
+      <figcaption>Ticket statuses are unchanged; substates, host verification and Next step side-table states are mapped in the state matrix below.</figcaption>
     </figure>
     <div class="flow">Ticket / adopt ─► Ready + approval ─► claim (clean tree, start SHA) ─► Dev agent
       │                                                                      │
-      ├─ test FAIL / REJECT / infra retry ─► back to dev (bounded) ─► Blocked if exhausted
+      ├─ test FAIL / REJECT / host FAIL / infra retry ─► back to dev (bounded) ─► Blocked if exhausted
       ▼
-Host test [PASS] ─► independent review ACCEPT ─► release branch ─► done
-                                                    │
-                         optional PR / auto-merge ◄┘
-                         owner-confirmed Next step ─► reapply or integrate (validated)</div>
+Host test [PASS] ─► independent review ACCEPT ─► Host verification [PASS] ─► release branch ─► done
+                                                        │                          │
+                                     FAIL → dev (bounded) / BLOCKED        optional PR / auto-merge
+                                                                                │
+                                                     owner-confirmed Next step ─► reapply or integrate (validated)</div>
   </section>
 
   <section id="lifecycle">
@@ -181,6 +183,62 @@ Host test [PASS] ─► independent review ACCEPT ─► release branch ─► d
     </table>
     <p class="note">A ticket in <code>blocked</code> either waits for a quota window it scheduled, or waits for
     you: fix the cause and use <strong>Retry</strong> (or <strong>More → Force move…</strong> for an override). The note and the event history keep the reason.</p>
+  </section>
+
+  <section id="states">
+    <h2>State and action matrix (how to read any card)</h2>
+    <p>Every ticket renders one deterministic card: a face with exceptions, one primary action, and
+    a More menu. The matrix below is the canonical how-to for all seven statuses and their known
+    substates. The diagram is generated from the same state ids; tests check both the table and the
+    image so this page cannot silently drift from the card contract.</p>
+    <figure class="shot">
+      <img src="/static/shots/state-card-gallery.svg" alt="Card state and action contract: one mini card for every ticket status and substate showing its face lines, primary action, More menu and next transition." width="1200" height="1048" loading="lazy" decoding="async">
+      <figcaption>Every canonical state id has a card contract. Done cards show an outcome row and a Next-step row; legacy Done has a Report primary, never an unexplained More-only card.</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="/static/shots/flow-states.svg" alt="Ticket state machine with approval, testing, review, host verification, Done variants, blocked causes and the separate Next step side table." width="1200" height="570" loading="lazy" decoding="async">
+      <figcaption>Statuses, substates and side-table states. Next step never moves the parent out of Done; host verification runs after review ACCEPT and before release.</figcaption>
+    </figure>
+    <table class="state-matrix">
+      <thead><tr><th>State / substate</th><th>Card face</th><th>Primary action</th><th>More actions</th><th>What happens next</th></tr></thead>
+      <tbody>
+        <tr data-state="backlog"><td><code>backlog</code><br>Backlog</td><td>No stage or outcome line; id/title/project and exceptions only.</td><td>Move (Ready / Blocked)</td><td>Open current report · Thread details · Edit · Force move… · Delete</td><td>Owner queues it; no watcher action until Ready.</td></tr>
+        <tr data-state="ready"><td><code>ready</code><br>Ready</td><td>Stage line: <code>queued for the watcher</code>.</td><td>Move (allowed transitions)</td><td>Open current report · Edit · Force move… · Delete</td><td>Watcher claims on a clean tree + free slot; a dirty tree blocks the claim.</td></tr>
+        <tr data-state="ready-approval-required"><td><code>ready-approval-required</code><br>Ready · approval required</td><td>Stage line + <code>Approval required before the watcher starts</code>.</td><td>Move</td><td>Open current report · Edit · Force move… · Delete</td><td><code>requires_approval</code> is visible before the watcher asks.</td></tr>
+        <tr data-state="ready-approval-pending"><td><code>ready-approval-pending</code><br>Ready · approval pending</td><td>Stage line + pending approval box with Approve / Reject.</td><td>Move</td><td>Open current report · Edit · Force move… · Delete</td><td>First answer wins; approve proceeds, reject blocks.</td></tr>
+        <tr data-state="ready-approval-approved"><td><code>ready-approval-approved</code><br>Ready · approval approved</td><td>Stage line + <code>Approval approved — queued for the watcher</code>.</td><td>Move</td><td>Open current report · Edit · Force move… · Delete</td><td>Watcher claims when the slot is free.</td></tr>
+        <tr data-state="in-progress"><td><code>in-progress</code><br>In progress · thread</td><td>Stage line: <code>thread status · last step · age</code>.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…; no Delete while working</td><td>Completed thread → testing; failed → blocked/retry; waiting asks for an answer.</td></tr>
+        <tr data-state="in-progress-no-thread"><td><code>in-progress-no-thread</code><br>In progress · no thread</td><td>Stage line: <code>claimed — starting the thread…</code></td><td>Move</td><td>Open current report · Edit · Force move…; no Thread details or Delete</td><td>Watcher starts the T3 thread; start failures retry bounded, then block.</td></tr>
+                <tr data-state="testing"><td><code>testing</code><br>Testing</td><td>Stage line reports the active host test: repo-owned command, auto-discovered command (not auto-merge proof), or discovery pending.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Exit code decides: 0 → review; non-zero tail to dev bounded by <code>retry.maxTestAttempts</code>; missing command asks one discovery line then blocks if absent.</td></tr>
+<tr data-state="testing-repo-owned"><td><code>testing-repo-owned</code><br>Testing · repo-owned command</td><td>Stage line: <code>running repo-owned test command</code>.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Exit 0 → review; non-zero sends the tail to dev, bounded by <code>retry.maxTestAttempts</code>.</td></tr>
+        <tr data-state="testing-auto-discovered"><td><code>testing-auto-discovered</code><br>Testing · auto-discovered command</td><td>Stage line: <code>running auto-discovered test command (not auto-merge proof)</code>.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Exit code still advances, but auto-discovery can never satisfy auto-merge.</td></tr>
+        <tr data-state="testing-discovery"><td><code>testing-discovery</code><br>Testing · discovery pending</td><td>Stage line: <code>finding a test command in the thread…</code></td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Dev thread returns one <code>TEST COMMAND</code> line; missing line/timeout blocks.</td></tr>
+                <tr data-state="review"><td><code>review</code><br>Review</td><td>Stage line reports reviewer queued/running/finished; rejection/failure badges; after ACCEPT host verification pending/PASS/FAIL/BLOCKED is shown.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>VERDICT ACCEPT runs host verification then release on PASS; REJECT returns findings to dev; missing verdict/infra/FAIL/BLOCKED block with evidence.</td></tr>
+<tr data-state="review-queued"><td><code>review-queued</code><br>Review · queued</td><td>Stage line: <code>review queued — starting the reviewer…</code></td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Watcher starts a fresh reviewer thread anchored to run/tree.</td></tr>
+        <tr data-state="review-running"><td><code>review-running</code><br>Review · running</td><td>Stage line: <code>reviewer running · step · age</code> or <code>reviewer finished — verdict pending</code>.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Only <code>VERDICT: ACCEPT/REJECT</code>; missing verdict/infra retries are bounded, then block.</td></tr>
+        <tr data-state="review-accepted-host-pending"><td><code>review-accepted-host-pending</code><br>Review · accepted, host pending</td><td>Stage line: <code>reviewer accepted — host verification pending</code>.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Watcher runs repo-owned <code>test_cmd</code> on the reviewed tree; no release until <code>PASS</code>.</td></tr>
+        <tr data-state="review-host-pass"><td><code>review-host-pass</code><br>Review · host verification PASS</td><td>Stage line: <code>reviewer accepted · host verification PASS — releasing</code>.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Host PASS source/baseline recorded; release branch push proceeds.</td></tr>
+        <tr data-state="review-host-fail"><td><code>review-host-fail</code><br>Review · host verification FAIL</td><td>Badge <code>verify FAIL · host</code>; stage line host verification FAIL.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Output tail to dev; bounded by <code>verify_gate_attempts</code>/<code>retry.maxTestAttempts</code>, then blocks.</td></tr>
+        <tr data-state="review-host-blocked"><td><code>review-host-blocked</code><br>Review · host verification BLOCKED</td><td>Badge <code>verify BLOCKED · host</code>; stage line host verification BLOCKED.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Blocks with report/evidence: missing/auto command, missing anchor, changed tree, timeout or error.</td></tr>
+        <tr data-state="review-reject"><td><code>review-reject</code><br>Review · rejected</td><td>Badge <code>review reject</code>; findings in the report.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Findings to dev within <code>verification.maxAttempts</code>; at max blocks.</td></tr>
+        <tr data-state="review-infra"><td><code>review-infra</code><br>Review · infrastructure failure</td><td>Badge <code>review failed/timeout</code>; sanitized cause in details.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Bounded by <code>verification.maxInfraAttempts</code> then blocks; never ACCEPT.</td></tr>
+        <tr data-state="done"><td><code>done</code><br>Done · general</td><td>No stage line; outcome line <code>review: … · verify: …</code>; <code>no thread recorded</code> when no thread.</td><td>Next step / History (thread) / Report (legacy)</td><td>Open final report · Thread details · History when Next step primary · Force move… · Delete; no Edit</td><td>Terminal; Next step side runs never move the parent out of Done.</td></tr>
+        <tr data-state="done-legacy"><td><code>done-legacy</code><br>Done · legacy no thread</td><td><code>no thread recorded · review: not reviewed · verify: not recorded</code>; Next step unavailable reason.</td><td>Report</td><td>Open final report · Force move… · Delete</td><td>Tickets done before thread tracking; read the report or force move to reopen.</td></tr>
+        <tr data-state="done-unavailable"><td><code>done-unavailable</code><br>Done · unavailable</td><td>Outcome line + <code>Next step unavailable: …</code> with every computed reason.</td><td>History (thread) / Report (no thread)</td><td>Open final report · Thread details · Force move… · Delete</td><td>Reasons: no branch/commit, no remote/project, clean branch with PR off/direct false, already integrated, stacked history.</td></tr>
+        <tr data-state="done-next-step-available"><td><code>done-next-step-available</code><br>Done · Next step available</td><td>Outcome line + <code>Next step available: reapply|integrate</code>.</td><td>Next step</td><td>Open final report · Thread details · History (thread) · Force move… · Delete</td><td>Dialog previews real SHAs; confirm queues one side run (integrate requires typed phrase).</td></tr>
+        <tr data-state="done-next-step-active"><td><code>done-next-step-active</code><br>Done · Next step active</td><td>Outcome line + <code>Next step queued/running/testing/review (kind)</code>; follow-up link if any.</td><td>Next step · &lt;state&gt;</td><td>Open final report · Thread details · History (thread) · Force move… · Delete</td><td>Watcher executes the side run; parent stays Done; duplicate active request returns 409.</td></tr>
+        <tr data-state="done-next-step-completed"><td><code>done-next-step-completed</code><br>Done · Next step completed</td><td>Outcome line + <code>Next step done (kind) → follow-up T-xxxx</code> + <code>Open</code> link.</td><td>History (thread) / Report</td><td>Open final report · Thread details · History when Next step primary · Force move… · Delete</td><td>Completed reapply links the follow-up; completed integrate records its result; no duplicate unavailable reason.</td></tr>
+        <tr data-state="done-next-step-blocked"><td><code>done-next-step-blocked</code><br>Done · Next step blocked</td><td>Outcome line + <code>Next step blocked (kind) — note</code>.</td><td>History (thread) / Report</td><td>Open final report · Thread details · Force move… · Delete</td><td>Inspect report/evidence/worktree; retry from Next step when a candidate is available.</td></tr>
+        <tr data-state="blocked"><td><code>blocked</code><br>Blocked</td><td><code>Blocked — reason</code>; review/verify provenance badges when present.</td><td>Retry (Ready)</td><td>Open current report · Thread details · Edit · Force move… · Delete</td><td>Owner fixes the cause or parks; approval/test/review/host/quota causes keep report + evidence.</td></tr>
+      </tbody>
+    </table>
+    <p><strong>Action rules.</strong> A Done card's primary is <strong>Next step</strong> when a
+    candidate/active run exists (an active run labels its state, e.g. <code>Next step · queued</code>),
+    otherwise <strong>History</strong> only when the ticket has a thread, otherwise <strong>Report</strong>
+    for legacy Done without a thread. Edit is never offered on Done (Done is final); Force move… remains in
+    More as the recorded human override. Hidden/internal verification fields stay out of the API; the
+    outcome row shows the review label and host/manual verification result without revealing findings,
+    baselines, output or run anchors.</p>
   </section>
 
   <section id="test-command">
@@ -251,13 +309,19 @@ npm test -- --run</code></pre>
     stays UTC. The watcher titles its threads with the ticket id, so they are recognisable in T3 itself.
     The live modal selects between the implementation and review thread, shows their steps and messages
     in one timeline, and lets you answer a thread that is waiting.</p>
-    <p>A card shows its id, two-line title, project, p1/p2 priority and only exceptions (blocked reason,
-    pending approval, failed/rejected review, verification failure or missing project). The title opens
-    the report; one context action is visible (<strong>Move</strong> with only state-machine transitions,
-    <strong>Retry</strong> for blocked, <strong>Live</strong> while running, <strong>Next step</strong>
-    when a done ticket has a real integration/reapply candidate, otherwise <strong>History</strong> once
-    done), and <strong>More actions</strong> holds History (when Next step is primary), the report, thread
-    details, Edit, Force move…, Delete and normal metadata. A done card's <strong>Next step</strong>
+    <p>A card shows its id, two-line title, project, p1/p2 priority and exceptions (blocked reason,
+    pending/required/approved approval, failed/rejected review, verification failure or missing project).
+    Done cards also show an outcome row (<code>review: … · verify: …</code>, plus
+    <code>no thread recorded</code> when applicable) and a Next-step row (active/completed follow-up,
+    available kind, or every unavailable reason). The title opens the report; one contextual primary is
+    visible: <strong>Move</strong> (allowed transitions), <strong>Retry</strong> for blocked,
+    <strong>Live</strong> while a thread runs, <strong>Next step</strong> (active labels its state, e.g.
+    <code>Next step · queued</code>), <strong>History</strong> only for Done with a thread and no Next
+    step primary, or <strong>Report</strong> for legacy Done without a thread. <strong>More actions</strong>
+    holds History when Next step is primary, the final/current report, thread details, Edit on non-Done
+    tickets, Move…/Force move… (Force move also on Done as the recorded human override; Edit is hidden on
+    Done because Done is final), Delete while not working, and normal metadata. The List view shows the
+    same outcome in a State column plus a Next step column for Done. A done card's <strong>Next step</strong>
     dialog previews the real base/source SHAs: <strong>Reapply</strong> creates a linked ready follow-up
     ticket on the clean base and runs the normal test/review/release pipeline; <strong>Integrate</strong>
     runs a clean temporary worktree, agent, host test and independent review before landing through
@@ -400,12 +464,12 @@ npm test -- --run</code></pre>
       <figcaption>Two real paths: reapply a stacked/old branch as a linked Ready follow-up, or validate a clean single-commit integration in a temporary worktree.</figcaption>
     </figure>
     <figure class="shot">
-      <img src="/static/shots/next-step.png" alt="The real Next step dialog on T-0002 showing Reapply on clean base with base main SHA a421c3f, source branch and commit be3314e, and the confirmation button." width="1366" height="900" loading="lazy" decoding="async">
-      <figcaption>Real preview from the live ticket database and git state (T-0002). No sample or fabricated branches are stored in the product.</figcaption>
+      <img src="/static/shots/next-step.png" alt="Live example of the Next step dialog showing real base and source SHAs, candidate choice and confirmation." width="1366" height="900" loading="lazy" decoding="async">
+      <figcaption>Live example captured from the running board. Ticket ids and SHAs are point-in-time data; the state matrix above is the canonical contract when live tickets change.</figcaption>
     </figure>
     <figure class="shot">
-      <img src="/static/shots/next-step-followup.png" alt="Done band showing T-0019 linked to follow-up T-0020 and T-0020 explaining why a clean branch has no Next step while direct base push is off." width="1366" height="900" loading="lazy" decoding="async">
-      <figcaption>Completed reapply links the follow-up ticket on the parent; a clean branch with PR off and <code>nextStep.directBasePush=false</code> shows the real reason instead of a dead button.</figcaption>
+      <img src="/static/shots/next-step-followup.png" alt="Live Done band example showing the current Done card shapes with outcome and Next-step rows, follow-up links and primary actions." width="1366" height="900" loading="lazy" decoding="async">
+      <figcaption>Live Done band capture. Done cards show an outcome row and a Next-step row — available, active, completed follow-up, or every unavailable reason; exact tickets change over time, so the state matrix above is authoritative.</figcaption>
     </figure>
     <p><strong>Reapply</strong> creates one linked follow-up ticket in <code>ready</code> using the parent's
     real description, report/evidence paths, source branch/commit and clean base SHA; normal dev → host

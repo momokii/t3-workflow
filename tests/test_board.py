@@ -1886,6 +1886,70 @@ class BoardApiTests(unittest.TestCase):
         store.close()
         return ticket["id"], base
 
+    def test_done_without_branch_exposes_all_unavailable_reasons(self) -> None:
+        store = TicketStore(self.db, self.config)
+        ticket = store.add("Legacy done", "t3-workflow", model_profile="fast", status="done")
+        store.close()
+        response, raw = self.request("GET", "/api/tickets")
+        self.assertEqual(response.status, 200)
+        row = next(item for item in json.loads(raw)["tickets"] if item["id"] == ticket["id"])
+        self.assertFalse(row["next_step_available"])
+        self.assertEqual(row["next_step"], None)
+        self.assertIn("no recorded branch/commit_sha", row["next_step_reason"])
+
+    def test_completed_next_step_has_no_duplicate_unavailable_reason(self) -> None:
+        store = TicketStore(self.db, self.config)
+        ticket = store.add("Completed next step", "t3-workflow", model_profile="fast", status="done")
+        step = store.create_next_step(
+            ticket["id"], "reapply", base_branch="main", base_sha="b" * 40,
+            source_branch="ticket/old", source_sha="s" * 40,
+        )
+        store.update_next_step(step["next_step_id"], state="done", followup_ticket_id="T-0099",
+                               note="follow-up T-0099 created")
+        store.close()
+        response, raw = self.request("GET", "/api/tickets")
+        self.assertEqual(response.status, 200)
+        row = next(item for item in json.loads(raw)["tickets"] if item["id"] == ticket["id"])
+        self.assertEqual(row["next_step"]["state"], "done")
+        self.assertEqual(row["next_step"]["followup_ticket_id"], "T-0099")
+        self.assertFalse(row["next_step_available"])
+        self.assertEqual(row["next_step_reason"], "")
+
+    def test_tickets_expose_approval_state_for_all_decisions(self) -> None:
+        store = TicketStore(self.db, self.config)
+        store.update("T-0002", requires_approval=True)
+        store.update("T-0001", requires_approval=True)
+        response, raw = self.request("GET", "/api/tickets")
+        rows = {item["id"]: item for item in json.loads(raw)["tickets"]}
+        self.assertEqual(rows["T-0002"]["approval_state"], "none")
+        approval = store.request_approval("T-0002", "start?")
+        response, raw = self.request("GET", "/api/tickets")
+        rows = {item["id"]: item for item in json.loads(raw)["tickets"]}
+        self.assertEqual(rows["T-0002"]["approval_state"], "pending")
+        store.decide_approval(approval["approval_id"], True, "owner")
+        rejected = store.request_approval("T-0001", "start?")
+        store.decide_approval(rejected["approval_id"], False, "owner")
+        response, raw = self.request("GET", "/api/tickets")
+        rows = {item["id"]: item for item in json.loads(raw)["tickets"]}
+        self.assertEqual(rows["T-0002"]["approval_state"], "approved")
+        self.assertEqual(rows["T-0001"]["approval_state"], "rejected")
+        store.close()
+
+    def test_card_state_truth_markers_are_served(self) -> None:
+        response, raw = self.request("GET", "/")
+        self.assertEqual(response.status, 200)
+        for marker in (
+            "outcome-line", "no thread recorded", "review: ", "verify: ",
+            "Next step available:", "Next step unavailable:", "Next step · ",
+            "host verification pending", "host verification PASS",
+            "running repo-owned test command",
+            "running auto-discovered test command (not auto-merge proof)",
+            "Approval required before the watcher starts", "Approval approved",
+            "approval_state", "addPrimary('Report'",
+            "Force move…", "function doneOutcomeText", "function nextStepStateText",
+        ):
+            self.assertIn(marker, raw, marker)
+
     def test_next_step_api_token_confirm_queue_and_payload(self) -> None:
         ticket_id, _base = self._make_next_step_repo(stacked=True)
         response, _ = self.request("GET", f"/api/tickets/{ticket_id}/next-steps")

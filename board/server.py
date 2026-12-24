@@ -42,6 +42,7 @@ from catalog import CatalogError, load_catalog_cached, resolve_selection  # noqa
 from project_test import detect_test_command_info  # noqa: E402
 import workspace  # noqa: E402
 import next_step as next_step_lib  # noqa: E402
+from textutil import strip_control  # noqa: E402
 from store import (  # noqa: E402
     CONFIG_PATH,
     DB_PATH,
@@ -1066,6 +1067,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         # An empty title set means T3 could not be read; say nothing.
                         ticket["project_missing"] = bool(titles) and project not in titles
+                    ticket["approval_state"] = store.approval_state(ticket["id"])
                 for ticket in tickets:
                     ticket["next_step"] = store.next_step_summary(ticket["id"])
                     ticket["next_step_available"] = False
@@ -1089,9 +1091,14 @@ class Handler(BaseHTTPRequestHandler):
                                 ticket["next_step_available"] = True
                                 ticket["next_step_kind"] = candidates[0]["kind"]
                             else:
-                                reason = "; ".join(preview.get("reasons") or [])
-                                if "directBasePush" in reason or "PR/auto-merge" in reason:
-                                    ticket["next_step_reason"] = reason[:400]
+                                summary = ticket.get("next_step") or {}
+                                reason = "" if summary.get("state") == "done" else "; ".join(
+                                    preview.get("reasons") or []
+                                ).strip()
+                                if not reason and summary.get("state") != "done":
+                                    reason = "no follow-up candidate in the current branch state"
+                                if reason:
+                                    ticket["next_step_reason"] = strip_control(reason)[:400]
                 for ticket in tickets:
                     ticket["attachments_openable"] = {
                         path: attachment_target(path) is not None

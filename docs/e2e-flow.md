@@ -109,10 +109,12 @@ never hand-edit reports/evidence. `10/10` eval is evidence for its cases, not ce
 
 ![Next step flow showing reapply and integrate paths, validation and guardrails](../board/static/shots/flow-next-step.svg)
 
-`done` cards show **Next step** as the primary action only when the backend computes a real
-candidate from the ticket row, report/evidence paths and the project's git state. Otherwise the
-card keeps History and reports why no action is offered (for example, a clean branch when PR is
-off and `nextStep.directBasePush` is false).
+`done` cards always show an outcome row (review label + verification result or `verify: not
+recorded`, plus `no thread recorded` when applicable) and a Next-step row (active/completed
+follow-up, available candidate kind, or every unavailable reason — including legacy no-branch,
+integrated branch, clean branch with PR off/`nextStep.directBasePush=false`, stacked history and
+missing project/remote). **Next step** is primary only for a real candidate/active run; otherwise
+**History** for a thread, or **Report** for legacy Done without a thread.
 
 - **Reapply on clean base** (`kind=reapply`): offered when the recorded branch is stacked,
   based on older history, or otherwise unsafe to integrate. Owner confirmation creates one
@@ -141,6 +143,48 @@ No long work runs inside the HTTP handler.
 
 ## 5. Board and UI mapping
 
+### State and action matrix (canonical how-to)
+
+![Card state and action contract](../board/static/shots/state-card-gallery.svg)
+
+Every status and known substate has a deterministic card face, one primary action and a deterministic
+More menu. The HTML guide renders the same ids; tests compare both with this table and the SVG.
+
+| State id | Title | Card face | Primary | More | What happens next |
+|---|---|---|---|---|---|
+| `backlog` | Backlog | No stage or outcome line; id/title/project and exceptions only. | Move (Ready / Blocked) | Open current report · Thread details · Edit · Force move… · Delete | Owner queues it; no watcher action until Ready. |
+| `ready` | Ready | Stage line: queued for the watcher. | Move (allowed transitions) | Open current report · Edit · Force move… · Delete | Watcher claims on a clean tree + free slot; a dirty tree blocks the claim. |
+| `ready-approval-required` | Ready · approval required | Stage line + Approval required before the watcher starts. | Move | Open current report · Edit · Force move… · Delete | requires_approval is visible before the watcher asks. |
+| `ready-approval-pending` | Ready · approval pending | Stage line + pending approval box with Approve / Reject. | Move | Open current report · Edit · Force move… · Delete | First answer wins; approve proceeds, reject blocks. |
+| `ready-approval-approved` | Ready · approval approved | Stage line + Approval approved — queued for the watcher. | Move | Open current report · Edit · Force move… · Delete | Watcher claims when the slot is free. |
+| `in-progress` | In progress · thread | Stage line: thread status · last step · age. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move…; no Delete while working | Completed thread → testing; failed → blocked/retry; waiting asks for an answer. |
+| `in-progress-no-thread` | In progress · no thread | Stage line: claimed — starting the thread… | Move | Open current report · Edit · Force move…; no Thread details or Delete | Watcher starts the T3 thread; start failures retry bounded, then block. |
+| `testing` | Testing | Stage line: repo-owned vs auto-discovered vs discovery pending. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Exit code decides; failures bounce to dev bounded; missing command discovery then block. |
+| `testing-repo-owned` | Testing · repo-owned command | Stage line: running repo-owned test command. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Exit 0 → review; non-zero sends the tail to dev, bounded by retry.maxTestAttempts. |
+| `testing-auto-discovered` | Testing · auto-discovered command | Stage line: running auto-discovered test command (not auto-merge proof). | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Exit code still advances, but auto-discovery can never satisfy auto-merge. |
+| `testing-discovery` | Testing · discovery pending | Stage line: finding a test command in the thread… | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Dev thread returns one TEST COMMAND line; missing line/timeout blocks. |
+| `review` | Review | Stage line: reviewer queued/running/finished; ACCEPT → host verification pending/PASS/FAIL/BLOCKED; reject/infra badges. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Verdict + host gate decide release or block; never prose. |
+| `review-queued` | Review · queued | Stage line: review queued — starting the reviewer… | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Watcher starts a fresh reviewer thread anchored to run/tree. |
+| `review-running` | Review · running | Stage line: reviewer running · step · age or reviewer finished — verdict pending. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Only VERDICT: ACCEPT/REJECT; missing verdict/infra retries are bounded, then block. |
+| `review-accepted-host-pending` | Review · accepted, host pending | Stage line: reviewer accepted — host verification pending. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Watcher runs repo-owned test_cmd on the reviewed tree; no release until PASS. |
+| `review-host-pass` | Review · host verification PASS | Stage line: reviewer accepted · host verification PASS — releasing. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Host PASS source/baseline recorded; release branch push proceeds. |
+| `review-host-fail` | Review · host verification FAIL | Badge verify FAIL · host; stage line host verification FAIL. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Output tail to dev; bounded by verify_gate_attempts/retry.maxTestAttempts, then blocks. |
+| `review-host-blocked` | Review · host verification BLOCKED | Badge verify BLOCKED · host; stage line host verification BLOCKED. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Blocks with report/evidence: missing/auto command, missing anchor, changed tree, timeout or error. |
+| `review-reject` | Review · rejected | Badge review reject; findings in the report. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Findings to dev within verification.maxAttempts; at max blocks. |
+| `review-infra` | Review · infrastructure failure | Badge review failed/timeout; sanitized cause in details. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Bounded by verification.maxInfraAttempts then blocks; never ACCEPT. |
+| `done` | Done · general | No stage line; outcome line review: … · verify: …; no thread recorded when no thread. | Next step / History (thread) / Report (legacy) | Open final report · Thread details · History when Next step primary · Force move… · Delete; no Edit | Terminal; Next step side runs never move the parent out of Done. |
+| `done-legacy` | Done · legacy no thread | no thread recorded · review: not reviewed · verify: not recorded; Next step unavailable reason. | Report | Open final report · Force move… · Delete | Tickets done before thread tracking; read the report or force move to reopen. |
+| `done-unavailable` | Done · unavailable | Outcome line + Next step unavailable: … with every computed reason. | History (thread) / Report (no thread) | Open final report · Thread details · Force move… · Delete | Reasons: no branch/commit, no remote/project, clean branch with PR off/direct false, already integrated, stacked history. |
+| `done-next-step-available` | Done · Next step available | Outcome line + Next step available: reapply/integrate. | Next step | Open final report · Thread details · History (thread) · Force move… · Delete | Dialog previews real SHAs; confirm queues one side run (integrate requires typed phrase). |
+| `done-next-step-active` | Done · Next step active | Outcome line + Next step queued/running/testing/review (kind); follow-up link if any. | Next step · &lt;state&gt; | Open final report · Thread details · History (thread) · Force move… · Delete | Watcher executes the side run; parent stays Done; duplicate active request returns 409. |
+| `done-next-step-completed` | Done · Next step completed | Outcome line + Next step done (kind) → follow-up T-xxxx + Open link. | History (thread) / Report | Open final report · Thread details · History when Next step primary · Force move… · Delete | Completed reapply links the follow-up; completed integrate records its result; no duplicate unavailable reason. |
+| `done-next-step-blocked` | Done · Next step blocked | Outcome line + Next step blocked (kind) — note. | History (thread) / Report | Open final report · Thread details · Force move… · Delete | Inspect report/evidence/worktree; retry from Next step when a candidate is available. |
+| `blocked` | Blocked | Blocked — reason; review/verify provenance badges when present. | Retry (Ready) | Open current report · Thread details · Edit · Force move… · Delete | Owner fixes the cause or parks; approval/test/review/host/quota causes keep report + evidence. |
+
+Action rules: Done primary is Next step (active labels its state) → History only when a thread exists →
+Report for legacy Done without a thread. Done is final (no Edit); Force move… in More is recorded as a
+forced override. Hidden verification fields (findings, baselines, output, run anchors) stay private.
+
 The board opens on **Active** work; the flow rail shows Ready, In progress, Testing, Review,
 Blocked counts. Populated active lanes render in the responsive lane grid (empty stages collapse
 to the rail; selecting an empty stage opens a short empty lane). **Backlog** is a full-width band
@@ -150,7 +194,8 @@ search, project and view are URL-first with storage fallback; List shares the sa
 
 An all-parked Active board with no shelves shown presents **Nothing in motion** with real
 Backlog/Done counts and Show Backlog / Show Done / New ticket actions instead of blank lanes.
-Cards keep title/report + one contextual action + More; blocked/approval/failure exceptions and
+Cards keep title/report + one contextual primary + More; Done adds outcome/Next-step rows; List
+exposes State and Next step columns; blocked/approval/failure exceptions and
 mobile/dark/keyboard/reduced-motion behavior follow the board specs.
 
 ## 6. Conditionals and live status
@@ -205,5 +250,7 @@ T3_BASE_URL=http://127.0.0.1:8787 T3_REPORT_TICKET=T-0019 \
 ```
 
 The browser smoke is optional external tooling, read-only against a running board; it verifies
-layout, accessible controls, real-data Next step preview and internal overflow. Hermetic tests
+layout, accessible controls, real-data Next step preview, Done card state truth and internal overflow.
+Live screenshots can be refreshed with `tests/browser/capture_shots.js` (documented in
+`docs/browser-smoke.md`); the state matrix above is independent of point-in-time live screenshots. Hermetic tests
 own all mutation/failure paths and never touch live state.

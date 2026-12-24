@@ -181,9 +181,13 @@ read; the card then says the thread is starting rather than guessing a failure.
 Each ticket also carries `attachments_openable`, a path→boolean map used by the board's Open control.
 For `done` tickets it also carries `next_step` (latest/active compact side-table summary),
 `next_step_available` (true when a real candidate or active run exists), `next_step_kind`
-(`integrate|reapply`) and `next_step_reason` (visible explanation when a clean branch cannot be
-integrated because PR/auto-merge is off and `nextStep.directBasePush` is false). No candidate is
-invented when the ticket is not `done` or its branch is already integrated.
+(`integrate|reapply`) and `next_step_reason`: for every `done` ticket without a candidate/active run
+(except a completed next-step summary, which already explains itself) this exposes the sanitized
+computed unavailable reason — missing branch/commit, missing project/remote, clean branch while PR
+or `nextStep.directBasePush` is off, already integrated, or stacked history. No candidate is
+invented when the ticket is not `done`. Every ticket also exposes `approval_state`
+(`none|pending|approved|rejected`) so the board can explain `requires_approval` before the watcher
+creates an approval request.
 
 `proof`, `changed_files` and `change_stat` are deliberately absent from this response — they can
 contain build logs, a detailed change set or environment detail. The review is trimmed the same way: a ticket exposes `verify_verdict`, `verify_attempt`, `verify_provider`,

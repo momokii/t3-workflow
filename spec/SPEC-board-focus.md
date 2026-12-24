@@ -4,6 +4,11 @@ Status: implemented (2026-12-20)
 Trigger: `docs/board-ux-research.md` (read-only research, live board measured 20 Dec 2026).
 Owner note (2026-12-20): the primary lens is visual neatness and lower cognitive load; when
 trade-offs arise, prefer fewer visible controls and a calmer hierarchy over adding features.
+Delta update: `spec/SPEC-card-state-truth.md` (implemented 2026-12-24) refines this contract:
+Done cards show an outcome row and a Next-step row, use **Next step** / **History** / **Report**
+primary in that order, keep Edit hidden on Done, allow recorded Force move on Done, and the List
+view shows State and Next step columns. Other card/focus rules below remain in force.
+
 Scope check: one cohesive board-presentation capability. The parts share one surface,
 one ticket payload, and one set of filters; no new capability map is required.
 
