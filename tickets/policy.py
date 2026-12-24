@@ -248,6 +248,8 @@ def auto_merge_decision(ticket: dict, files: list | tuple | None, config: dict,
     reasons: list[str] = []
     if not enabled:
         reasons.append("release.autoMerge.enabled is false")
+    if not bool((config.get("verification") or {}).get("enabled", True)):
+        reasons.append("verification.enabled is false")
     if not bool((release.get("pullRequest") or {}).get("enabled", False)):
         reasons.append("release.pullRequest.enabled is false")
     if risk.tier == "high":
@@ -273,6 +275,15 @@ def auto_merge_decision(ticket: dict, files: list | tuple | None, config: dict,
     verify_result = str(ticket.get("verify_result") or "").strip().upper()
     if verify_result != "PASS":
         reasons.append(f"verification result is {verify_result or 'missing'}, not PASS")
+    else:
+        source = str(ticket.get("verify_result_source") or "").strip().lower()
+        if source != "host":
+            reasons.append(f"verification result source is {source or 'missing'}, not host")
+        else:
+            result_baseline = str(ticket.get("verify_result_baseline") or "").strip()
+            reviewed_baseline = str(ticket.get("verify_baseline") or "").strip()
+            if not result_baseline or result_baseline != reviewed_baseline:
+                reasons.append("verification result is not anchored to the reviewed tree")
     verdict = str(ticket.get("verify_verdict") or "").strip().upper()
     if verdict != "ACCEPT":
         reasons.append(f"reviewer verdict is {verdict or 'missing'}, not ACCEPT")

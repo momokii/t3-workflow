@@ -101,10 +101,17 @@ The V1 contract is in `spec/SPEC-risk-trust-v1.md` and the decision record is
   ticket can lower but never raise the project level.
 - **Matrix**: low auto-merges at T2+, medium at T3+; auto-merge is default off and requires a PR.
   It also requires a repo-owned `test_cmd` (auto-discovery never counts), `[PASS]` proof,
-  verification result `PASS`, reviewer `VERDICT: ACCEPT` anchored to run/tree, no approval/forced
-  move, and eval PASS for skill/rule/prompt/feature-map paths.
-- **Verification verdict** is `PASS|FAIL|BLOCKED` (`tickets/cli.py verify-result`); `BLOCKED` is
-  never PASS and `FAIL`/`BLOCKED` refuse release. Reviewer `ACCEPT|REJECT` is separate.
+  host-sourced verification result `PASS` anchored to the reviewed tree (`verify_result_source=host`,
+  `verify_result_baseline == verify_baseline`), reviewer `VERDICT: ACCEPT` anchored to run/tree, no
+  approval/forced move, and eval PASS for skill/rule/prompt/feature-map paths.
+- **Verification gate** (`tickets/verify_gate.py`): after reviewer `ACCEPT` and before release the
+  watcher runs the repo-owned `test_cmd` once on the reviewed tree and records `PASS|FAIL|BLOCKED`
+  with source `host`, command, exit code, duration, baseline, timestamp and sanitized output.
+  `PASS` requires exit 0 and unchanged before/after fingerprints; `FAIL` bounces to dev within
+  `retry.maxTestAttempts` then blocks; `BLOCKED` (missing/auto-discovered command, missing anchor,
+  changed tree, timeout or launch error) blocks and is never PASS. Manual
+  `tickets/cli.py verify-result` records source `manual` and is retained for legacy/inspection but is
+  never enough for auto-merge. Reviewer `ACCEPT|REJECT` stays separate; rework clears stale state.
 - **Evidence** is a structured manifest in `T3_EVIDENCE_DIR` with commit/files, proof,
   verification, reviewer model/thread/tree, eval and artifact paths/hashes. Missing artifacts have
   no hash; agent prose stays in Result.

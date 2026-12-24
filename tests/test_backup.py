@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Backup: one snapshot carries the database, reports, attachments and audit evidence."""
+"""Backup: one snapshot carries the database, reports, evidence manifests, attachments and audit."""
 
 from __future__ import annotations
 
@@ -23,13 +23,14 @@ from backup import (  # noqa: E402
     backup_snapshot,
     default_attachments_dir,
     default_audit_path,
+    default_evidence_dir,
     default_reports_dir,
 )
 from store import TicketStore  # noqa: E402
 
 CONFIG = {"models": {}, "defaults": {"profile": ""}}
 
-DEFAULT_ENV = ("T3_REPORTS_DIR", "T3_ATTACHMENTS_DIR", "T3_AUDIT_PATH")
+DEFAULT_ENV = ("T3_REPORTS_DIR", "T3_ATTACHMENTS_DIR", "T3_AUDIT_PATH", "T3_EVIDENCE_DIR")
 
 
 class BackupTests(unittest.TestCase):
@@ -71,15 +72,17 @@ class BackupTests(unittest.TestCase):
 
 
 class SnapshotTests(unittest.TestCase):
-    """The seam an operator restores from: one stamp, four independent files/dirs."""
+    """The seam an operator restores from: one stamp, five independent files/dirs."""
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="snapshot-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.reports = self.tmp / "reports"
         self.attachments = self.tmp / "attachments"
+        self.evidence = self.tmp / "evidence"
         self.reports.mkdir()
         self.attachments.mkdir()
+        self.evidence.mkdir()
         self.audit = self.tmp / "audit.jsonl"
         self.out = self.tmp / "backups"
         self.config = self.tmp / "config.json"
@@ -91,15 +94,17 @@ class SnapshotTests(unittest.TestCase):
         self.attachment_bytes = b"\x00attachment\xff-with-binary\n"
         self.attachment = self.attachments / "abc123-note.bin"
         self.attachment.write_bytes(self.attachment_bytes)
+        self.evidence_bytes = (json.dumps({"ticket": "T-0001", "proof": "PASS"}) + "\n").encode()
+        (self.evidence / "T-0001.json").write_bytes(self.evidence_bytes)
         self.audit_bytes = (json.dumps({"action": "approve", "approval": 1}) + "\n").encode()
         self.audit.write_bytes(self.audit_bytes)
 
-        previous = {name: os.environ.get(name) for name in
-                    ("T3_REPORTS_DIR", "T3_ATTACHMENTS_DIR", "T3_AUDIT_PATH")}
+        previous = {name: os.environ.get(name) for name in DEFAULT_ENV}
         os.environ.update(
             T3_REPORTS_DIR=str(self.reports),
             T3_ATTACHMENTS_DIR=str(self.attachments),
             T3_AUDIT_PATH=str(self.audit),
+            T3_EVIDENCE_DIR=str(self.evidence),
         )
         self.addCleanup(self._restore_env, previous)
 
@@ -124,17 +129,19 @@ class SnapshotTests(unittest.TestCase):
             self.out,
             reports_dir=self.reports,
             attachments_dir=self.attachments,
+            evidence_dir=self.evidence,
             audit_path=self.audit,
             **kwargs,
         )
 
-    def test_snapshot_contains_database_reports_attachments_and_audit(self) -> None:
+    def test_snapshot_contains_database_reports_attachments_evidence_and_audit(self) -> None:
         snap = self.snapshot()
 
         self.assertRegex(snap["stamp"], r"^\d{8}-\d{6}$")
         self.assertEqual(snap["db"].name, f"tickets-{snap['stamp']}.sqlite")
         self.assertEqual(snap["reports"].name, f"reports-{snap['stamp']}")
         self.assertEqual(snap["attachments"].name, f"attachments-{snap['stamp']}")
+        self.assertEqual(snap["evidence"].name, f"evidence-{snap['stamp']}")
         self.assertEqual(snap["audit"].name, f"audit-{snap['stamp']}.jsonl")
 
         con = sqlite3.connect(snap["db"])
@@ -149,6 +156,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(
             (snap["attachments"] / self.attachment.name).read_bytes(), self.attachment_bytes
         )
+        self.assertEqual((snap["evidence"] / "T-0001.json").read_bytes(), self.evidence_bytes)
         self.assertEqual(snap["audit"].read_bytes(), self.audit_bytes)
 
     def test_missing_families_are_skipped(self) -> None:
@@ -157,11 +165,13 @@ class SnapshotTests(unittest.TestCase):
             self.out,
             reports_dir=self.tmp / "no-reports",
             attachments_dir=self.tmp / "no-attachments",
+            evidence_dir=self.tmp / "no-evidence",
             audit_path=self.tmp / "no-audit.jsonl",
         )
         self.assertTrue(snap["db"].is_file())
         self.assertNotIn("reports", snap)
         self.assertNotIn("attachments", snap)
+        self.assertNotIn("evidence", snap)
         self.assertNotIn("audit", snap)
 
     def test_offsite_copy_exists_and_is_independent(self) -> None:
@@ -172,8 +182,9 @@ class SnapshotTests(unittest.TestCase):
         remote_db = offsite / snap["db"].name
         remote_reports = offsite / snap["reports"].name
         remote_attachments = offsite / snap["attachments"].name
+        remote_evidence = offsite / snap["evidence"].name
         remote_audit = offsite / snap["audit"].name
-        for remote in (remote_db, remote_reports, remote_attachments, remote_audit):
+        for remote in (remote_db, remote_reports, remote_attachments, remote_evidence, remote_audit):
             self.assertTrue(remote.exists(), remote)
 
         # Changing one side must not change the other: copies, not links or moves.
@@ -191,6 +202,7 @@ class SnapshotTests(unittest.TestCase):
         shutil.copy2(snap["db"], restore / "tickets.sqlite")
         shutil.copytree(snap["reports"], restore / "reports")
         shutil.copytree(snap["attachments"], restore / "attachments")
+        shutil.copytree(snap["evidence"], restore / "evidence")
         shutil.copy2(snap["audit"], restore / "audit.jsonl")
 
         con = sqlite3.connect(restore / "tickets.sqlite")
@@ -206,6 +218,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertTrue(restored_attachment.is_file())
         self.assertEqual(restored_attachment.read_bytes(), self.attachment_bytes)
         self.assertTrue((restore / "reports" / "T-0001.md").is_file())
+        self.assertEqual((restore / "evidence" / "T-0001.json").read_bytes(), self.evidence_bytes)
         self.assertEqual((restore / "audit.jsonl").read_bytes(), self.audit_bytes)
 
     def test_retention_prunes_only_old_snapshots_of_the_same_families(self) -> None:
@@ -217,6 +230,8 @@ class SnapshotTests(unittest.TestCase):
             (self.out / f"reports-{stamp}" / "T-0000.md").write_text("old")
             (self.out / f"attachments-{stamp}").mkdir()
             (self.out / f"attachments-{stamp}" / "old.bin").write_bytes(b"old")
+            (self.out / f"evidence-{stamp}").mkdir()
+            (self.out / f"evidence-{stamp}" / "T-0000.json").write_text("old")
             (self.out / f"audit-{stamp}.jsonl").write_bytes(b"old\n")
         unrelated = self.out / "notes-20200101-000000.txt"
         unrelated.write_text("keep me")
@@ -228,13 +243,14 @@ class SnapshotTests(unittest.TestCase):
 
         snap = self.snapshot(keep=1)
 
-        for saved in (snap["db"], snap["reports"], snap["attachments"], snap["audit"]):
+        for saved in (snap["db"], snap["reports"], snap["attachments"], snap["evidence"], snap["audit"]):
             self.assertTrue(saved.exists(), saved)
         self.assertTrue((self.out / f"tickets-{future}.sqlite").exists())
         for stamp in old:
             self.assertFalse((self.out / f"tickets-{stamp}.sqlite").exists())
             self.assertFalse((self.out / f"reports-{stamp}").exists())
             self.assertFalse((self.out / f"attachments-{stamp}").exists())
+            self.assertFalse((self.out / f"evidence-{stamp}").exists())
             self.assertFalse((self.out / f"audit-{stamp}.jsonl").exists())
         self.assertTrue(unrelated.is_file())
         self.assertTrue(keep_me.is_file())
@@ -253,7 +269,7 @@ class SnapshotTests(unittest.TestCase):
         old = "20200101-000000"
         for name in (f"tickets-{old}.sqlite", f"audit-{old}.jsonl"):
             (offsite / name).write_bytes(b"old")
-        for name in (f"reports-{old}", f"attachments-{old}"):
+        for name in (f"reports-{old}", f"attachments-{old}", f"evidence-{old}"):
             (offsite / name).mkdir()
             (offsite / name / "old.txt").write_text("old")
         unrelated = offsite / "notes-20200101-000000.txt"
@@ -311,6 +327,7 @@ class DefaultSourceTests(unittest.TestCase):
             "T3_REPORTS_DIR": (default_reports_dir, STATE_DIR / "reports"),
             "T3_ATTACHMENTS_DIR": (default_attachments_dir, STATE_DIR / "attachments"),
             "T3_AUDIT_PATH": (default_audit_path, BRIDGE_STATE_DIR / "audit.jsonl"),
+            "T3_EVIDENCE_DIR": (default_evidence_dir, STATE_DIR / "evidence"),
         }
         for blank in ("", "   ", "\t\n"):
             for name, (resolve, fallback) in expected.items():
@@ -352,7 +369,7 @@ class DefaultSourceTests(unittest.TestCase):
         self.assertTrue(list(out.glob("tickets-*.sqlite")))
         # The blank sources resolve to the (empty) state layout, so they are skipped;
         # the working directory must never arrive as reports-<stamp>/ or attachments-<stamp>/.
-        for family in ("reports-*", "attachments-*", "audit-*.jsonl"):
+        for family in ("reports-*", "attachments-*", "evidence-*", "audit-*.jsonl"):
             self.assertEqual(list(out.glob(family)), [], family)
         self.assertTrue((cwd / "work-in-progress.txt").is_file())
 
@@ -363,10 +380,13 @@ class BackupCliTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         reports = tmp / "reports"
         attachments = tmp / "attachments"
+        evidence = tmp / "evidence"
         reports.mkdir()
         attachments.mkdir()
+        evidence.mkdir()
         (reports / "T-0001.md").write_text("# report\n")
         (attachments / "one.txt").write_bytes(b"attachment\n")
+        (evidence / "T-0001.json").write_text('{"ticket":"T-0001"}\n')
         audit = tmp / "audit.jsonl"
         audit.write_text('{"action":"command"}\n')
         config = tmp / "config.json"
@@ -380,6 +400,7 @@ class BackupCliTests(unittest.TestCase):
             os.environ,
             T3_REPORTS_DIR=str(reports),
             T3_ATTACHMENTS_DIR=str(attachments),
+            T3_EVIDENCE_DIR=str(evidence),
             T3_AUDIT_PATH=str(audit),
         )
         out = tmp / "backups"
@@ -393,7 +414,7 @@ class BackupCliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("backup:", proc.stdout)
         self.assertIn("offsite:", proc.stdout)
-        for family in ("tickets-*.sqlite", "reports-*", "attachments-*", "audit-*.jsonl"):
+        for family in ("tickets-*.sqlite", "reports-*", "attachments-*", "evidence-*", "audit-*.jsonl"):
             self.assertTrue(list(out.glob(family)), family)
             self.assertTrue(list(offsite.glob(family)), family)
 
@@ -410,6 +431,7 @@ class BackupCliTests(unittest.TestCase):
             os.environ,
             T3_REPORTS_DIR=str(tmp / "no-reports"),
             T3_ATTACHMENTS_DIR=str(tmp / "no-attachments"),
+            T3_EVIDENCE_DIR=str(tmp / "no-evidence"),
             T3_AUDIT_PATH=str(tmp / "no-audit.jsonl"),
         )
         proc = subprocess.run(
@@ -435,6 +457,7 @@ class BackupCliTests(unittest.TestCase):
             os.environ,
             T3_REPORTS_DIR=str(tmp / "no-reports"),
             T3_ATTACHMENTS_DIR=str(tmp / "no-attachments"),
+            T3_EVIDENCE_DIR=str(tmp / "no-evidence"),
             T3_AUDIT_PATH=str(tmp / "no-audit.jsonl"),
         )
         proc = subprocess.run(
@@ -459,10 +482,11 @@ class BackupCliTests(unittest.TestCase):
             os.environ,
             T3_REPORTS_DIR=str(tmp / "no-reports"),
             T3_ATTACHMENTS_DIR=str(tmp / "no-attachments"),
+            T3_EVIDENCE_DIR=str(tmp / "no-evidence"),
             T3_AUDIT_PATH=str(tmp / "no-audit.jsonl"),
         )
         # A blank value used to become Path(".") and snapshot the working directory.
-        for flag in ("--reports", "--attachments", "--audit", "--out"):
+        for flag in ("--reports", "--attachments", "--evidence", "--audit", "--out"):
             with self.subTest(flag=flag):
                 out = tmp / f"out-{flag.strip('-')}"
                 proc = subprocess.run(

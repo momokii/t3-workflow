@@ -25,6 +25,7 @@ flowchart LR
 |---|---|---|
 | `tickets/store.py` | the state machine, atomic claim, approvals, proofs, reports, `next_steps` side table and evidence artifacts | call T3 or the network |
 | `tickets/next_step.py` | compute real Next step candidates from branches/reports and build reapply/integration prompts/artifacts | mutate live tickets or run T3 from candidate reads |
+| `tickets/verify_gate.py` | host verification command eligibility, bounded execution, sanitized tail and PASS/FAIL/BLOCKED classification | fabricate PASS, run auto-discovered commands, or touch network/T3 |
 | `watcher.py` | dev, test, review and release stages; drains queued Next step runs (reapply follow-up or temporary-worktree integration) | invent a model profile; push the base branch automatically |
 | `bridge/t3_bridge.py` | Telegram commands, audit log, approval notices, plan/verdict/report delivery | answer a T3 approval request itself |
 | `board/static/index.html` | queue, dialogs, live thread view, watcher heartbeat, attachments | write a ticket outside the store API |
@@ -80,7 +81,14 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `start_sha` | text | git HEAD recorded at claim; release must still match it and uses it as the ticket diff base |
 | `verify_infra_attempts` | integer | bounded retry count for reviewer transport failures |
 | `risk_tier`, `trust_level` | text | `low|medium|high` (default `high`) and `T0..T4` snapshot; protected paths can raise risk, project config clamps trust |
-| `verify_result`, `verify_result_detail` | text | verification skill/flow `PASS|FAIL|BLOCKED`, separate from the reviewer verdict |
+| `verify_result`, `verify_result_detail` | text | `PASS|FAIL|BLOCKED` verification result and detail, separate from the reviewer verdict |
+| `verify_result_source` | text | `host` (watcher gate) or `manual` (`tickets/cli.py verify-result`); legacy empty rows are not host-verified |
+| `verify_result_baseline` | text | reviewed tree fingerprint the host result is anchored to; policy requires equality with `verify_baseline` |
+| `verify_result_at` | text | UTC timestamp the result was recorded |
+| `verify_result_command` | text | repo-owned command the host gate ran (empty for manual results) |
+| `verify_result_exit_code`, `verify_result_duration_ms` | integer | host command exit code and duration; `-1` means not recorded/unavailable |
+| `verify_result_output` | text | sanitized, bounded tail of the host verification command |
+| `verify_gate_attempts` | integer | dedicated host-gate `FAIL` budget counter; survives thread/test resets, resets on host `PASS` or a return to `backlog`/`ready` |
 | `eval_result`, `eval_report_path` | text | eval gate result and report path for skill/rule/feature-map changes |
 | `evidence_path` | text | structured evidence manifest path |
 | `pull_request_url`, `pull_request_number` | text/integer | PR created through `gh` when enabled |
@@ -268,6 +276,32 @@ The reviewer's model is the owner's choice: by default the ticket's own selectio
 model, fresh context), or `verification.profile` when a different preset is wanted. `verification.enabled`
 false restores the old behaviour: `review` releases directly.
 
+#### Host verification gate (after ACCEPT)
+
+After `VERDICT: ACCEPT` and before `release()`, the watcher runs one host verification pass with
+`tickets/verify_gate.py`. It uses the ticket's repo-owned `test_cmd` (empty or auto-discovered
+command is BLOCKED, never PASS), computes the tree fingerprint (HEAD, status names,
+`git diff --binary HEAD` and SHA-256 of untracked file content; any git/read failure returns "")
+before and after the command, and records one outcome with source `host`,
+command, exit code, duration, output tail and the reviewer baseline:
+
+| Outcome | Condition | Watcher action |
+|---|---|---|
+| `PASS` | exit 0, fingerprints equal to the reviewer baseline before and after | record `PASS (host)` and let `release()` run; auto-merge policy requires source `host` and result baseline == `verify_baseline` |
+| `FAIL` | non-zero exit on the unchanged reviewed tree | record `FAIL (host)`, increment dedicated `verify_gate_attempts`; below `retry.maxTestAttempts` send the sanitized tail to the dev thread, clear stale reviewer/result state and move `in-progress`; at the budget block with report/evidence. The counter survives test/thread resets and resets only on host PASS or return to ready/backlog |
+| `BLOCKED` | missing/auto-discovered command, missing reviewer ACCEPT/run/baseline, tree changed before or during the command, timeout or launch error | record `BLOCKED (host)` and block with report/evidence; never `PASS` |
+
+An already recorded host `PASS` is reused only while the reviewed tree still matches the recorded
+baseline; otherwise the gate runs again and blocks on a moved tree. Manual `verify-result` records
+source `manual` (baseline empty, command/exit/duration empty/`-1`) and is never enough for auto-merge;
+`verification.enabled=false` also makes any stale host PASS ineligible. `record_host_verification()`
+rejects PASS with a non-zero exit or missing command, actual exit/duration, repo-owned command,
+reviewer run anchor or matching baseline.
+New reviewer starts, `clear_verifier`, claims and moves to `backlog|ready|in-progress|testing` clear
+the current result and reviewer verdict while events keep the old `verify-result`/`verify-accept`
+history. `verify_result_output` and `verify_result_baseline` stay internal; reports and the evidence
+manifest expose them with the source/provenance.
+
 A read-only runtime mode does not exist in T3 0.1.9, so "the reviewer cannot write" is enforced by the
 fingerprint check rather than by a sandbox; see `docs/readonly-verifier.md` for the measurements.
 
@@ -297,7 +331,8 @@ sequenceDiagram
 ```
 
 The base branch is never pushed. A clean-tree claim gate blocks a ticket before claiming when the
-target git workspace has uncommitted changes; it never auto-resets user work. A blocked move also
+target git workspace has uncommitted changes; it never auto-resets user work. Auto-merge requires the
+host-anchored verification PASS described above; a manual CLI result is never accepted. A blocked move also
 writes the report and evidence manifest so failures remain inspectable. The release branch starts
 from the recorded `start_sha`; committed changed files are the ticket's own delta, not earlier
 branch commits. Reviewer transport failures are retried only within `verification.maxInfraAttempts`
@@ -344,7 +379,8 @@ flowchart LR
   with the base SHA still equal to the recorded start; no force-push. Temporary worktrees are removed
   only after evidence paths are persisted.
 - Artifacts: `T-xxxx.next-step-N.md` and `T-xxxx.next-step-N.json` in the reports/evidence
-  directories. Evidence manifests are not yet in backup snapshots (T-0011).
+  directories. The `evidence-<stamp>/` backup family carries structured manifests alongside reports,
+  attachments and audit.
 
 ## How the harness and model are chosen
 
@@ -366,7 +402,7 @@ default options. Applying per-ticket options would need a CLI flag that does not
 
 ## Concurrency and ordering
 
-- `step()` drains `review` (verification first, then release), then `testing`, then `ready`; a waiting test never competes with a new thread.
+- `step()` drains `review` (reviewer verdict, then host verification gate, then release), then `testing`, then `ready`; a waiting test never competes with a new thread.
 - `watcher.maxConcurrent` counts `in-progress` tickets; above the limit the stage returns "waiting" and does nothing.
 - `limits.maxInProgressMinutes` sweeps stale `in-progress` tickets to `blocked` at the start of each step.
 - The bridge and the board share the same store file; SQLite's locking handles it, and the claim is the only place that needs atomicity.

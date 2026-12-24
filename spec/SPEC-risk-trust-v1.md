@@ -1,6 +1,8 @@
 # Spec: Risk tier × trust level, evidence, eval gate and PR/auto-merge — V1
 
 Status: implemented (2026-12-15; tests and CLI evidence green; no deploy code)
+Delta: `spec/SPEC-verify-gate.md` (implemented 2026-12-24) automates the host verification gate
+(`PASS|FAIL|BLOCKED` with source `host` and reviewed-tree baseline); manual CLI stays source `manual`.
 Source research: `sdlc-superintelligence-2026-12-15.md`,
 `sdlc-trust-curve-gabungan-2026-12-15.md` (both 2026-12-15).
 

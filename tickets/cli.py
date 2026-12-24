@@ -25,6 +25,7 @@ from backup import (  # noqa: E402
     backup_snapshot,
     default_attachments_dir,
     default_audit_path,
+    default_evidence_dir,
     default_reports_dir,
 )
 from outcomes import OutcomeCaptureError, capture_thread_outcomes, git_change_set  # noqa: E402
@@ -101,7 +102,12 @@ def print_ticket(ticket: dict, events: list[dict] | None = None) -> None:
     if ticket["thread_id"]:
         print(f"  thread  : {ticket['thread_id']}")
     if ticket.get("verify_result"):
-        print(f"  verify  : {ticket['verify_result']} {ticket.get('verify_result_detail') or ''}".rstrip())
+        source = str(ticket.get("verify_result_source") or "").strip()
+        suffix = f" · source {source}" if source else ""
+        print(
+            f"  verify  : {ticket['verify_result']} "
+            f"{ticket.get('verify_result_detail') or ''}{suffix}".rstrip()
+        )
     if ticket.get("verify_verdict") or ticket.get("verify_attempt"):
         verdict = ticket.get("verify_verdict") or "pending"
         reviewer = " / ".join(part for part in (ticket.get("verify_provider"), ticket.get("verify_model")) if part)
@@ -128,6 +134,7 @@ def run_backup(store: TicketStore, args: argparse.Namespace) -> None:
         Path(args.out),
         reports_dir=Path(args.reports),
         attachments_dir=Path(args.attachments),
+        evidence_dir=Path(args.evidence),
         audit_path=Path(args.audit),
         keep=args.keep,
         offsite=Path(args.offsite) if args.offsite else None,
@@ -175,7 +182,8 @@ def main() -> int:
     move.add_argument("--force", action="store_true", help="skip the state machine (human override)")
 
     backup = sub.add_parser(
-        "backup", help="copy the database, reports, attachments and audit log to a folder"
+        "backup",
+        help="copy the database, reports, evidence manifests, attachments and audit log to a folder",
     )
     backup.add_argument(
         "--out", type=explicit_path, default=str(Path.home() / ".local/state/t3-workflow/backups")
@@ -184,6 +192,7 @@ def main() -> int:
     backup.add_argument("--offsite", default="", help="also copy this snapshot to a second directory")
     backup.add_argument("--reports", type=explicit_path, default=str(default_reports_dir()))
     backup.add_argument("--attachments", type=explicit_path, default=str(default_attachments_dir()))
+    backup.add_argument("--evidence", type=explicit_path, default=str(default_evidence_dir()))
     backup.add_argument("--audit", type=explicit_path, default=str(default_audit_path()))
 
     edit = sub.add_parser("edit", help="change the human-owned fields of a ticket")

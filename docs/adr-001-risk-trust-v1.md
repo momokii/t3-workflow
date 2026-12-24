@@ -26,8 +26,9 @@ does not deploy.
    result `PASS`, reviewer `VERDICT: ACCEPT` anchored to a run/tree, no forced move/approval, and a
    passing eval when skill/rule/prompt/feature-map paths changed.
 4. **Verification result** is separate from reviewer verdict: `PASS|FAIL|BLOCKED` is recorded by
-   `tickets/cli.py verify-result`. `BLOCKED` is never treated as PASS; release refuses
-   `FAIL`/`BLOCKED` results.
+   `tickets/cli.py verify-result` (source `manual`) and, since the `SPEC-verify-gate.md` delta, by
+   the watcher host gate after reviewer `ACCEPT` (source `host`, anchored to the reviewed tree).
+   `BLOCKED` is never treated as PASS; release refuses `FAIL`/`BLOCKED` results.
 5. **Evidence manifest** (`tickets/evidence.py`) is written at release to
    `T3_EVIDENCE_DIR/T-xxxx.json` (or the reports sibling in tests), with commit/branch/files,
    verify command/result, test proof, verification/reviewer facts, eval result, artifacts and

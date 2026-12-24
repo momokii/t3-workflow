@@ -1,0 +1,64 @@
+{
+  "artifacts": [],
+  "auto_merge": {
+    "detail": "GitHub auto-merge requested after required checks",
+    "pull_request_number": 4,
+    "pull_request_url": "https://github.com/momokii/t3-workflow-pilot-20261222/pull/4",
+    "status": "requested"
+  },
+  "ci": null,
+  "commit": {
+    "branch": "ticket/t-0004-t-0008-live-probe-4-pending-auto-merge-r",
+    "change_recorded": true,
+    "changed_files": [
+      {
+        "path": "README.md",
+        "status": "M"
+      }
+    ],
+    "compare_url": "https://github.com/momokii/t3-workflow-pilot-20261222/compare/main...ticket/t-0004-t-0008-live-probe-4-pending-auto-merge-r?expand=1",
+    "sha": "40851ba07b36f79649bcfa1ad602888932756cb6",
+    "start_sha": "30c1505a15d7b1ef91e5b5ffeb6c84dfe80c2af5",
+    "stat": "README.md | 2 ++\n 1 file changed, 2 insertions(+)"
+  },
+  "eval": {
+    "report_path": "",
+    "result": ""
+  },
+  "feature_map": null,
+  "generated_at": "2026-12-22T05:50:34.951225+00:00",
+  "quality_artifacts": [],
+  "schema": 1,
+  "test": {
+    "passed": true,
+    "proof": "[PASS] 2026-12-22T05:49:59.828388+00:00\ntest_add (test_calc.CalcTests.test_add) ... ok\ntest_subtract (test_calc.CalcTests.test_subtract) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK"
+  },
+  "ticket": {
+    "id": "T-0004",
+    "project": "/home/kelanach/Public/main-linux-kelanach/code-berkah-titipan-tuhan/code/personal_prjct/t3-workflow-pilot-20261222",
+    "risk_reasons": [],
+    "risk_tier": "low",
+    "status": "done",
+    "title": "T-0008 live probe 4: pending auto-merge request",
+    "trust_level": "T2"
+  },
+  "verification": {
+    "attempt": 1,
+    "detail": "T-0008 live probe 4: repo-owned command exited 0 (see proof)",
+    "findings": "Reviewed with `code-review` (applied directly — the diff is one README line, so the two-sub-agent split was not warranted).\n## Standards\n- `README.md:6` — plain note appended to existing README prose, matches the file's tone and structure. No code, no tooling violations, no smells.\n## Spec\n- Ticket asked for: a README note, as a disposable live probe of pending auto-merge with a missing required check. The diff adds exactly that one line (`README.md:6`), nothing more — no scope creep, no code touched, so the recorded passing test run (`Ran 2 tests ... OK`) is consistent and unaffected.\nNo findings on either axis.",
+    "infra_attempts": 0,
+    "result": "PASS",
+    "reviewer_model": "opencode-go/deepseek-v4.1-flash",
+    "reviewer_provider": "pi",
+    "reviewer_run": "run:thread:mcp%3Aa3127b76-8c3e-42f3-9c04-ba61c49a20d3:ordinal:1",
+    "reviewer_thread": "mcp:a3127b76-8c3e-42f3-9c04-ba61c49a20d3",
+    "reviewer_verdict": "ACCEPT",
+    "tree_fingerprint": "f5c334016f3252a03def429d0d15a90aea68dff11ae7d7cb9840e8e41d3a1a33"
+  },
+  "verify_command": {
+    "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v",
+    "discovery": 0,
+    "reason": "",
+    "repo_owned": true
+  }
+}

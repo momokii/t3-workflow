@@ -29,8 +29,8 @@ guide (`/guide`) is the web version of the same flow.
   - `~/.local/state/t3-workflow/evidence/T-xxxx.json` — structured manifest (overridable with
     `T3_EVIDENCE_DIR`);
   - `T-xxxx.next-step-N.md` / `T-xxxx.next-step-N.json` — Next step run report/evidence;
-  - backups currently snapshot DB, reports, attachments and audit JSONL; evidence manifests are
-    **not yet included** (ticket `T-0011`).
+  - backups snapshot DB, reports, attachments, evidence manifests and audit JSONL as five
+    stamp-matched families.
 
 ## 2. Lifecycle at a glance
 
@@ -45,9 +45,9 @@ stateDiagram-v2
     in-progress --> blocked: thread failed / budget / quota
     testing --> review: host test exit 0
     testing --> in-progress: test failed, findings to dev
-    review --> done: VERDICT: ACCEPT + release gate
-    review --> in-progress: REJECT, findings to dev
-    review --> blocked: missing verdict / infra budget / approval
+    review --> done: VERDICT: ACCEPT + host PASS + release gate
+    review --> in-progress: REJECT or host FAIL, findings to dev
+    review --> blocked: missing verdict / infra budget / host BLOCKED / approval
     blocked --> ready: retry or owner answer
     blocked --> backlog: park
     done --> done: Next step (side table)
@@ -67,6 +67,7 @@ exist.
 | Sync | thread reports completed/idle | capture dev outcome; move to testing | `dev-outcome`, `testing` event | failed/cancelled/quota → blocked/backoff; retries bounded by `maxThreadAttempts` |
 | Host test | testing ticket | run repo-owned `test_cmd` with shell, timeout 1800 s, exit code is proof | `proof` `[PASS]` or `[FAIL]`, review/done or findings back to dev | fail sends output to dev; bounded by `maxTestAttempts`; missing command → explicit discovery fallback (not auto-merge proof) |
 | Independent review | review ticket, proof PASS | fresh T3 thread in project folder, same harness/model by default; diff/status/proof passed; verdict anchored to run/tree | `VERDICT: ACCEPT` or `REJECT` stored; infra retry bounded by `maxInfraAttempts` | reject sends findings back to dev (bounded `maxAttempts`); missing/contradictory verdict blocks; tree changed blocks |
+| Host verification | accepted review, verification enabled | run repo-owned `test_cmd` once on the same tree; compare fingerprint before/after with `verify_baseline`; record source `host`, command, exit code, duration, baseline, timestamp and sanitized tail | `PASS` → release; `FAIL` → findings to dev bounded by `maxTestAttempts`, then blocked; `BLOCKED` → blocked | missing/auto-discovered command, missing anchor, changed tree, timeout or launch error never becomes PASS |
 | Release | review accepted; release enabled | require `[PASS]`, refuse FAIL/BLOCKED, require `HEAD == start_sha` and remote; branch from start, stage own paths, commit, push ticket branch | commit/files/stat, branch/compare, PR body, report + evidence, `done` | missing remote, moved HEAD, eval-required paths without PASS, policy refusal → blocked/refused; base never pushed |
 | PR / auto-merge | release with PR/auto-merge flags + `gh` | optional `gh pr create` and `gh pr merge --auto` only for eligible low/medium risk under trust matrix | PR URL/number, auto-merge status `requested`/`skipped`/detail | GitHub/ruleset checks owned by GitHub; async merge not polled yet |
 | Merge / prod | outside current automation | owner/ruleset merges PR or handled separately; no merge polling, post-merge check or deploy | not recorded by current workflow | deferred |
@@ -80,16 +81,19 @@ discovery (`TEST COMMAND:` from the dev thread) is an explicit fallback, recorde
 the UI; a missing command blocks rather than guessing.
 
 **Review verdict versus verification result.** Reviewer `ACCEPT|REJECT` is distinct from the
-host verification result `PASS|FAIL|BLOCKED`. `BLOCKED` is never PASS. `verify-result` is
-currently recorded only by the CLI (`tickets/cli.py verify-result`; the watcher does not
-manufacture PASS). This is the P0 auto-merge blocker: the risk × trust gate requires
-`verify_result == PASS`, so a normal ticket cannot auto-merge until this is automated or
-deliberately accepted as a manual gate. Release refuses `FAIL`/`BLOCKED`; rejection/missing
-verdict never advances.
+host verification result `PASS|FAIL|BLOCKED`. `BLOCKED` is never PASS. After reviewer `ACCEPT`
+the watcher runs the repo-owned `test_cmd` once on the reviewed tree (fingerprint checked before
+and after) and records `verify_result` with source `host`, command/exit/duration/baseline/time and
+the sanitized tail: exit 0 with an unchanged tree is `PASS`; non-zero exit is `FAIL` (bounced to
+dev within `retry.maxTestAttempts`); missing/auto-discovered command, missing reviewer anchor,
+changed tree, timeout or launch error is `BLOCKED` and blocks with report/evidence. Manual
+`tickets/cli.py verify-result` remains available but records source `manual` and is never enough
+for auto-merge. Release refuses `FAIL`/`BLOCKED`; rejection/missing verdict never advances.
 
 **Auto-merge matrix.** Default off (`release.pullRequest.enabled=false`,
 `release.autoMerge.enabled=false`). Required gates: configured PR + authenticated `gh`;
-repo-owned test command; `[PASS]` proof; recorded verification PASS; reviewer ACCEPT anchored
+repo-owned test command; `[PASS]` proof; host-sourced verification PASS anchored to the reviewed
+tree; reviewer ACCEPT anchored
 to the verified run/tree; no approval or forced move; eval PASS when paths touch
 skills/rules/prompts/feature-map/`evals/**`; recorded commit/change set. Low risk requires T2+,
 medium T3+, high/protected paths never auto-merge (protected paths force effective high).
@@ -158,12 +162,12 @@ Defaults are conservative; enabling a conditional is an explicit owner action.
 | `watcher.enabled` | true | polling loop | enabled |
 | `watcher.maxConcurrent` | 1 | active ticket slots (global) | 1 |
 | `release.enabled` | false | branch push stage | true (branch mode) |
-| `release.pullRequest.enabled` | false | `gh pr create` | off; `gh` absent |
+| `release.pullRequest.enabled` | false | `gh pr create` | off; `gh` installed/authenticated (v2.108.0, `momokii`) |
 | `release.autoMerge.enabled` | false | `gh pr merge --auto` request | off |
 | `nextStep.directBasePush` | false | typed-confirmed direct base push fallback for clean integrate | off |
-| `verify_result` | empty | auto-merge eligibility gate | manual CLI only; all live done tickets empty |
+| `verify_result` | empty | auto-merge eligibility gate | watcher host gate after reviewer ACCEPT (`host` source + baseline) or manual CLI (`manual`); existing live done tickets remain legacy empty until a new run |
 | `risk.defaultTier` / `trust.default` | high / T0 | risk × trust matrix | defaults; no trust promotions |
-| GitHub ruleset / required check | absent/unverified | real merge gating | needs `T-0009`; public ruleset API currently empty |
+| GitHub ruleset / required check | absent/unverified | real merge gating | active `protect-main-pr-check` (PR + required `check`) on `t3-workflow` `main`; `allow_auto_merge=true`; evidence in `docs/t-0009-live-ruleset.md` |
 | Prod deploy / rollback | not built | production release | deferred; separate ADR/spec required |
 
 See `spec/SPEC-agent-next-step.md`, `docs/usage.md`, `docs/architecture.md`, `docs/operations.md`
@@ -185,9 +189,9 @@ for the implementation details and the operational backlog (`T-0008`–`T-0012`)
 ## 8. Explicitly deferred
 
 Auto-deploy, production environments/secrets/rollback, merge polling/conflict/failed-check
-feedback and post-merge CI capture, `verify-gate` automation, durable multi-worker leases and
+feedback and post-merge CI capture, durable multi-worker leases and
 per-ticket T3 worktrees (transient integration worktrees are implemented), observability
-SLO/alerts, evidence manifests in backup (`T-0011`), Backlog filtering/sorting (`ui-queue`) and
+SLO/alerts, Backlog filtering/sorting (`ui-queue`) and
 full write-flow browser CI (`ui-e2e`). These are recorded in `spec/capability-map-autonomy.md`;
 do not describe them as shipped.
 

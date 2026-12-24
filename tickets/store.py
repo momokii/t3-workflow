@@ -200,6 +200,14 @@ MIGRATIONS = [
     ("tickets", "trust_level", "text not null default 'T0'"),
     ("tickets", "verify_result", "text not null default ''"),
     ("tickets", "verify_result_detail", "text not null default ''"),
+    ("tickets", "verify_result_source", "text not null default ''"),
+    ("tickets", "verify_result_baseline", "text not null default ''"),
+    ("tickets", "verify_result_at", "text not null default ''"),
+    ("tickets", "verify_result_command", "text not null default ''"),
+    ("tickets", "verify_result_exit_code", "integer not null default -1"),
+    ("tickets", "verify_result_duration_ms", "integer not null default -1"),
+    ("tickets", "verify_result_output", "text not null default ''"),
+    ("tickets", "verify_gate_attempts", "integer not null default 0"),
     ("tickets", "eval_result", "text not null default ''"),
     ("tickets", "eval_report_path", "text not null default ''"),
     ("tickets", "evidence_path", "text not null default ''"),
@@ -467,6 +475,36 @@ class TicketStore:
             (ticket_id, now(), kind, detail),
         )
 
+    def _clear_verification(self, ticket_id: str, *, clear_reviewer: bool = False) -> None:
+        """Clear current verification result; optionally clear reviewer facts (not attempts)."""
+        fields = [
+            "verify_result=''",
+            "verify_result_detail=''",
+            "verify_result_source=''",
+            "verify_result_baseline=''",
+            "verify_result_at=''",
+            "verify_result_command=''",
+            "verify_result_exit_code=-1",
+            "verify_result_duration_ms=-1",
+            "verify_result_output=''",
+        ]
+        if clear_reviewer:
+            fields += [
+                "verify_thread_id=''",
+                "verify_run_id=''",
+                "verify_provider=''",
+                "verify_model=''",
+                "verify_verdict=''",
+                "verify_findings=''",
+                "verify_started_at=''",
+                "verify_finished_at=''",
+                "verify_baseline=''",
+            ]
+        self.con.execute(
+            "update tickets set " + ", ".join(fields) + ", updated_at=? where id=?",
+            (now(), ticket_id),
+        )
+
     def _next_id(self) -> str:
         """Return a monotonically increasing id; deleting a ticket never reuses its id."""
         highest = 0
@@ -578,6 +616,12 @@ class TicketStore:
             (status, now(), strip_control(note) if note else ticket["note"],
              "" if status == "ready" else ticket.get("retry_after", ""), status, ticket_id),
         )
+        if status in ("backlog", "ready", "in-progress", "testing"):
+            self._clear_verification(ticket_id, clear_reviewer=True)
+        if status in ("backlog", "ready"):
+            self.con.execute(
+                "update tickets set verify_gate_attempts=0 where id=?", (ticket_id,)
+            )
         kind = "moved" if allowed else "forced"
         clean_note = strip_control(note)
         self._event(ticket_id, kind, f"{ticket['status']} → {status} {clean_note}".strip())
@@ -729,6 +773,8 @@ class TicketStore:
             row.pop("proof", None)
             row.pop("verify_findings", None)   # reviewer prose is not for a list endpoint
             row.pop("verify_baseline", None)   # internal fingerprint of the tree under review
+            row.pop("verify_result_baseline", None)  # internal host verification tree anchor
+            row.pop("verify_result_output", None)    # bulky/possibly sensitive command tail
             row.pop("verify_run_id", None)     # internal anchor, not a UI concept
             row.pop("changed_files", None)     # detailed release projection belongs to the report
             row.pop("change_stat", None)       # the report endpoint already carries it
@@ -773,6 +819,7 @@ class TicketStore:
             self.con.rollback()
             current = self.get(ticket_id)["status"]
             raise TicketError(f"ticket {ticket_id} cannot be claimed (current status: {current})")
+        self._clear_verification(ticket_id, clear_reviewer=True)
         self._event(ticket_id, "claimed", worker + (f" base={start_sha[:12]}" if start_sha else ""))
         self.con.commit()
         return self.get(ticket_id)
@@ -797,6 +844,7 @@ class TicketStore:
         """Record a started review: one attempt, a thread, and the tree it is judging."""
         ticket = self.get(ticket_id)
         attempt = int(ticket.get("verify_attempt") or 0) + 1
+        self._clear_verification(ticket_id, clear_reviewer=True)
         self.con.execute(
             "update tickets set verify_thread_id=?, verify_run_id=?, verify_provider=?, verify_model=?,"
             " verify_attempt=?, verify_verdict='', verify_findings='', verify_started_at=?,"
@@ -807,13 +855,19 @@ class TicketStore:
         self.con.commit()
         return self.get(ticket_id)
 
-    def set_attempts(self, ticket_id: str, *, dev: int | None = None, test: int | None = None) -> dict:
+    def set_attempts(self, ticket_id: str, *, dev: int | None = None, test: int | None = None,
+                     verify_gate: int | None = None) -> dict:
         ticket = self.get(ticket_id)
         dev_value = int(ticket.get("dev_attempts") or 0) if dev is None else int(dev)
         test_value = int(ticket.get("test_attempts") or 0) if test is None else int(test)
+        gate_value = (
+            int(ticket.get("verify_gate_attempts") or 0) if verify_gate is None
+            else max(0, int(verify_gate))
+        )
         self.con.execute(
-            "update tickets set dev_attempts=?, test_attempts=?, updated_at=? where id=?",
-            (dev_value, test_value, now(), ticket_id),
+            "update tickets set dev_attempts=?, test_attempts=?, verify_gate_attempts=?,"
+            " updated_at=? where id=?",
+            (dev_value, test_value, gate_value, now(), ticket_id),
         )
         self.con.commit()
         return self.get(ticket_id)
@@ -908,13 +962,8 @@ class TicketStore:
         return self.get(ticket_id)
 
     def clear_verifier(self, ticket_id: str) -> dict:
-        """Forget the thread of an attempt, keeping the attempt counter for the retry budget."""
-        self.con.execute(
-            "update tickets set verify_thread_id='', verify_run_id='', verify_verdict='',"
-            " verify_findings='', verify_started_at='', verify_finished_at='', verify_baseline='',"
-            " updated_at=? where id=?",
-            (now(), ticket_id),
-        )
+        """Forget the reviewer/result of an attempt, keeping attempt counters for retry budgets."""
+        self._clear_verification(ticket_id, clear_reviewer=True)
         self.con.commit()
         return self.get(ticket_id)
 
@@ -1039,16 +1088,81 @@ class TicketStore:
         return self.get(ticket_id)
 
     def set_verification_result(self, ticket_id: str, result: str, detail: str = "") -> dict:
-        """Record PASS/FAIL/BLOCKED from a verification skill or flow (not reviewer ACCEPT)."""
+        """Record a manual PASS/FAIL/BLOCKED from the CLI/skill (not reviewer ACCEPT)."""
         try:
             outcome = policy.validate_verification_result(result)
         except ValueError as exc:
             raise TicketError(str(exc)) from exc
+        clean_detail = strip_control(detail or "")[:4000]
+        stamp = now()
         self.con.execute(
-            "update tickets set verify_result=?, verify_result_detail=?, updated_at=? where id=?",
-            (outcome, str(detail or "")[:4000], now(), ticket_id),
+            "update tickets set verify_result=?, verify_result_detail=?, verify_result_source='manual',"
+            " verify_result_baseline='', verify_result_at=?, verify_result_command='',"
+            " verify_result_exit_code=-1, verify_result_duration_ms=-1, verify_result_output='',"
+            " updated_at=? where id=?",
+            (outcome, clean_detail, stamp, stamp, ticket_id),
         )
-        self._event(ticket_id, "verify-result", f"{outcome}: {str(detail or '')[:180]}")
+        self._event(ticket_id, "verify-result",
+                    f"{outcome} (manual): {clean_detail[:180]}")
+        self.con.commit()
+        return self.get(ticket_id)
+
+    def record_host_verification(
+        self, ticket_id: str, result: str, *, detail: str = "", baseline: str = "",
+        command: str = "", exit_code: int = -1, duration_ms: int = -1, output: str = "",
+    ) -> dict:
+        """Record the watcher's host gate result, anchored to the reviewed tree.
+
+        Host PASS/FAIL requires a reviewer ACCEPT and a baseline equal to the reviewer's
+        tree fingerprint. BLOCKED may carry an empty baseline when the prerequisite is
+        missing. Manual callers use set_verification_result instead.
+        """
+        try:
+            outcome = policy.validate_verification_result(result)
+        except ValueError as exc:
+            raise TicketError(str(exc)) from exc
+        baseline = str(baseline or "").strip()
+        command = strip_control(command or "").strip()
+        clean_detail = strip_control(detail or "")[:4000]
+        clean_output = strip_control(output or "").strip()[:4000]
+        ticket = self.get(ticket_id)
+        exit_value = int(exit_code)
+        duration_value = int(duration_ms)
+        if outcome in ("PASS", "FAIL"):
+            if str(ticket.get("verify_verdict") or "").strip().upper() != "ACCEPT":
+                raise TicketError("host verification requires an accepted independent review")
+            if not str(ticket.get("verify_run_id") or "").strip():
+                raise TicketError("host verification requires the reviewer run anchor")
+            reviewed = str(ticket.get("verify_baseline") or "").strip()
+            if not baseline or not reviewed or baseline != reviewed:
+                raise TicketError("host verification result is not anchored to the reviewed tree")
+            owned, owned_reason = policy.repo_owned_test_command(ticket)
+            if not owned:
+                raise TicketError(f"host verification requires a repo-owned command: {owned_reason}")
+            if not command:
+                raise TicketError("host verification command is required")
+            if exit_value < 0:
+                raise TicketError("host verification exit code is required")
+            if duration_value < 0:
+                raise TicketError("host verification duration is required")
+            if outcome == "PASS" and exit_value != 0:
+                raise TicketError("host verification PASS requires exit code 0")
+            if outcome == "FAIL" and exit_value == 0:
+                raise TicketError("host verification FAIL requires a non-zero exit code")
+        stamp = now()
+        reset_gate = ", verify_gate_attempts=0" if outcome == "PASS" else ""
+        self.con.execute(
+            "update tickets set verify_result=?, verify_result_detail=?, verify_result_source='host',"
+            " verify_result_baseline=?, verify_result_at=?, verify_result_command=?,"
+            " verify_result_exit_code=?, verify_result_duration_ms=?, verify_result_output=?,"
+            f" updated_at=?{reset_gate} where id=?",
+            (
+                outcome, clean_detail, baseline, stamp, command,
+                exit_value, duration_value, clean_output, stamp, ticket_id,
+            ),
+        )
+        self._event(ticket_id, "verify-result",
+                    f"{outcome} (host): {clean_detail[:180]}")
         self.con.commit()
         return self.get(ticket_id)
 
@@ -1473,6 +1587,14 @@ class TicketStore:
         except (OSError, TicketError, ValueError):
             return None
 
+    @staticmethod
+    def _verification_label(ticket: dict) -> str:
+        result = str(ticket.get("verify_result") or "").strip().upper()
+        if not result:
+            return "not recorded"
+        source = str(ticket.get("verify_result_source") or "").strip().lower()
+        return f"{result} · {source}" if source else result
+
     def report_facts(self, ticket: dict) -> list[tuple[str, str, bool]]:
         """(label, value, monospace) for the header, in one place for both renderers."""
         config = self._config_optional()
@@ -1491,8 +1613,7 @@ class TicketStore:
             ("Priority", str(ticket["priority"]), False),
             ("Risk tier", effective_risk, True),
             ("Trust level", effective_trust, True),
-            ("Verification", (ticket.get("verify_result") or "not recorded").upper()
-             if ticket.get("verify_result") else "not recorded", True),
+            ("Verification", self._verification_label(ticket), True),
             ("Created", ticket["created_at"], False),
             ("Updated", ticket["updated_at"], False),
         ]
@@ -1685,10 +1806,19 @@ class TicketStore:
                 f"- **Test result**: {'PASS' if test.get('passed') else 'not PASS'}",
                 f"- **Commit**: `{commit.get('sha') or '-'}`",
                 f"- **Verification result**: {result.get('result') or 'not recorded'}",
+                f"- **Verification source**: {result.get('source') or 'not recorded'}",
+                f"- **Verification command**: `{result.get('command') or '-'}`",
+                f"- **Verification exit / duration**: "
+                f"{result.get('exit_code') if result.get('exit_code') is not None else 'not recorded'} / "
+                f"{str(result.get('duration_ms')) + ' ms' if result.get('duration_ms') is not None else 'not recorded'}",
+                f"- **Verification baseline**: `{result.get('baseline') or '-'}`",
+                f"- **Verification recorded**: {result.get('recorded_at') or '-'}",
                 f"- **Reviewer**: {result.get('reviewer_verdict') or 'not decided'}"
                 f" ({result.get('reviewer_provider') or '?'} / {result.get('reviewer_model') or '?'})",
                 f"- **Eval**: {evaluation.get('result') or 'not required/recorded'}",
             ]
+            if result.get("output"):
+                lines += ["", "#### Verification output", "", "```", result["output"], "```"]
             artifacts = manifest.get("artifacts") or []
             if artifacts:
                 lines += ["", "| Kind | Path | SHA-256 | Produced by |", "|---|---|---|---|"]
@@ -1802,11 +1932,20 @@ class TicketStore:
                 f"<dt>Test result</dt><dd>{'PASS' if test.get('passed') else 'not PASS'}</dd>",
                 f"<dt>Commit</dt><dd><code>{esc(commit.get('sha') or '-')}</code></dd>",
                 f"<dt>Verification result</dt><dd>{esc(result.get('result') or 'not recorded')}</dd>",
+                f"<dt>Verification source</dt><dd>{esc(result.get('source') or 'not recorded')}</dd>",
+                f"<dt>Verification command</dt><dd><code>{esc(result.get('command') or '-')}</code></dd>",
+                f"<dt>Verification exit / duration</dt><dd>"
+                f"{esc(str(result.get('exit_code')) if result.get('exit_code') is not None else 'not recorded')} / "
+                f"{esc(str(result.get('duration_ms')) + ' ms' if result.get('duration_ms') is not None else 'not recorded')}</dd>",
+                f"<dt>Verification baseline</dt><dd><code>{esc(result.get('baseline') or '-')}</code></dd>",
+                f"<dt>Verification recorded</dt><dd>{esc(result.get('recorded_at') or '-')}</dd>",
                 f"<dt>Reviewer</dt><dd>{esc(result.get('reviewer_verdict') or 'not decided')} "
                 f"({esc(result.get('reviewer_provider') or '?')} / {esc(result.get('reviewer_model') or '?')})</dd>",
                 f"<dt>Eval</dt><dd>{esc(evaluation.get('result') or 'not required/recorded')}</dd>",
                 "</dl>",
             ]
+            if result.get("output"):
+                evidence += ["<h4>Verification output</h4>", f"<pre>{esc(result['output'])}</pre>"]
             artifacts = manifest.get("artifacts") or []
             if artifacts:
                 evidence.append(

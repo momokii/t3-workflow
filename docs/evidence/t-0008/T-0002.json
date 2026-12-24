@@ -1,0 +1,72 @@
+{
+  "artifacts": [],
+  "auto_merge": {
+    "detail": "GitHub auto-merge requested after required checks",
+    "pull_request_number": 2,
+    "pull_request_url": "https://github.com/momokii/t3-workflow-pilot-20261222/pull/2",
+    "status": "requested"
+  },
+  "ci": null,
+  "commit": {
+    "branch": "ticket/t-0002-t-0008-live-probe-2-subtract-helper-with",
+    "change_recorded": true,
+    "changed_files": [
+      {
+        "path": ".gitignore",
+        "status": "A"
+      },
+      {
+        "path": "calc.py",
+        "status": "M"
+      },
+      {
+        "path": "tests/test_calc.py",
+        "status": "M"
+      }
+    ],
+    "compare_url": "https://github.com/momokii/t3-workflow-pilot-20261222/compare/main...ticket/t-0002-t-0008-live-probe-2-subtract-helper-with?expand=1",
+    "sha": "8bfd6996af4b96f18ab71677718488d36ddef7ea",
+    "start_sha": "c0ccee3a7a0fe4ab8ee39ed8f51a8d7a0b25dff0",
+    "stat": ".gitignore         | 2 ++\n calc.py            | 4 ++++\n tests/test_calc.py | 5 ++++-\n 3 files changed, 10 insertions(+), 1 deletion(-)"
+  },
+  "eval": {
+    "report_path": "",
+    "result": ""
+  },
+  "feature_map": null,
+  "generated_at": "2026-12-22T05:40:04.488066+00:00",
+  "quality_artifacts": [],
+  "schema": 1,
+  "test": {
+    "passed": true,
+    "proof": "[PASS] 2026-12-22T05:39:37.200538+00:00\ntest_add (test_calc.CalcTests.test_add) ... ok\ntest_subtract (test_calc.CalcTests.test_subtract) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK"
+  },
+  "ticket": {
+    "id": "T-0002",
+    "project": "/home/kelanach/Public/main-linux-kelanach/code-berkah-titipan-tuhan/code/personal_prjct/t3-workflow-pilot-20261222",
+    "risk_reasons": [],
+    "risk_tier": "low",
+    "status": "done",
+    "title": "T-0008 live probe 2: subtract helper with repo-owned test",
+    "trust_level": "T2"
+  },
+  "verification": {
+    "attempt": 1,
+    "detail": "T-0008 live probe 2: repo-owned command exited 0 (see proof)",
+    "findings": "Skills used: `code-review` (spec/standards axes), `verification-before-completion`.\nFindings:\n- `calc.py:6-7` — `subtract(a, b)` correctly returns `a - b` with matching type hints and style to `add`.\n- `tests/test_calc.py:14-15` — repo-owned unit test exercises `subtract(5, 3) == 2`, imported alongside `add`.\n- `.gitignore:1-2` — includes `__pycache__/` and `*.pyc`, satisfying the ticket.\n- Fresh verification with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: 2 tests ran, OK (exit 0).\n- No scope creep, no standards violations, no missing requirements.",
+    "infra_attempts": 0,
+    "result": "PASS",
+    "reviewer_model": "opencode-go/deepseek-v4.1-flash",
+    "reviewer_provider": "pi",
+    "reviewer_run": "run:thread:mcp%3Aa152cab6-4f2b-4c95-8d91-d3033ddc1a45:ordinal:1",
+    "reviewer_thread": "mcp:a152cab6-4f2b-4c95-8d91-d3033ddc1a45",
+    "reviewer_verdict": "ACCEPT",
+    "tree_fingerprint": "237fff7d579f20734a3f3506c27537044498864a5c91a1f9516f47fc819bc4b9"
+  },
+  "verify_command": {
+    "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v",
+    "discovery": 0,
+    "reason": "",
+    "repo_owned": true
+  }
+}

@@ -59,14 +59,24 @@ schema or state machine → `docs/architecture.md`, procedures → `docs/operati
 14. **Risk × trust gates auto-merge, never auto-deploy.** High-risk/protected paths never auto-merge;
     low requires T2+, medium T3+; `release.autoMerge.enabled` is off by default. The gate also
     requires a repo-owned `test_cmd` (never auto-discovery), `[PASS]` proof, a recorded release
-    commit/change set, verification result `PASS`, reviewer `VERDICT: ACCEPT` anchored to a run/tree,
-    and eval PASS for skill/rule/feature-map changes. Auto-merge is requested through GitHub's own auto-merge (`gh pr merge --auto`), never a
+    commit/change set, host-sourced verification result `PASS` anchored to the reviewed tree,
+    reviewer `VERDICT: ACCEPT` anchored to a run/tree, and eval PASS for skill/rule/feature-map
+    changes. Auto-merge is requested through GitHub's own auto-merge (`gh pr merge --auto`), never a
     direct base push or local merge. There is no deploy step.
 15. **Evidence is structured and honest.** The manifest records commit/files, proof, verification,
     reviewer, eval and artifact paths/hashes; missing artifacts get no hash, and prose agent stays
     in Result. Never hand-edit reports/evidence or claim a 10/10 eval is certification.
-16. **Verification has three honest verdicts.** `PASS|FAIL|BLOCKED`; BLOCKED never counts as PASS,
-    and release refuses `FAIL`/`BLOCKED`. The reviewer ACCEPT/REJECT verdict stays separate.
+16. **Verification has three honest verdicts, recorded by the host gate.** After reviewer
+    `VERDICT: ACCEPT` and before release, the watcher runs the repo-owned `test_cmd` once on the
+    reviewed tree and records source `host`: `PASS` only for exit 0 with unchanged before/after
+    tree fingerprints, `FAIL` for non-zero exit (bounced to dev within `retry.maxTestAttempts`),
+    and `BLOCKED` for missing/auto-discovered commands, missing reviewer/anchor, changed tree,
+    timeout or launch error. `BLOCKED` never counts as PASS; release refuses `FAIL`/`BLOCKED`.
+    `FAIL` uses a dedicated gate budget limited by `retry.maxTestAttempts` (not erased by a
+    passing test or thread sync); `verification.enabled=false` makes stale host PASS ineligible
+    for auto-merge. The reviewer ACCEPT/REJECT verdict stays separate. Manual `tickets/cli.py
+    verify-result` records source `manual` and is never enough for auto-merge; rework clears stale
+    result and reviewer state.
 17. **Blocked tickets keep their evidence.** A blocked move writes the report and evidence manifest;
     reviewer infrastructure failures preserve the sanitized T3 failure class/message and retry only
     within `verification.maxInfraAttempts`; they are never a code ACCEPT or PASS.

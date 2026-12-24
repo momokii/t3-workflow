@@ -1,0 +1,66 @@
+{
+  "artifacts": [],
+  "auto_merge": {
+    "detail": "high risk never auto-merges; protected path .github/pilot-note.txt matches .github/**",
+    "pull_request_number": 3,
+    "pull_request_url": "https://github.com/momokii/t3-workflow-pilot-20261222/pull/3",
+    "status": "skipped"
+  },
+  "ci": null,
+  "commit": {
+    "branch": "ticket/t-0003-t-0008-live-probe-3-protected-path-must-",
+    "change_recorded": true,
+    "changed_files": [
+      {
+        "path": ".github/pilot-note.txt",
+        "status": "A"
+      }
+    ],
+    "compare_url": "https://github.com/momokii/t3-workflow-pilot-20261222/compare/main...ticket/t-0003-t-0008-live-probe-3-protected-path-must-?expand=1",
+    "sha": "c7c93306c9292fc629508cb4c65b49809d9996c2",
+    "start_sha": "30c1505a15d7b1ef91e5b5ffeb6c84dfe80c2af5",
+    "stat": ".github/pilot-note.txt | 1 +\n 1 file changed, 1 insertion(+)"
+  },
+  "eval": {
+    "report_path": "",
+    "result": ""
+  },
+  "feature_map": null,
+  "generated_at": "2026-12-22T05:40:46.225235+00:00",
+  "quality_artifacts": [],
+  "schema": 1,
+  "test": {
+    "passed": true,
+    "proof": "[PASS] 2026-12-22T05:40:27.566728+00:00\ntest_add (test_calc.CalcTests.test_add) ... ok\ntest_subtract (test_calc.CalcTests.test_subtract) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK"
+  },
+  "ticket": {
+    "id": "T-0003",
+    "project": "/home/kelanach/Public/main-linux-kelanach/code-berkah-titipan-tuhan/code/personal_prjct/t3-workflow-pilot-20261222",
+    "risk_reasons": [
+      "protected path .github/pilot-note.txt matches .github/**"
+    ],
+    "risk_tier": "high",
+    "status": "done",
+    "title": "T-0008 live probe 3: protected path must skip auto-merge",
+    "trust_level": "T2"
+  },
+  "verification": {
+    "attempt": 1,
+    "detail": "T-0008 live probe 3: repo-owned command exited 0 (see proof)",
+    "findings": "Skills: `code-review` (two-axis review; adapted for a single trivial untracked file, no sub-agents spawned).\n## Standards\n- `.github/pilot-note.txt:1` — plain single-line note, no code, no standards conflict. No smells applicable.\n- File is untracked (`??`), so `git diff HEAD` is empty; the recorded working-tree state is the change itself, which matches the ticket's stated change set (one file added).\n## Spec\n- Ticket asks for a low-labelled ticket adding `.github/pilot-note.txt` under a protected path (`.github/`) to force high risk and skip auto-merge.\n- `.github/pilot-note.txt` exists (76 bytes) at the protected `.github/` path; content is the synthetic protected-path probe note. Satisfies the spec.\n- No scope creep: no other files modified or created.\n- Recorded test result (host-run `unittest discover -s tests -v`) shows 2/2 tests OK, consistent with a non-code probe change.\nSummary: Standards 0 findings, Spec 0 findings; no blocking issue.",
+    "infra_attempts": 0,
+    "result": "PASS",
+    "reviewer_model": "opencode-go/deepseek-v4.1-flash",
+    "reviewer_provider": "pi",
+    "reviewer_run": "run:thread:mcp%3Aebf6e959-f344-44e0-8ec8-b59cd7a3ab10:ordinal:1",
+    "reviewer_thread": "mcp:ebf6e959-f344-44e0-8ec8-b59cd7a3ab10",
+    "reviewer_verdict": "ACCEPT",
+    "tree_fingerprint": "be941d30fcec1a950ad0a0e592093e50dcaad6604899a213e827c96ad5a5a126"
+  },
+  "verify_command": {
+    "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v",
+    "discovery": 0,
+    "reason": "",
+    "repo_owned": true
+  }
+}

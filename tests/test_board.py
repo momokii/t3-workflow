@@ -656,6 +656,29 @@ class BoardApiTests(unittest.TestCase):
             self.assertNotIn(hidden, ticket)
         self.assertEqual(payload["verification"]["maxAttempts"], 2)
 
+    def test_tickets_expose_host_verification_provenance_but_hide_internal_fields(self) -> None:
+        store = TicketStore(self.db, self.config)
+        store.attach_verifier("T-0001", "rev-1", "run-1", "pi", "m", "tree-b")
+        store.record_verdict("T-0001", "ACCEPT", "ok")
+        store.record_host_verification(
+            "T-0001", "PASS", detail="host verification passed: exit 0 (5 ms)",
+            baseline="tree-b", command="make check", exit_code=0,
+            duration_ms=5, output="secret tail",
+        )
+        store.close()
+        response, raw = self.request("GET", "/api/tickets")
+        self.assertEqual(response.status, 200)
+        ticket = next(item for item in json.loads(raw)["tickets"] if item["id"] == "T-0001")
+        self.assertEqual(ticket["verify_result"], "PASS")
+        self.assertEqual(ticket["verify_result_source"], "host")
+        self.assertEqual(ticket["verify_result_command"], "make check")
+        self.assertEqual(ticket["verify_result_exit_code"], 0)
+        self.assertEqual(ticket["verify_result_duration_ms"], 5)
+        self.assertEqual(ticket["verify_result_detail"], "host verification passed: exit 0 (5 ms)")
+        self.assertTrue(ticket["verify_result_at"])
+        for hidden in ("verify_result_baseline", "verify_result_output", "verify_baseline"):
+            self.assertNotIn(hidden, ticket, hidden)
+
     def test_project_defaults_do_not_fill_the_test_command(self) -> None:
         response, raw = self.request("GET", "/api/tickets")
         payload = json.loads(raw)

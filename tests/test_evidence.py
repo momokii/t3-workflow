@@ -40,12 +40,16 @@ class EvidenceTests(unittest.TestCase):
         self.store.set_release_changes(
             self.ticket["id"], "abc123", [{"status": "M", "path": "app.py"}], "1 file changed",
         )
-        self.store.set_verification_result(self.ticket["id"], "PASS", "fixture verified")
         self.store.set_eval_result(self.ticket["id"], "PASS", "eval.json", "dev+holdout")
         self.store.attach_verifier(
             self.ticket["id"], "rev-1", "run-1", "pi", "opencode-go/judge", "tree-1",
         )
         self.store.record_verdict(self.ticket["id"], "ACCEPT", "looks correct")
+        self.store.record_host_verification(
+            self.ticket["id"], "PASS", detail="host verification passed: exit 0 (12 ms)",
+            baseline="tree-1", command="make check", exit_code=0,
+            duration_ms=12, output="340 tests OK\n",
+        )
 
     def tearDown(self) -> None:
         self.store.close()
@@ -71,6 +75,13 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(manifest["commit"]["sha"], "abc123")
         self.assertEqual(manifest["test"]["passed"], True)
         self.assertEqual(manifest["verification"]["result"], "PASS")
+        self.assertEqual(manifest["verification"]["source"], "host")
+        self.assertEqual(manifest["verification"]["command"], "make check")
+        self.assertEqual(manifest["verification"]["exit_code"], 0)
+        self.assertEqual(manifest["verification"]["duration_ms"], 12)
+        self.assertEqual(manifest["verification"]["baseline"], "tree-1")
+        self.assertTrue(manifest["verification"]["recorded_at"])
+        self.assertIn("340 tests OK", manifest["verification"]["output"])
         self.assertEqual(manifest["verification"]["reviewer_verdict"], "ACCEPT")
         self.assertEqual(manifest["eval"]["result"], "PASS")
         by_kind = {item["kind"]: item for item in manifest["artifacts"]}
@@ -91,9 +102,17 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("### Evidence manifest", markdown)
         self.assertIn("trace.zip", markdown)
         self.assertIn("Verification result", markdown)
+        self.assertIn("Verification source", markdown)
+        self.assertIn("host", markdown)
+        self.assertIn("Verification baseline", markdown)
+        self.assertIn("340 tests OK", markdown)
         sections = {item["id"]: item for item in self.store.report_sections(self.ticket["id"])}
         self.assertIn("Evidence manifest", sections["evidence"]["html"])
         self.assertIn("trace.zip", sections["evidence"]["html"])
+        self.assertIn("Verification source", sections["evidence"]["html"])
+        self.assertIn("host", sections["evidence"]["html"])
+        self.assertIn("Verification output", sections["evidence"]["html"])
+        self.assertIn("340 tests OK", sections["evidence"]["html"])
         self.assertNotIn("Evidence manifest", sections["result"]["html"])
         self.assertTrue(Path(path).exists())
 

@@ -189,7 +189,12 @@ invented when the ticket is not `done` or its branch is already integrated.
 contain build logs, a detailed change set or environment detail. The review is trimmed the same way: a ticket exposes `verify_verdict`, `verify_attempt`, `verify_provider`,
 `verify_model`, `verify_started_at` and `verify_finished_at` so a card can show the outcome, while
 `verify_findings` (reviewer prose), `verify_baseline` (a tree fingerprint) and `verify_run_id` (an internal
-anchor) stay private. The response also carries `verification: {"enabled": bool, "maxAttempts": int}` so the
+anchor) stay private. Verification provenance is exposed separately from the reviewer:
+`verify_result` (`PASS|FAIL|BLOCKED`), `verify_result_detail`, `verify_result_source`
+(`host|manual`), `verify_result_at`, `verify_result_command`, `verify_result_exit_code` and
+`verify_result_duration_ms`; `verify_result_baseline` (internal tree anchor) and
+`verify_result_output` (bulky command tail) stay private and are available in the report/manifest.
+The response also carries `verification: {"enabled": bool, "maxAttempts": int}` so the
 board can render `2/2` without guessing. Use `GET /api/report/<id>` or the CLI to read the findings.
 
 ## GET /api/catalog

@@ -343,25 +343,36 @@ class DocsTests(unittest.TestCase):
         root = ROOT
         e2e = (root / "docs" / "e2e-flow.md").read_text(encoding="utf-8")
         for needle in ("flow-e2e.svg", "flow-states.svg", "flow-next-step.svg", "flow-trust.svg",
-                       "Next step", "nextStep.directBasePush", "verify_result", "deploy"):
+                       "Next step", "nextStep.directBasePush", "verify_result", "deploy",
+                       "Host verification", "source `host`"):
             self.assertIn(needle, e2e)
         architecture = (root / "docs" / "architecture.md").read_text(encoding="utf-8")
         for needle in ("next_steps", "tickets/next_step.py", "Next step stage",
-                       "next-step-worktrees", "temporary worktree"):
+                       "next-step-worktrees", "temporary worktree",
+                       "tickets/verify_gate.py", "Host verification gate",
+                       "verify_result_source", "verify_result_baseline"):
             self.assertIn(needle, architecture)
         api = (root / "docs" / "api.md").read_text(encoding="utf-8")
         for needle in ("GET /api/tickets/<id>/next-steps", "POST /api/tickets/<id>/next-steps",
-                       "next_step_available", "next_step_reason", "confirmation_phrase"):
+                       "next_step_available", "next_step_reason", "confirmation_phrase",
+                       "verify_result_source", "verify_result_command", "verify_result_duration_ms"):
             self.assertIn(needle, api)
         operations = (root / "docs" / "operations.md").read_text(encoding="utf-8")
-        for needle in ("next-step-worktrees", "next-step-N.md", "not yet copied into backup snapshots",
-                       "T-0011", "Next step runs"):
+        for needle in ("next-step-worktrees", "next-step-N.md", "evidence-YYYYMMDD-HHMMSS",
+                       "five stamp-matched paths", "Next step runs", "host verification BLOCKED",
+                       "host verification failed"):
             self.assertIn(needle, operations)
         guide = (root / "board" / "static" / "guide.html").read_text(encoding="utf-8")
         for needle in ("flow-e2e.svg", "flow-states.svg", "flow-next-step.svg", "flow-trust.svg",
                        "next-step.png", "next-step-followup.png", "nextStep.directBasePush",
-                       "not yet included", "auto-merge"):
+                       "five families", "auto-merge", "Host verification PASS / FAIL / BLOCKED",
+                       "host-sourced verification"):
             self.assertIn(needle, guide)
+        self.assertNotIn("currently CLI-manual", guide)
+        self.assertNotIn("verify_result</code> is still manual today", guide)
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        for needle in ("host verification", "spec/SPEC-verify-gate.md", "source `manual`"):
+            self.assertIn(needle, readme)
         self.assertNotIn("Release stops at a pushed branch, a compare link and", guide)
         usage = (root / "docs" / "usage.md").read_text(encoding="utf-8")
         for needle in ("next_steps", "next-step-N.md", "nextStep.directBasePush", "Next step unavailable"):
