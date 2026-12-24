@@ -247,10 +247,16 @@ after approval.
 - `tickets/verify_gate.py` runs the repo-owned `test_cmd` after reviewer `ACCEPT` and before
   release, checks the tree fingerprint before/after (including `git diff --binary HEAD` so content
   edits to dirty files move it), and returns PASS/FAIL/BLOCKED with sanitized, bounded output.
-- Additive ticket columns record result detail/source/baseline/at/command/exit/duration/output.
-  `TicketStore.record_host_verification()` is host-only and requires an accepted reviewer, run and
-  matching baseline for PASS/FAIL; `set_verification_result()` remains manual. New reviewer starts,
-  `clear_verifier`, claims and moves back to backlog/ready/in-progress/testing clear stale state.
+- Additive ticket columns record result detail/source/baseline/at/command/exit/duration/output,
+  plus `verify_gate_attempts` for the dedicated host-FAIL budget (`retry.maxTestAttempts`). The
+  counter survives test/thread resets and resets on host PASS or return to backlog/ready.
+  `TicketStore.record_host_verification()` is host-only and validates an accepted reviewer, run
+  anchor, matching baseline, repo-owned non-empty command, actual exit/duration and PASS/FAIL exit
+  semantics; `set_verification_result()` remains manual. New reviewer starts, `clear_verifier`,
+  claims and moves back to backlog/ready/in-progress/testing clear stale state.
+- `project_fingerprint()` hashes HEAD, status, tracked diff and untracked file content; any git or
+  read failure returns empty and fails closed. `verification.enabled=false` refuses auto-merge even
+  with a stale host PASS.
 - `watcher.host_verification_gate()` records the outcome; PASS releases, FAIL bounces findings
   within `retry.maxTestAttempts` then blocks, BLOCKED blocks with report/evidence. An already
   recorded host PASS is reused only while the tree still matches; manual CLI PASS never satisfies

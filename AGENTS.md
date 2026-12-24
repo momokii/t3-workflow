@@ -72,9 +72,11 @@ schema or state machine → `docs/architecture.md`, procedures → `docs/operati
     tree fingerprints, `FAIL` for non-zero exit (bounced to dev within `retry.maxTestAttempts`),
     and `BLOCKED` for missing/auto-discovered commands, missing reviewer/anchor, changed tree,
     timeout or launch error. `BLOCKED` never counts as PASS; release refuses `FAIL`/`BLOCKED`.
-    The reviewer ACCEPT/REJECT verdict stays separate. Manual `tickets/cli.py verify-result`
-    records source `manual` and is never enough for auto-merge; rework clears stale result and
-    reviewer state.
+    `FAIL` uses a dedicated gate budget limited by `retry.maxTestAttempts` (not erased by a
+    passing test or thread sync); `verification.enabled=false` makes stale host PASS ineligible
+    for auto-merge. The reviewer ACCEPT/REJECT verdict stays separate. Manual `tickets/cli.py
+    verify-result` records source `manual` and is never enough for auto-merge; rework clears stale
+    result and reviewer state.
 17. **Blocked tickets keep their evidence.** A blocked move writes the report and evidence manifest;
     reviewer infrastructure failures preserve the sanitized T3 failure class/message and retry only
     within `verification.maxInfraAttempts`; they are never a code ACCEPT or PASS.

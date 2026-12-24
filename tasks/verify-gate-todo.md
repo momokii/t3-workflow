@@ -30,5 +30,9 @@
 - `python3 -m unittest tests.test_verify_gate -v` → 30 tests OK (pure gate, store, policy/watcher
   wiring, API/report/evidence assertions).
 - `python3 -m unittest tests.test_release tests.test_evidence tests.test_policy tests.test_gate_store tests.test_cli_gate tests.test_board -v` → green after updating manual/host fixtures.
-- `make check` → 450 tests OK (skipped=2) + 27 bridge tests OK at implementation; final check recorded
-  in the implementation commit/report.
+- `make check` → 456 tests OK (skipped=2) + 27 bridge tests OK after review fixes.
+- Code-review findings fixed: dedicated `verify_gate_attempts` budget survives thread/test resets;
+  fingerprint hashes untracked content and returns empty on git/read failure; policy refuses stale
+  host PASS when `verification.enabled=false`; `record_host_verification` rejects PASS/FAIL with
+  bad exit/duration/command/run/baseline; pre-command fingerprint errors fail closed; real-shell
+  PASS/FAIL test added; docs/spec as-built notes updated.

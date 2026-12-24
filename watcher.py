@@ -742,21 +742,43 @@ def verification_settings(config: dict) -> dict:
     return settings
 
 
-def project_fingerprint(path: str) -> str:
-    """A cheap identity of what the reviewer is looking at: HEAD plus the dirty tree.
+def _untracked_digest(target: Path) -> str | None:
+    try:
+        digest = hashlib.sha256()
+        if target.is_symlink():
+            digest.update(os.readlink(target).encode("utf-8", "surrogateescape"))
+        elif target.is_file():
+            with target.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(65536), b""):
+                    digest.update(chunk)
+        else:
+            digest.update(b"<non-file>")
+        return digest.hexdigest()
+    except OSError:
+        return None
 
-    Verification runs in the project folder, so the reviewer can see exactly the work the
-    release stage will commit. The price is that it could also change that work; comparing
-    this fingerprint before and after is how the verdict stays evidence. Tracked changes use
-    `git diff --binary HEAD` so content edits to an already-dirty file still move the hash.
+
+def project_fingerprint(path: str) -> str:
+    """Identity of the reviewed tree: HEAD, status, tracked diff and untracked content.
+
+    Verification runs in the project folder, so the reviewer and host gate must anchor to
+    the exact content the release stage will commit. Any git failure or unreadable untracked
+    file returns "", which fails closed in the review/host gate instead of a stable fake hash.
     """
     code, head = _git(["rev-parse", "HEAD"], path)
     code_status, status = _git(["status", "--porcelain=v1", "-uall"], path)
     code_diff, diff = _git(["diff", "--binary", "HEAD"], path)
+    code_untracked, untracked = _git(["ls-files", "--others", "--exclude-standard"], path)
+    if any(code != 0 for code in (code, code_status, code_diff, code_untracked)):
+        return ""
+    entries: list[str] = []
+    for relative in sorted(line for line in untracked.splitlines() if line):
+        digest = _untracked_digest(Path(path) / relative)
+        if digest is None:
+            return ""
+        entries.append(f"{relative}\0{digest}")
     payload = "\n".join((
-        head if code == 0 else "",
-        status if code_status == 0 else "",
-        diff if code_diff == 0 else "",
+        head, status, diff, "\n".join(entries),
     ))
     return hashlib.sha256(payload.encode()).hexdigest()
 
@@ -1160,8 +1182,8 @@ def host_verification_gate(store: TicketStore, ticket: dict, config: dict,
 
     retry = retry_settings(config)
     limit = max(1, int(retry["maxTestAttempts"]))
-    attempts = int(ticket.get("test_attempts") or 0) + 1
-    store.set_attempts(ticket["id"], test=attempts)
+    attempts = int(ticket.get("verify_gate_attempts") or 0) + 1
+    store.set_attempts(ticket["id"], verify_gate=attempts)
     if attempts >= limit:
         reason = f"host verification failed ({attempts}/{limit} attempts); see evidence"
         store.move(ticket["id"], "blocked", reason)

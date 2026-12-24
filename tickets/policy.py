@@ -248,6 +248,8 @@ def auto_merge_decision(ticket: dict, files: list | tuple | None, config: dict,
     reasons: list[str] = []
     if not enabled:
         reasons.append("release.autoMerge.enabled is false")
+    if not bool((config.get("verification") or {}).get("enabled", True)):
+        reasons.append("verification.enabled is false")
     if not bool((release.get("pullRequest") or {}).get("enabled", False)):
         reasons.append("release.pullRequest.enabled is false")
     if risk.tier == "high":

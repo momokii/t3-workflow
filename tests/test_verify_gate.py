@@ -336,12 +336,50 @@ class StoreVerificationTests(unittest.TestCase):
                 tid, "NOPE", detail="ok", baseline="tree-1", command="make check",
                 exit_code=0, duration_ms=1, output="",
             )
+        # PASS/FAIL need a repo-owned non-empty command, actual exit code, duration and run anchor.
+        self.store.record_verdict(tid, "ACCEPT", "ok again")
+        for kwargs in (
+            {"exit_code": 1, "duration_ms": 1, "command": "make check"},
+            {"exit_code": 0, "duration_ms": 1, "command": ""},
+            {"exit_code": 0, "duration_ms": -1, "command": "make check"},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(TicketError):
+                self.store.record_host_verification(
+                    tid, "PASS", detail="bad", baseline="tree-1", output="", **kwargs,
+                )
+        with self.assertRaises(TicketError):
+            self.store.record_host_verification(
+                tid, "FAIL", detail="bad", baseline="tree-1", command="make check",
+                exit_code=0, duration_ms=1, output="",
+            )
+        with self.assertRaises(TicketError):
+            self.store.record_host_verification(
+                tid, "FAIL", detail="bad", baseline="tree-1", command="",
+                exit_code=1, duration_ms=1, output="",
+            )
+        self.store.con.execute("update tickets set verify_run_id='' where id=?", (tid,))
+        self.store.con.commit()
+        with self.assertRaises(TicketError):
+            self.store.record_host_verification(
+                tid, "PASS", detail="bad", baseline="tree-1", command="make check",
+                exit_code=0, duration_ms=1, output="",
+            )
         blocked = self.store.record_host_verification(
             tid, "BLOCKED", detail="no repo-owned verification command",
             baseline="tree-1", command="", exit_code=-1, duration_ms=-1, output="",
         )
         self.assertEqual(blocked["verify_result"], "BLOCKED")
         self.assertEqual(blocked["verify_result_source"], "host")
+
+        # A host PASS resets the dedicated host-gate retry counter.
+        self.store.set_attempts(tid, verify_gate=2)
+        self.store.attach_verifier(tid, "rev-3", "run-3", "pi", "opencode-go/test", "tree-1")
+        self.store.record_verdict(tid, "ACCEPT", "ok again")
+        passed = self.store.record_host_verification(
+            tid, "PASS", detail="ok", baseline="tree-1", command="make check",
+            exit_code=0, duration_ms=1, output="",
+        )
+        self.assertEqual(passed["verify_gate_attempts"], 0)
 
     def test_new_reviewer_start_and_clear_verifier_invalidate_results(self) -> None:
         ticket = self._reviewed()
@@ -428,6 +466,7 @@ class StoreVerificationTests(unittest.TestCase):
             self.assertEqual(row["verify_result_exit_code"], -1)
             self.assertEqual(row["verify_result_duration_ms"], -1)
             self.assertEqual(row["verify_result_output"], "")
+            self.assertEqual(row["verify_gate_attempts"], 0)
         finally:
             store.close()
 
@@ -615,7 +654,8 @@ class WatcherGateTests(unittest.TestCase):
         self.assertIn("in-progress", message)
         stored = self.store.get(ticket["id"])
         self.assertEqual(stored["status"], "in-progress")
-        self.assertEqual(stored["test_attempts"], 1)
+        self.assertEqual(stored["verify_gate_attempts"], 1)
+        self.assertEqual(stored["test_attempts"], 0)
         self.assertEqual(stored["verify_result"], "")
         self.assertEqual(stored["verify_result_source"], "")
         self.assertEqual(stored["verify_verdict"], "")
@@ -627,16 +667,25 @@ class WatcherGateTests(unittest.TestCase):
         self.assertTrue(any(e["kind"] == "verify-result" and "FAIL" in e["detail"]
                             for e in events))
 
-        exhausted_ticket = self._reviewed()
-        self.store.set_attempts(exhausted_ticket["id"], test=1)
-        exhausted_ticket = self.store.get(exhausted_ticket["id"])
+        # Simulate the real dev -> test pass -> review cycle: reset_attempts() and a clean
+        # test must not erase the host gate budget; the second host FAIL blocks at 2/2.
+        self.store.reset_attempts(ticket["id"])
+        self.store.move(ticket["id"], "testing", "dev fixed")
+        self.store.move(ticket["id"], "review", "test passed")
+        self.store.attach_verifier(
+            ticket["id"], "rev-2", "run-2", "pi", "opencode-go/test",
+            watcher.project_fingerprint(str(self.repo)),
+        )
+        self.store.record_verdict(ticket["id"], "ACCEPT", "second accept")
+        second = self.store.get(ticket["id"])
         runner, calls = self._host_runner(rc=1, stdout="", stderr="still failing\n")
         message = watcher.host_verification_gate(
-            self.store, exhausted_ticket, self.config, runner=runner,
+            self.store, second, self.config, runner=runner,
         )
         self.assertIn("blocked", message)
-        stored = self.store.get(exhausted_ticket["id"])
+        stored = self.store.get(ticket["id"])
         self.assertEqual(stored["status"], "blocked")
+        self.assertEqual(stored["verify_gate_attempts"], 2)
         self.assertEqual(stored["verify_result"], "FAIL")
         self.assertEqual(stored["verify_result_source"], "host")
         self.assertIn("2/2", stored["note"])
@@ -678,6 +727,101 @@ class WatcherGateTests(unittest.TestCase):
         report = self.store.report(ticket["id"])
         self.assertIn("BLOCKED", report)
         self.assertIn("host", report)
+
+    def test_fingerprint_hashes_untracked_content_and_fails_closed_without_git(self) -> None:
+        untracked = self.repo / "untracked-note.txt"
+        untracked.write_text("first\n")
+        before = watcher.project_fingerprint(str(self.repo))
+        self.assertTrue(before)
+        untracked.write_text("second\n")
+        after = watcher.project_fingerprint(str(self.repo))
+        self.assertNotEqual(before, after)
+        self.assertEqual(watcher.project_fingerprint(str(self.tmp)), "")
+
+    def test_host_gate_blocks_when_untracked_content_changes_after_review(self) -> None:
+        untracked = self.repo / "untracked-note.txt"
+        untracked.write_text("reviewed content\n")
+        ticket = self._reviewed()
+        untracked.write_text("changed after review\n")
+        runner, calls = self._host_runner()
+        message = watcher.host_verification_gate(
+            self.store, ticket, self.config, runner=runner,
+        )
+        self.assertIn("blocked", message)
+        stored = self.store.get(ticket["id"])
+        self.assertEqual(stored["status"], "blocked")
+        self.assertEqual(stored["verify_result"], "BLOCKED")
+        self.assertIn("tree changed since review", stored["verify_result_detail"])
+        self.assertEqual(calls, [])
+
+    def test_host_gate_budget_survives_sync_test_and_review_cycle(self) -> None:
+        ticket = self._reviewed(test_cmd="true", attach_dev=True)
+        runner, calls = self._host_runner(rc=1, stderr="first host failure\n")
+        first = watcher.host_verification_gate(
+            self.store, ticket, self.config, runner=runner,
+        )
+        self.assertIn("in-progress", first)
+        self.assertEqual(self.store.get(ticket["id"])["verify_gate_attempts"], 1)
+
+        def sync_runner(command, **kwargs):  # noqa: ARG001
+            if isinstance(command, list) and command[1:3] == ["thread", "show"]:
+                if command[-1] == "100":
+                    body = {
+                        "thread": {"status": "completed", "latestRunId": "run-2"},
+                        "messages": [{"role": "assistant", "runId": "run-2", "text": "fixed"}],
+                    }
+                else:
+                    body = {"thread": {"status": "completed", "latestRunId": "run-2"}}
+                return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
+            raise AssertionError(command)
+
+        watcher.sync_threads(self.store, self.config, runner=sync_runner)
+        self.assertEqual(self.store.get(ticket["id"])["status"], "testing")
+        self.assertEqual(self.store.get(ticket["id"])["verify_gate_attempts"], 1)
+        test_runner = lambda command, **kwargs: subprocess.CompletedProcess(command, 0, "tests pass\n", "")  # noqa: E731
+        watcher.run_test(self.store, self.store.get(ticket["id"]), self.config, runner=test_runner)
+        self.assertEqual(self.store.get(ticket["id"])["status"], "review")
+        self.assertEqual(self.store.get(ticket["id"])["test_attempts"], 0)
+        self.assertEqual(self.store.get(ticket["id"])["verify_gate_attempts"], 1)
+
+        # A real reviewer accept through verification_step; the baseline is recomputed fresh.
+        accept_runner = self._review_runner()
+        watcher.verification_step(
+            self.store, self.store.get(ticket["id"]), self.config, "/bin/true", runner=accept_runner,
+        )
+        handled = watcher.verification_step(
+            self.store, self.store.get(ticket["id"]), self.config, "/bin/true", runner=accept_runner,
+        )
+        self.assertIsNone(handled)
+        self.assertEqual(self.store.get(ticket["id"])["verify_verdict"], "ACCEPT")
+        runner, calls = self._host_runner(rc=1, stderr="second host failure\n")
+        second = watcher.host_verification_gate(
+            self.store, self.store.get(ticket["id"]), self.config, runner=runner,
+        )
+        self.assertIn("blocked", second)
+        stored = self.store.get(ticket["id"])
+        self.assertEqual(stored["status"], "blocked")
+        self.assertEqual(stored["verify_gate_attempts"], 2)
+        self.assertEqual(stored["verify_result"], "FAIL")
+        self.assertIn("2/2", stored["note"])
+
+    @staticmethod
+    def _review_runner():
+        def runner(command, **kwargs):  # noqa: ARG001
+            if isinstance(command, list) and command[1:3] == ["thread", "start"]:
+                return subprocess.CompletedProcess(
+                    command, 0, json.dumps({"threadId": "rev-2", "runId": "run-2"}), "")
+            if isinstance(command, list) and command[1:3] == ["thread", "show"]:
+                body = {
+                    "thread": {"status": "completed", "latestRunId": "run-2", "runCount": 1},
+                    "messages": [
+                        {"role": "assistant", "runId": "run-2", "text": "VERDICT: ACCEPT"},
+                    ],
+                }
+                return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
+            raise AssertionError(command)
+
+        return runner
 
     def test_host_gate_disabled_does_nothing(self) -> None:
         ticket = self._reviewed()

@@ -137,8 +137,10 @@ ticket's repo-owned `test_cmd` on the exact reviewed tree (fingerprint checked b
 
 A new reviewer start, clear, rejection, host FAIL bounce or move back to backlog/ready/in-progress/testing
 clears the current verification result and reviewer verdict, so a stale `PASS`/`ACCEPT` cannot pair with
-a different tree. Manual `tickets/cli.py verify-result` remains available but is stored with source
-`manual` and is never accepted as an auto-merge proof.
+a different tree. The `FAIL` retry budget uses its own `verify_gate_attempts` counter, so a passing
+test/thread sync cannot reset it; it clears on host `PASS` or when the ticket returns to `ready`/`backlog`.
+Manual `tickets/cli.py verify-result` remains available but is stored with source `manual` and is never
+accepted as an auto-merge proof; `verification.enabled=false` also refuses auto-merge for any stale result.
 
 ### When something fails (and how it comes back)
 

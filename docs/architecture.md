@@ -88,6 +88,7 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `verify_result_command` | text | repo-owned command the host gate ran (empty for manual results) |
 | `verify_result_exit_code`, `verify_result_duration_ms` | integer | host command exit code and duration; `-1` means not recorded/unavailable |
 | `verify_result_output` | text | sanitized, bounded tail of the host verification command |
+| `verify_gate_attempts` | integer | dedicated host-gate `FAIL` budget counter; survives thread/test resets, resets on host `PASS` or a return to `backlog`/`ready` |
 | `eval_result`, `eval_report_path` | text | eval gate result and report path for skill/rule/feature-map changes |
 | `evidence_path` | text | structured evidence manifest path |
 | `pull_request_url`, `pull_request_number` | text/integer | PR created through `gh` when enabled |
@@ -279,19 +280,23 @@ false restores the old behaviour: `review` releases directly.
 
 After `VERDICT: ACCEPT` and before `release()`, the watcher runs one host verification pass with
 `tickets/verify_gate.py`. It uses the ticket's repo-owned `test_cmd` (empty or auto-discovered
-command is BLOCKED, never PASS), computes the tree fingerprint (HEAD, status names and
-`git diff --binary HEAD`) before and after the command, and records one outcome with source `host`,
+command is BLOCKED, never PASS), computes the tree fingerprint (HEAD, status names,
+`git diff --binary HEAD` and SHA-256 of untracked file content; any git/read failure returns "")
+before and after the command, and records one outcome with source `host`,
 command, exit code, duration, output tail and the reviewer baseline:
 
 | Outcome | Condition | Watcher action |
 |---|---|---|
 | `PASS` | exit 0, fingerprints equal to the reviewer baseline before and after | record `PASS (host)` and let `release()` run; auto-merge policy requires source `host` and result baseline == `verify_baseline` |
-| `FAIL` | non-zero exit on the unchanged reviewed tree | record `FAIL (host)`, increment `test_attempts`; below `retry.maxTestAttempts` send the sanitized tail to the dev thread, clear stale reviewer/result state and move `in-progress`; at the budget block with report/evidence |
+| `FAIL` | non-zero exit on the unchanged reviewed tree | record `FAIL (host)`, increment dedicated `verify_gate_attempts`; below `retry.maxTestAttempts` send the sanitized tail to the dev thread, clear stale reviewer/result state and move `in-progress`; at the budget block with report/evidence. The counter survives test/thread resets and resets only on host PASS or return to ready/backlog |
 | `BLOCKED` | missing/auto-discovered command, missing reviewer ACCEPT/run/baseline, tree changed before or during the command, timeout or launch error | record `BLOCKED (host)` and block with report/evidence; never `PASS` |
 
 An already recorded host `PASS` is reused only while the reviewed tree still matches the recorded
 baseline; otherwise the gate runs again and blocks on a moved tree. Manual `verify-result` records
-source `manual` (baseline empty, command/exit/duration empty/`-1`) and is never enough for auto-merge.
+source `manual` (baseline empty, command/exit/duration empty/`-1`) and is never enough for auto-merge;
+`verification.enabled=false` also makes any stale host PASS ineligible. `record_host_verification()`
+rejects PASS with a non-zero exit or missing command, actual exit/duration, repo-owned command,
+reviewer run anchor or matching baseline.
 New reviewer starts, `clear_verifier`, claims and moves to `backlog|ready|in-progress|testing` clear
 the current result and reviewer verdict while events keep the old `verify-result`/`verify-accept`
 history. `verify_result_output` and `verify_result_baseline` stay internal; reports and the evidence

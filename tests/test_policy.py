@@ -194,6 +194,15 @@ class MatrixTests(unittest.TestCase):
         )
         self.assertTrue(auto_merge_decision(ticket(), [], cfg).allowed)
 
+    def test_disabled_verification_blocks_auto_merge_even_with_stale_host_pass(self) -> None:
+        cfg = config(verification={"enabled": False})
+        decision = auto_merge_decision(ticket(), [], cfg)
+        self.assertFalse(decision.allowed)
+        self.assertTrue(any("verification.enabled is false" in reason for reason in decision.reasons),
+                        decision.reasons)
+        cfg_on = config(verification={"enabled": True})
+        self.assertTrue(auto_merge_decision(ticket(), [], cfg_on).allowed)
+
     def test_eval_change_requires_passing_eval(self) -> None:
         cfg = config()
         files = [{"path": "skills/verify/SKILL.md"}]

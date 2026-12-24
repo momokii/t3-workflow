@@ -207,6 +207,7 @@ MIGRATIONS = [
     ("tickets", "verify_result_exit_code", "integer not null default -1"),
     ("tickets", "verify_result_duration_ms", "integer not null default -1"),
     ("tickets", "verify_result_output", "text not null default ''"),
+    ("tickets", "verify_gate_attempts", "integer not null default 0"),
     ("tickets", "eval_result", "text not null default ''"),
     ("tickets", "eval_report_path", "text not null default ''"),
     ("tickets", "evidence_path", "text not null default ''"),
@@ -617,6 +618,10 @@ class TicketStore:
         )
         if status in ("backlog", "ready", "in-progress", "testing"):
             self._clear_verification(ticket_id, clear_reviewer=True)
+        if status in ("backlog", "ready"):
+            self.con.execute(
+                "update tickets set verify_gate_attempts=0 where id=?", (ticket_id,)
+            )
         kind = "moved" if allowed else "forced"
         clean_note = strip_control(note)
         self._event(ticket_id, kind, f"{ticket['status']} → {status} {clean_note}".strip())
@@ -850,13 +855,19 @@ class TicketStore:
         self.con.commit()
         return self.get(ticket_id)
 
-    def set_attempts(self, ticket_id: str, *, dev: int | None = None, test: int | None = None) -> dict:
+    def set_attempts(self, ticket_id: str, *, dev: int | None = None, test: int | None = None,
+                     verify_gate: int | None = None) -> dict:
         ticket = self.get(ticket_id)
         dev_value = int(ticket.get("dev_attempts") or 0) if dev is None else int(dev)
         test_value = int(ticket.get("test_attempts") or 0) if test is None else int(test)
+        gate_value = (
+            int(ticket.get("verify_gate_attempts") or 0) if verify_gate is None
+            else max(0, int(verify_gate))
+        )
         self.con.execute(
-            "update tickets set dev_attempts=?, test_attempts=?, updated_at=? where id=?",
-            (dev_value, test_value, now(), ticket_id),
+            "update tickets set dev_attempts=?, test_attempts=?, verify_gate_attempts=?,"
+            " updated_at=? where id=?",
+            (dev_value, test_value, gate_value, now(), ticket_id),
         )
         self.con.commit()
         return self.get(ticket_id)
@@ -1115,21 +1126,39 @@ class TicketStore:
         clean_detail = strip_control(detail or "")[:4000]
         clean_output = strip_control(output or "").strip()[:4000]
         ticket = self.get(ticket_id)
+        exit_value = int(exit_code)
+        duration_value = int(duration_ms)
         if outcome in ("PASS", "FAIL"):
             if str(ticket.get("verify_verdict") or "").strip().upper() != "ACCEPT":
                 raise TicketError("host verification requires an accepted independent review")
+            if not str(ticket.get("verify_run_id") or "").strip():
+                raise TicketError("host verification requires the reviewer run anchor")
             reviewed = str(ticket.get("verify_baseline") or "").strip()
             if not baseline or not reviewed or baseline != reviewed:
                 raise TicketError("host verification result is not anchored to the reviewed tree")
+            owned, owned_reason = policy.repo_owned_test_command(ticket)
+            if not owned:
+                raise TicketError(f"host verification requires a repo-owned command: {owned_reason}")
+            if not command:
+                raise TicketError("host verification command is required")
+            if exit_value < 0:
+                raise TicketError("host verification exit code is required")
+            if duration_value < 0:
+                raise TicketError("host verification duration is required")
+            if outcome == "PASS" and exit_value != 0:
+                raise TicketError("host verification PASS requires exit code 0")
+            if outcome == "FAIL" and exit_value == 0:
+                raise TicketError("host verification FAIL requires a non-zero exit code")
         stamp = now()
+        reset_gate = ", verify_gate_attempts=0" if outcome == "PASS" else ""
         self.con.execute(
             "update tickets set verify_result=?, verify_result_detail=?, verify_result_source='host',"
             " verify_result_baseline=?, verify_result_at=?, verify_result_command=?,"
             " verify_result_exit_code=?, verify_result_duration_ms=?, verify_result_output=?,"
-            " updated_at=? where id=?",
+            f" updated_at=?{reset_gate} where id=?",
             (
                 outcome, clean_detail, baseline, stamp, command,
-                int(exit_code), int(duration_ms), clean_output, stamp, ticket_id,
+                exit_value, duration_value, clean_output, stamp, ticket_id,
             ),
         )
         self._event(ticket_id, "verify-result",
