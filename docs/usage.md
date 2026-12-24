@@ -315,19 +315,26 @@ so that is not called stale until 2 000 seconds. Otherwise it turns amber with `
 intervals, and its tooltip carries the last message. **Check now** runs `watcher.py --once` immediately
 (the claim is atomic, so it cannot double-start a ticket) and shows its last line.
 
-A card shows the id, a two-line title, the project, p1/p2 priority and only exceptions (blocked reason,
-pending approval, failed/rejected review, verification failure or missing project). The title opens the
-report; one context action is visible (**Move** with only state-machine transitions, **Retry** for
-blocked, **Live** while a thread runs, **History** once done), and **More actions** holds the report,
-thread details, Edit, Force move…, Delete and the normal metadata (priority/profile/risk/verification).
+A card shows the id, a two-line title, the project, p1/p2 priority and exceptions (blocked reason,
+approval required/pending/approved, failed/rejected review, verification failure or missing project).
+Done cards always show an outcome row (`review: … · verify: …`, plus `no thread recorded` when
+applicable) and a Next-step row (active/completed follow-up, available kind or every unavailable
+reason). The title opens the report; one contextual primary is visible: **Move** (allowed transitions),
+**Retry** for blocked, **Live** while a thread runs, **Next step** for a real Done candidate/active run
+(active labels its state), **History** only for Done with a thread and no Next step primary, or
+**Report** for legacy Done without a thread. **More actions** holds the report, thread details, History
+when Next step is primary, Edit on non-Done tickets, Move…/Force move… (Force move also on Done as the
+recorded override), Delete while not working, and metadata. Done is final, so Edit is absent there.
 Delete is offered on backlog, ready, blocked and done tickets — never while a stage holds the ticket —
 always keeps the report and a snapshot, and asks for confirmation. Every card still supports
-drag-and-drop; the Move control is the keyboard/single-pointer alternative. A running card carries a
-stage line (`running the test command…`, `review queued — starting the reviewer…`, `reviewer running · …`,
-or `thread running · command execution · 3s ago`).
+drag-and-drop; the Move control is the keyboard/single-pointer alternative. Running cards carry a
+stage line: `queued for the watcher`, `running repo-owned test command`, `running auto-discovered test
+command (not auto-merge proof)`, `finding a test command in the thread…`, `reviewer running · …`,
+`reviewer accepted — host verification pending`, or `thread running · command execution · 3s ago`. The
+List view shows the same outcome in a State column plus a Next step column for Done.
 
 The **List** switch shows the same filtered envelope as a table (id, title, status, priority, project,
-review, updated, actions), remembering the choice. Pending approvals stay on the card with Approve and
+state, next step, updated, actions), remembering the choice. Pending approvals stay on the card with Approve and
 Reject. The live modal has a thread selector (implementation or review), merges that thread's steps and
 messages in time order, and — when the thread is `waiting` — offers an answer box that sends the reply
 and resumes the ticket without re-sending the prompt. A live modal follows the thread every five

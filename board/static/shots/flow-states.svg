@@ -1,30 +1,111 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-labelledby="flow-states-title flow-states-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, system-ui, sans-serif"><title id="flow-states-title">Ticket and next-step state model</title><desc id="flow-states-desc">Seven ticket statuses plus the side next-step lifecycle and blocked exits.</desc>
-<defs><marker id="flow-states-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5B6472"/></marker><marker id="flow-states-ind" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4F46E5"/></marker><marker id="flow-states-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#B91C1C"/></marker></defs>
-<rect width="1200" height="400" rx="12" fill="#F3F5F4"/><text x="24" y="28" font-size="15" fill="#141B1D" font-weight="700" text-anchor="start">Ticket and next-step state model</text>
-<rect x="24" y="58" width="132" height="64" rx="9" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.4"/><text x="36" y="79" font-size="12.5" fill="#141B1D" font-weight="650" text-anchor="start">Backlog</text><text x="36" y="94" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">parked / not queued</text>
-<rect x="192" y="58" width="132" height="64" rx="9" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.4"/><text x="204" y="79" font-size="12.5" fill="#141B1D" font-weight="650" text-anchor="start">Ready</text><text x="204" y="94" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">queued; watcher claim</text>
-<rect x="360" y="58" width="140" height="64" rx="9" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.4"/><text x="372" y="79" font-size="12.5" fill="#141B1D" font-weight="650" text-anchor="start">In progress</text><text x="372" y="94" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">T3 thread working</text>
-<rect x="536" y="58" width="132" height="64" rx="9" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.4"/><text x="548" y="79" font-size="12.5" fill="#0F766E" font-weight="650" text-anchor="start">Testing</text><text x="548" y="94" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">host runs test_cmd</text>
-<rect x="704" y="58" width="132" height="64" rx="9" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.4"/><text x="716" y="79" font-size="12.5" fill="#0F766E" font-weight="650" text-anchor="start">Review</text><text x="716" y="94" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">independent verdict</text>
-<rect x="872" y="58" width="150" height="64" rx="9" fill="#EEF2FF" stroke="#C3C8F5" stroke-width="1.4"/><text x="884" y="79" font-size="12.5" fill="#4F46E5" font-weight="650" text-anchor="start">Done</text><text x="884" y="94" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">branch pushed;</text><text x="884" y="107" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">PR request optional</text>
-<path d="M158 90 L190 90" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#flow-states-arrow)"/>
-<path d="M326 90 L358 90" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#flow-states-arrow)"/>
-<path d="M502 90 L534 90" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#flow-states-arrow)"/>
-<path d="M670 90 L702 90" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#flow-states-arrow)"/>
-<path d="M838 90 L870 90" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#flow-states-arrow)"/>
-<rect x="360" y="190" width="330" height="62" rx="9" fill="#FDECEC" stroke="#E7B6B6" stroke-width="1.4"/><text x="372" y="211" font-size="13" fill="#B91C1C" font-weight="650" text-anchor="start">Blocked</text><text x="372" y="226" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">needs a person; report + evidence kept</text>
-<path d="M606 122 L530 188" fill="none" stroke="#B91C1C" stroke-width="1.5" marker-end="url(#flow-states-red)" stroke-dasharray="4 3"/>
-<path d="M770 122 L620 188" fill="none" stroke="#B91C1C" stroke-width="1.5" marker-end="url(#flow-states-red)" stroke-dasharray="4 3"/>
-<text x="470" y="280" font-size="10.5" fill="#5B6472" font-weight="500" text-anchor="start">Blocked → Ready (retry) / Backlog (park) / Force move (recorded override); quota backoff returns ready</text>
-<text x="24" y="306" font-size="13.5" fill="#141B1D" font-weight="650" text-anchor="start">Next step side table (does not move the parent ticket)</text>
-<rect x="24" y="320" width="165" height="58" rx="9" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.4"/><text x="36" y="341" font-size="12" fill="#0F766E" font-weight="650" text-anchor="start">queued</text><text x="36" y="356" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">owner confirmed; waits</text>
-<rect x="207" y="320" width="180" height="58" rx="9" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.4"/><text x="219" y="341" font-size="12" fill="#0F766E" font-weight="650" text-anchor="start">in-progress</text><text x="219" y="356" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">agent / temp worktree</text>
-<rect x="405" y="320" width="150" height="58" rx="9" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.4"/><text x="417" y="341" font-size="12" fill="#0F766E" font-weight="650" text-anchor="start">testing</text><text x="417" y="356" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">host test_cmd</text>
-<rect x="573" y="320" width="160" height="58" rx="9" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.4"/><text x="585" y="341" font-size="12" fill="#0F766E" font-weight="650" text-anchor="start">review</text><text x="585" y="356" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">independent reviewer</text>
-<rect x="751" y="320" width="192" height="58" rx="9" fill="#EEF2FF" stroke="#C3C8F5" stroke-width="1.4"/><text x="763" y="341" font-size="12" fill="#4F46E5" font-weight="650" text-anchor="start">done</text><text x="763" y="356" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">reapply → child Ready</text><text x="763" y="369" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">integrate → merge path</text>
-<rect x="961" y="320" width="214" height="58" rx="9" fill="#FDECEC" stroke="#E7B6B6" stroke-width="1.4"/><text x="973" y="341" font-size="12" fill="#B91C1C" font-weight="650" text-anchor="start">blocked</text><text x="973" y="356" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">evidence kept;</text><text x="973" y="369" font-size="9.8" fill="#5B6472" font-weight="500" text-anchor="start">base untouched on integrate</text>
-<path d="M191 349 L205 349" fill="none" stroke="#4F46E5" stroke-width="1.5" marker-end="url(#flow-states-ind)"/>
-<path d="M389 349 L403 349" fill="none" stroke="#4F46E5" stroke-width="1.5" marker-end="url(#flow-states-ind)"/>
-<path d="M557 349 L571 349" fill="none" stroke="#4F46E5" stroke-width="1.5" marker-end="url(#flow-states-ind)"/>
-<path d="M735 349 L749 349" fill="none" stroke="#4F46E5" stroke-width="1.5" marker-end="url(#flow-states-ind)"/>
-<path d="M945 349 L959 349" fill="none" stroke="#B91C1C" stroke-width="1.5" marker-end="url(#flow-states-red)" stroke-dasharray="4 3"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 570" role="img" aria-labelledby="flow-states-title flow-states-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, system-ui, sans-serif">
+<title id="flow-states-title">Ticket states, substates and next-step side table</title>
+<desc id="flow-states-desc">Seven ticket statuses with approval, testing discovery, review and host verification/Next step substates, blocked exits and the separate next-step side table.</desc>
+<defs><marker id="fs-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5B6472"/></marker><marker id="fs-ind" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4F46E5"/></marker><marker id="fs-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#B91C1C"/></marker></defs>
+<rect width="1200" height="570" rx="12" fill="#F3F5F4"/>
+<text x="24" y="28" font-size="16" fill="#141B1D" font-weight="700">Ticket states, substates and next-step side table</text>
+<text x="24" y="46" font-size="10.5" fill="#5B6472" font-weight="500">Seven statuses; substates show what the card must explain. Next step is a side table and never moves the parent out of done.</text>
+<rect x="24" y="64" width="156" height="86" rx="9" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.4"/>
+<text x="34" y="85" font-size="12.5" fill="#141B1D" font-weight="700">backlog</text>
+<text x="34" y="102" font-size="8.6" fill="#5B6472" font-weight="500">idle</text>
+<path d="M180 107 L188 107" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#fs-arrow)"/>
+<rect x="190" y="64" width="156" height="86" rx="9" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.4"/>
+<text x="200" y="85" font-size="12.5" fill="#141B1D" font-weight="700">ready</text>
+<text x="200" y="102" font-size="8.6" fill="#5B6472" font-weight="500">approval: required/pending/approved</text>
+<text x="200" y="114" font-size="8.6" fill="#5B6472" font-weight="500">rejected; queued for watcher</text>
+<path d="M346 107 L354 107" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#fs-arrow)"/>
+<rect x="356" y="64" width="156" height="86" rx="9" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.4"/>
+<text x="366" y="85" font-size="12.5" fill="#141B1D" font-weight="700">in-progress</text>
+<text x="366" y="102" font-size="8.6" fill="#5B6472" font-weight="500">no thread (starting) / running</text>
+<text x="366" y="114" font-size="8.6" fill="#5B6472" font-weight="500">waiting / completed capture</text>
+<path d="M512 107 L520 107" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#fs-arrow)"/>
+<rect x="522" y="64" width="156" height="86" rx="9" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.4"/>
+<text x="532" y="85" font-size="12.5" fill="#141B1D" font-weight="700">testing</text>
+<text x="532" y="102" font-size="8.6" fill="#5B6472" font-weight="500">repo-owned / auto-discovered</text>
+<text x="532" y="114" font-size="8.6" fill="#5B6472" font-weight="500">discovery pending</text>
+<path d="M678 107 L686 107" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#fs-arrow)"/>
+<rect x="688" y="64" width="156" height="86" rx="9" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.4"/>
+<text x="698" y="85" font-size="12.5" fill="#141B1D" font-weight="700">review</text>
+<text x="698" y="102" font-size="8.6" fill="#5B6472" font-weight="500">queued / running / reject / infra</text>
+<text x="698" y="114" font-size="8.6" fill="#5B6472" font-weight="500">ACCEPT → host verify</text>
+<path d="M844 107 L852 107" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#fs-arrow)"/>
+<rect x="854" y="64" width="156" height="86" rx="9" fill="#EEF2FF" stroke="#C3C8F5" stroke-width="1.4"/>
+<text x="864" y="85" font-size="12.5" fill="#141B1D" font-weight="700">done</text>
+<text x="864" y="102" font-size="8.6" fill="#5B6472" font-weight="500">legacy / unavailable / available</text>
+<text x="864" y="114" font-size="8.6" fill="#5B6472" font-weight="500">active / completed / blocked</text>
+<path d="M1010 107 L1018 107" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#fs-arrow)"/>
+<rect x="1020" y="64" width="156" height="86" rx="9" fill="#FDECEC" stroke="#E7B6B6" stroke-width="1.4"/>
+<text x="1030" y="85" font-size="12.5" fill="#141B1D" font-weight="700">blocked</text>
+<text x="1030" y="102" font-size="8.6" fill="#5B6472" font-weight="500">approval/thread/test/review/host</text>
+<text x="1030" y="114" font-size="8.6" fill="#5B6472" font-weight="500">quota/missing remote-model</text>
+<text x="24" y="180" font-size="12.5" fill="#141B1D" font-weight="650">Review host verification gate (after ACCEPT, before release)</text>
+<rect x="24" y="192" width="280" height="48" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
+<text x="34" y="211" font-size="11" fill="#141B1D" font-weight="700">pending</text>
+<text x="34" y="227" font-size="9" fill="#5B6472" font-weight="500">host verification pending</text>
+<path d="M304 216 L313 216" fill="none" stroke="#5B6472" stroke-width="1.4" marker-end="url(#fs-arrow)"/>
+<rect x="316" y="192" width="280" height="48" rx="8" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.3"/>
+<text x="326" y="211" font-size="11" fill="#141B1D" font-weight="700">PASS</text>
+<text x="326" y="227" font-size="9" fill="#5B6472" font-weight="500">release branch proceeds</text>
+<path d="M596 216 L605 216" fill="none" stroke="#5B6472" stroke-width="1.4" marker-end="url(#fs-arrow)"/>
+<rect x="608" y="192" width="280" height="48" rx="8" fill="#FDECEC" stroke="#E7B6B6" stroke-width="1.3"/>
+<text x="618" y="211" font-size="11" fill="#141B1D" font-weight="700">FAIL</text>
+<text x="618" y="227" font-size="9" fill="#5B6472" font-weight="500">findings to dev; bounded retry</text>
+<path d="M888 216 L897 216" fill="none" stroke="#5B6472" stroke-width="1.4" marker-end="url(#fs-arrow)"/>
+<rect x="900" y="192" width="280" height="48" rx="8" fill="#FDECEC" stroke="#E7B6B6" stroke-width="1.3"/>
+<text x="910" y="211" font-size="11" fill="#141B1D" font-weight="700">BLOCKED</text>
+<text x="910" y="227" font-size="9" fill="#5B6472" font-weight="500">block with report + evidence</text>
+<text x="24" y="264" font-size="12.5" fill="#141B1D" font-weight="650">Testing command truth</text>
+<text x="24" y="282" font-size="9.5" fill="#5B6472" font-weight="500">repo-owned test_cmd → eligible proof; auto-discovered TEST COMMAND → exit code advances but is never auto-merge proof; missing → discovery line or blocked.</text>
+<text x="24" y="316" font-size="12.5" fill="#141B1D" font-weight="650">Done card truths (the card must explain which one applies)</text>
+<g data-state="done-legacy"><rect x="24" y="328" width="184" height="42" rx="7" fill="#EEF2FF" stroke="#C3C8F5" stroke-width="1.2"/>
+<text x="32" y="345" font-size="9.2" fill="#4F46E5" font-weight="700">done-legacy</text>
+<text x="32" y="360" font-size="8.5" fill="#5B6472" font-weight="500">outcome + Next-step row</text>
+</g>
+<g data-state="done-unavailable"><rect x="218" y="328" width="184" height="42" rx="7" fill="#EEF2FF" stroke="#C3C8F5" stroke-width="1.2"/>
+<text x="226" y="345" font-size="9.2" fill="#4F46E5" font-weight="700">done-unavailable</text>
+<text x="226" y="360" font-size="8.5" fill="#5B6472" font-weight="500">outcome + Next-step row</text>
+</g>
+<g data-state="done-next-step-available"><rect x="412" y="328" width="184" height="42" rx="7" fill="#EEF2FF" stroke="#C3C8F5" stroke-width="1.2"/>
+<text x="420" y="345" font-size="9.2" fill="#4F46E5" font-weight="700">done-next-step-available</text>
+<text x="420" y="360" font-size="8.5" fill="#5B6472" font-weight="500">outcome + Next-step row</text>
+</g>
+<g data-state="done-next-step-active"><rect x="606" y="328" width="184" height="42" rx="7" fill="#EEF2FF" stroke="#C3C8F5" stroke-width="1.2"/>
+<text x="614" y="345" font-size="9.2" fill="#4F46E5" font-weight="700">done-next-step-active</text>
+<text x="614" y="360" font-size="8.5" fill="#5B6472" font-weight="500">outcome + Next-step row</text>
+</g>
+<g data-state="done-next-step-completed"><rect x="800" y="328" width="184" height="42" rx="7" fill="#EEF2FF" stroke="#C3C8F5" stroke-width="1.2"/>
+<text x="808" y="345" font-size="9.2" fill="#4F46E5" font-weight="700">done-next-step-completed</text>
+<text x="808" y="360" font-size="8.5" fill="#5B6472" font-weight="500">outcome + Next-step row</text>
+</g>
+<g data-state="done-next-step-blocked"><rect x="994" y="328" width="184" height="42" rx="7" fill="#EEF2FF" stroke="#C3C8F5" stroke-width="1.2"/>
+<text x="1002" y="345" font-size="9.2" fill="#4F46E5" font-weight="700">done-next-step-blocked</text>
+<text x="1002" y="360" font-size="8.5" fill="#5B6472" font-weight="500">outcome + Next-step row</text>
+</g>
+<text x="24" y="402" font-size="12.5" fill="#141B1D" font-weight="650">Next step side table (parent stays done; one active run per ticket)</text>
+<rect x="24" y="414" width="184" height="52" rx="8" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.3"/>
+<text x="33" y="433" font-size="11.5" fill="#141B1D" font-weight="700">queued</text>
+<text x="33" y="449" font-size="8.7" fill="#5B6472" font-weight="500">waits for idle watcher</text>
+<path d="M208 440 L217 440" fill="none" stroke="#4F46E5" stroke-width="1.4" marker-end="url(#fs-ind)"/>
+<rect x="218" y="414" width="184" height="52" rx="8" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.3"/>
+<text x="227" y="433" font-size="11.5" fill="#141B1D" font-weight="700">in-progress</text>
+<text x="227" y="449" font-size="8.7" fill="#5B6472" font-weight="500">agent / worktree</text>
+<path d="M402 440 L411 440" fill="none" stroke="#4F46E5" stroke-width="1.4" marker-end="url(#fs-ind)"/>
+<rect x="412" y="414" width="184" height="52" rx="8" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.3"/>
+<text x="421" y="433" font-size="11.5" fill="#141B1D" font-weight="700">testing</text>
+<text x="421" y="449" font-size="8.7" fill="#5B6472" font-weight="500">host test_cmd</text>
+<path d="M596 440 L605 440" fill="none" stroke="#4F46E5" stroke-width="1.4" marker-end="url(#fs-ind)"/>
+<rect x="606" y="414" width="184" height="52" rx="8" fill="#EDF7F4" stroke="#A9D3C8" stroke-width="1.3"/>
+<text x="615" y="433" font-size="11.5" fill="#141B1D" font-weight="700">review</text>
+<text x="615" y="449" font-size="8.7" fill="#5B6472" font-weight="500">independent reviewer</text>
+<path d="M790 440 L799 440" fill="none" stroke="#4F46E5" stroke-width="1.4" marker-end="url(#fs-ind)"/>
+<rect x="800" y="414" width="184" height="52" rx="8" fill="#EEF2FF" stroke="#C3C8F5" stroke-width="1.3"/>
+<text x="809" y="433" font-size="11.5" fill="#141B1D" font-weight="700">done</text>
+<text x="809" y="449" font-size="8.7" fill="#5B6472" font-weight="500">follow-up link / result</text>
+<path d="M984 440 L993 440" fill="none" stroke="#4F46E5" stroke-width="1.4" marker-end="url(#fs-ind)"/>
+<rect x="994" y="414" width="184" height="52" rx="8" fill="#FDECEC" stroke="#E7B6B6" stroke-width="1.3"/>
+<text x="1003" y="433" font-size="11.5" fill="#141B1D" font-weight="700">blocked</text>
+<text x="1003" y="449" font-size="8.7" fill="#5B6472" font-weight="500">evidence kept; base untouched</text>
+<text x="24" y="500" font-size="9.5" fill="#5B6472" font-weight="500">Blocked exits: approval rejected · dirty tree · thread/test/review/host failure · quota backoff · missing remote/model. Blocked → Ready (Retry), Backlog (park), or Force move (recorded override).</text>
+<text x="24" y="524" font-size="9.0" fill="#5B6472" font-weight="500">Transition rules: backlog→ready/blocked · ready→in-progress/backlog/blocked · in-progress→testing/ready/blocked · testing→review/in-progress/blocked · review→done/in-progress/blocked · blocked→ready/backlog · done→none (Force move only).</text>
+<text x="24" y="548" font-size="8.5" fill="#5B6472" font-weight="500">Source: tickets/store.py TRANSITIONS, watcher.py, tickets/verify_gate.py, tickets/next_step.py, board/static/index.html · state-card-gallery.svg has one card per state id.</text>
+</svg>

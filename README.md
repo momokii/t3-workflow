@@ -166,7 +166,7 @@ journalctl --user -u t3-watcher -f
 - **Adopt thread** — turns an existing T3 thread into a `ready` ticket that keeps the thread; the
   watcher sends the ticket prompt into that same thread instead of starting a new one.
 - The board opens on **Active** (Ready, In progress, Testing, Review, Blocked). Backlog and Done stay as counted shelves in the toolbar and appear only when toggled; search, project and scope survive reloads in the URL, and List applies the same filters. On a phone the stage rail shows one active stage at a time.
-- A card shows its id, two-line title, project, priority and exceptions. The title opens the report; one contextual action is visible (**Move**, **Retry**, **Live** or **History**) and **More actions** holds the report, thread details, Edit, **Force move…**, Delete and the normal metadata. Drag a card between columns, or use **Move** as the keyboard/single-pointer alternative required by WCAG 2.2 SC 2.5.7. **Force move…** bypasses the state machine and is recorded as a `forced` event.
+- A card shows its id, two-line title, project, priority and exceptions. The title opens the report; one contextual primary is visible (**Move**, **Retry**, **Live**, **Next step** with active state, **History** only for Done with a thread, or **Report** for legacy Done without a thread). Done cards add an outcome row (`review: … · verify: …`, plus `no thread recorded`) and a Next-step row (active/completed follow-up, available kind or every unavailable reason). **More actions** holds the report, thread details, History when Next step is primary, Edit on non-Done tickets, **Move…**/**Force move…**, Delete and normal metadata. Done is final (no Edit); **Force move…** also works on Done as a recorded `forced` override. Drag a card between columns, or use **Move** as the keyboard/single-pointer alternative required by WCAG 2.2 SC 2.5.7. The full state/action matrix is in the guide and `docs/e2e-flow.md`.
 - Loading, an initial load failure with **Retry**, an empty queue, no matches and hidden search matches each have their own state. When Active has nothing in it, a **Nothing in motion** panel shows the Backlog/Done counts with buttons to open either shelf; blocked tickets raise a short alert with a **Review blocked** button.
 - **Report** opens the **final report** written at `done`: a tabbed reader (Summary, Test command,
   What was asked, Result, Deliverables, Evidence, Independent review, History) with the full page and
@@ -469,6 +469,8 @@ docs/           architecture, API, operations
 | [docs/adr-001-risk-trust-v1.md](docs/adr-001-risk-trust-v1.md) | V1 risk tier × trust level, evidence, eval and PR/auto-merge decisions |
 | [spec/SPEC-risk-trust-v1.md](spec/SPEC-risk-trust-v1.md) | V1 feature contract and success criteria |
 | [spec/SPEC-verify-gate.md](spec/SPEC-verify-gate.md) | Host verification gate (`verify-gate`) contract and as-built notes |
+| [spec/SPEC-card-state-truth.md](spec/SPEC-card-state-truth.md) | Deterministic card/List state and action contract |
+| [spec/SPEC-state-gallery-e2e.md](spec/SPEC-state-gallery-e2e.md) | Canonical E2E state/how-to matrix, diagrams, screenshots and freshness tests |
 | [docs/adr-002-ticket-isolation-ui.md](docs/adr-002-ticket-isolation-ui.md) | V2 ticket isolation, blocked reports and test-gate decisions |
 | [spec/SPEC-ticket-flow-e2e.md](spec/SPEC-ticket-flow-e2e.md) | V2 ticket isolation/board flow contract |
 | [spec/SPEC-agent-next-step.md](spec/SPEC-agent-next-step.md) | Owner-triggered Next step for done tickets (V1) |
