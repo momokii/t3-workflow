@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -198,6 +199,26 @@ class HostVerifyTests(unittest.TestCase):
         self.assertIn("could not start", outcome.detail)
         self.assertIn("permission denied", outcome.detail)
         self.assertEqual(outcome.exit_code, -1)
+
+    def test_real_shell_command_passes_and_fails_on_a_hermetic_workspace(self) -> None:
+        workspace = tempfile.mkdtemp(prefix="verify-shell-")
+        self.addCleanup(shutil.rmtree, workspace, ignore_errors=True)
+        good = ticket(test_cmd=f"{shlex.quote(sys.executable)} -c \"print('real ok')\"")
+        passed = verify_gate.host_verify(
+            good, workspace, lambda path: "base-fingerprint", runner=subprocess.run, timeout=30,
+        )
+        self.assertEqual(passed.result, "PASS")
+        self.assertEqual(passed.exit_code, 0)
+        self.assertIn("real ok", passed.output)
+        bad = ticket(
+            test_cmd=f"{shlex.quote(sys.executable)} -c \"import sys; print('real bad'); sys.exit(3)\""
+        )
+        failed = verify_gate.host_verify(
+            bad, workspace, lambda path: "base-fingerprint", runner=subprocess.run, timeout=30,
+        )
+        self.assertEqual(failed.result, "FAIL")
+        self.assertEqual(failed.exit_code, 3)
+        self.assertIn("real bad", failed.output)
 
     def test_output_is_sanitized_and_bounded(self) -> None:
         lines = [f"line-{i}" for i in range(1, 120)]
