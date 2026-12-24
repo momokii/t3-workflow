@@ -139,6 +139,18 @@ class HostVerifyTests(unittest.TestCase):
         self.assertIn("baseline", outcome.detail)
         self.assertEqual(runner.calls, [])
 
+    def test_fingerprint_error_before_command_is_blocked_without_running(self) -> None:
+        def broken_fingerprint(path):
+            raise OSError("repository unreadable")
+
+        runner = FakeRunner(lambda command, kwargs: completed(command))
+        outcome = verify_gate.host_verify(
+            ticket(), "/work/repo", broken_fingerprint, runner=runner
+        )
+        self.assertEqual(outcome.result, "BLOCKED")
+        self.assertIn("could not be inspected", outcome.detail)
+        self.assertEqual(runner.calls, [])
+
     def test_tree_changed_before_command_is_blocked_without_running(self) -> None:
         runner = FakeRunner(lambda command, kwargs: completed(command))
         outcome = verify_gate.host_verify(

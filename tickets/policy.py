@@ -16,7 +16,6 @@ from pathlib import Path
 RISK_TIERS = ("low", "medium", "high")
 TRUST_LEVELS = ("T0", "T1", "T2", "T3", "T4")
 VERIFICATION_RESULTS = ("PASS", "FAIL", "BLOCKED")
-VERIFICATION_SOURCES = ("host", "manual")
 
 TRUST_RANK = {name: position for position, name in enumerate(TRUST_LEVELS)}
 

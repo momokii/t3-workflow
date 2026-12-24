@@ -20,8 +20,6 @@ from textutil import strip_control
 DEFAULT_TIMEOUT_SECONDS = 1800
 MAX_OUTPUT_CHARS = 4000
 MAX_OUTPUT_LINES = 40
-SOURCE_HOST = "host"
-SOURCE_MANUAL = "manual"
 
 
 @dataclass(frozen=True)
@@ -102,7 +100,13 @@ def host_verify(ticket: dict, project_dir: str,
             "BLOCKED", "reviewer tree baseline is missing (tree changed since review)",
             command, -1, -1, "", "",
         )
-    before = str(fingerprint(project_dir) or "")
+    try:
+        before = str(fingerprint(project_dir) or "")
+    except OSError as exc:
+        return HostVerification(
+            "BLOCKED", f"tree could not be inspected before verification: {type(exc).__name__}: {exc}",
+            command, -1, -1, "", baseline,
+        )
     if before != baseline:
         return HostVerification(
             "BLOCKED", "tree changed since review", command, -1, -1, "", baseline,
@@ -143,10 +147,8 @@ def host_verify(ticket: dict, project_dir: str,
         detail = f"host verification passed: exit 0 ({duration_ms} ms)"
     elif result == "FAIL":
         detail = f"host verification failed: exit {returncode} ({duration_ms} ms)"
-    elif after != baseline:
-        detail = "tree changed during verification"
     else:
-        detail = "verification result could not be classified"
+        detail = "tree changed during verification"
     return HostVerification(
         result, detail, command, returncode, duration_ms, output, baseline,
     )
