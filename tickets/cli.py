@@ -102,7 +102,12 @@ def print_ticket(ticket: dict, events: list[dict] | None = None) -> None:
     if ticket["thread_id"]:
         print(f"  thread  : {ticket['thread_id']}")
     if ticket.get("verify_result"):
-        print(f"  verify  : {ticket['verify_result']} {ticket.get('verify_result_detail') or ''}".rstrip())
+        source = str(ticket.get("verify_result_source") or "").strip()
+        suffix = f" · source {source}" if source else ""
+        print(
+            f"  verify  : {ticket['verify_result']} "
+            f"{ticket.get('verify_result_detail') or ''}{suffix}".rstrip()
+        )
     if ticket.get("verify_verdict") or ticket.get("verify_attempt"):
         verdict = ticket.get("verify_verdict") or "pending"
         reviewer = " / ".join(part for part in (ticket.get("verify_provider"), ticket.get("verify_model")) if part)

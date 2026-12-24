@@ -50,6 +50,8 @@ def ticket(**overrides):
         "commit_sha": "abc123",
         "change_recorded": 1,
         "verify_result": "PASS",
+        "verify_result_source": "host",
+        "verify_result_baseline": "abc",
         "verify_verdict": "ACCEPT",
         "verify_run_id": "run-1",
         "verify_baseline": "abc",
@@ -176,6 +178,21 @@ class MatrixTests(unittest.TestCase):
             decision = auto_merge_decision(tkt, files, cfg, events)
             self.assertFalse(decision.allowed, needle)
             self.assertTrue(any(needle in reason for reason in decision.reasons), (needle, decision.reasons))
+
+    def test_manual_or_unanchored_verification_refuses_auto_merge(self) -> None:
+        cfg = config()
+        manual = auto_merge_decision(ticket(verify_result_source="manual"), [], cfg)
+        self.assertFalse(manual.allowed)
+        self.assertTrue(any("not host" in reason for reason in manual.reasons), manual.reasons)
+        unanchored = auto_merge_decision(
+            ticket(verify_result_baseline="other-tree"), [], cfg
+        )
+        self.assertFalse(unanchored.allowed)
+        self.assertTrue(
+            any("not anchored to the reviewed tree" in reason for reason in unanchored.reasons),
+            unanchored.reasons,
+        )
+        self.assertTrue(auto_merge_decision(ticket(), [], cfg).allowed)
 
     def test_eval_change_requires_passing_eval(self) -> None:
         cfg = config()

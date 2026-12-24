@@ -146,7 +146,11 @@ class ReleaseTests(unittest.TestCase):
             "fingerprint-1",
         )
         self.store.record_verdict(ticket["id"], "ACCEPT", "ok")
-        self.store.set_verification_result(ticket["id"], "PASS", "fixture verified")
+        self.store.record_host_verification(
+            ticket["id"], "PASS", detail="host verification passed",
+            baseline="fingerprint-1", command="make check", exit_code=0,
+            duration_ms=1, output="tests ok",
+        )
         return self.store.get(ticket["id"])
 
     def _pr_config(self, auto=False, trust="T2"):

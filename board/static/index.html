@@ -1652,11 +1652,14 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       meta.appendChild(review);
     }
     const verifyResult = String(t.verify_result || '').toUpperCase();
-    if (verifyResult === 'FAIL' || verifyResult === 'BLOCKED') {
+    if (verifyResult) {
+      const verifySource = String(t.verify_result_source || '').toLowerCase();
       const verified = document.createElement('span');
-      verified.className = 'tag verdict' + (verifyResult === 'FAIL' ? ' reject' : ' timeout');
-      verified.textContent = `verify ${verifyResult}`;
-      verified.title = 'Recorded verification result; open the report for details.';
+      const tone = verifyResult === 'PASS' ? ' accept'
+        : (verifyResult === 'FAIL' ? ' reject' : ' timeout');
+      verified.className = 'tag verdict' + tone;
+      verified.textContent = `verify ${verifyResult}${verifySource ? ` · ${verifySource}` : ''}`;
+      verified.title = 'Recorded host/manual verification result; open the report for details.';
       meta.appendChild(verified);
     }
     el.appendChild(meta);
@@ -1890,7 +1893,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     if (t.provider && t.model) details.push(`${t.provider} / ${t.model}`);
     else if (t.model_profile) details.push(t.model_profile);
     if (t.risk_tier) details.push(`risk ${t.risk_tier}`);
-    if (t.verify_result) details.push(`verify ${t.verify_result}`);
+    if (t.verify_result) {
+      const source = String(t.verify_result_source || '').toLowerCase();
+      details.push(`verify ${t.verify_result}${source ? ` · ${source}` : ''}`);
+    }
     if (t.verify_verdict || t.verify_attempt) {
       details.push(`review ${t.review_label || (String(t.verify_verdict || 'pending').toLowerCase())}`);
     }

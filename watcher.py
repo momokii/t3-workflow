@@ -45,6 +45,7 @@ from outcomes import (  # noqa: E402
 )
 import evidence  # noqa: E402
 import policy  # noqa: E402
+import verify_gate  # noqa: E402
 import workspace  # noqa: E402
 import next_step as next_step_lib  # noqa: E402
 from textutil import strip_control  # noqa: E402
@@ -746,11 +747,17 @@ def project_fingerprint(path: str) -> str:
 
     Verification runs in the project folder, so the reviewer can see exactly the work the
     release stage will commit. The price is that it could also change that work; comparing
-    this fingerprint before and after is how the verdict stays evidence.
+    this fingerprint before and after is how the verdict stays evidence. Tracked changes use
+    `git diff --binary HEAD` so content edits to an already-dirty file still move the hash.
     """
     code, head = _git(["rev-parse", "HEAD"], path)
     code_status, status = _git(["status", "--porcelain=v1", "-uall"], path)
-    payload = f"{head if code == 0 else ''}\n{status if code_status == 0 else ''}"
+    code_diff, diff = _git(["diff", "--binary", "HEAD"], path)
+    payload = "\n".join((
+        head if code == 0 else "",
+        status if code_status == 0 else "",
+        diff if code_diff == 0 else "",
+    ))
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
@@ -1084,6 +1091,100 @@ def verification_step(store: TicketStore, ticket: dict, config: dict, t3_cli: st
     store.record_verdict(ticket_id, "FAILED", "the reviewer did not end with a VERDICT line")
     store.move(ticket_id, "blocked", "review: no verdict line in the reply")
     return f"{ticket_id}: no verdict → blocked"
+
+
+def _has_host_pass(ticket: dict) -> bool:
+    baseline = str(ticket.get("verify_baseline") or "").strip()
+    return bool(
+        baseline
+        and str(ticket.get("verify_result") or "").strip().upper() == "PASS"
+        and str(ticket.get("verify_result_source") or "").strip().lower() == "host"
+        and str(ticket.get("verify_result_baseline") or "").strip() == baseline
+        and str(ticket.get("verify_verdict") or "").strip().upper() == "ACCEPT"
+        and str(ticket.get("verify_run_id") or "").strip()
+    )
+
+
+def host_verification_gate(store: TicketStore, ticket: dict, config: dict,
+                           runner=subprocess.run) -> str | None:
+    """Run one host verification pass after reviewer ACCEPT, before release.
+
+    Returns None only when an anchored host PASS is recorded and the reviewed tree still
+    matches; otherwise returns a message and leaves the ticket blocked or bounced to dev.
+    """
+    settings = verification_settings(config)
+    if not settings["enabled"]:
+        return None
+    ticket = store.get(ticket["id"])
+    baseline = str(ticket.get("verify_baseline") or "").strip()
+    if _has_host_pass(ticket):
+        try:
+            current = project_fingerprint(project_path(ticket["project"]))
+        except TicketError:
+            current = ""
+        if current == baseline:
+            return None
+    verdict = str(ticket.get("verify_verdict") or "").strip().upper()
+    run_id = str(ticket.get("verify_run_id") or "").strip()
+    if verdict != "ACCEPT" or not run_id:
+        command, _ = verify_gate.command_eligibility(ticket)
+        outcome = verify_gate.HostVerification(
+            "BLOCKED",
+            "reviewer ACCEPT anchored to a run and reviewed tree is required for host verification",
+            command, -1, -1, "", baseline,
+        )
+    else:
+        try:
+            path = project_path(ticket["project"])
+        except TicketError as exc:
+            command, _ = verify_gate.command_eligibility(ticket)
+            outcome = verify_gate.HostVerification(
+                "BLOCKED", f"verification could not resolve project path: {str(exc)[:160]}",
+                command, -1, -1, "", baseline,
+            )
+        else:
+            outcome = verify_gate.host_verify(
+                ticket, path, project_fingerprint, runner=runner, timeout=TEST_TIMEOUT,
+            )
+    store.record_host_verification(
+        ticket["id"], outcome.result, detail=outcome.detail, baseline=outcome.baseline,
+        command=outcome.command, exit_code=outcome.exit_code,
+        duration_ms=outcome.duration_ms, output=outcome.output,
+    )
+    if outcome.result == "PASS":
+        return None
+    if outcome.result == "BLOCKED":
+        reason = f"host verification BLOCKED: {outcome.detail}"
+        store.move(ticket["id"], "blocked", reason)
+        return f"{ticket['id']}: {reason[:180]} → blocked"
+
+    retry = retry_settings(config)
+    limit = max(1, int(retry["maxTestAttempts"]))
+    attempts = int(ticket.get("test_attempts") or 0) + 1
+    store.set_attempts(ticket["id"], test=attempts)
+    if attempts >= limit:
+        reason = f"host verification failed ({attempts}/{limit} attempts); see evidence"
+        store.move(ticket["id"], "blocked", reason)
+        return f"{ticket['id']}: host verification failed ({attempts}/{limit}) → blocked"
+    output = outcome.output or "(no output)"
+    message = (
+        f"Your work on {ticket['id']} failed host verification ({outcome.detail}, attempt {attempts}/{limit})."
+        f"\n\n{output[:3000]}\n\n"
+        "Fix the cause in this thread; after it finishes the host test, review and verification run again."
+    )
+    sent, note = send_dev_text(store, ticket, config, message, runner=runner)
+    if not sent:
+        store.move(
+            ticket["id"], "blocked",
+            f"host verification failed; findings could not be sent: {note}",
+        )
+        return f"{ticket['id']}: host verification failed, could not reach the dev thread → blocked"
+    store.clear_verifier(ticket["id"])
+    store.move(
+        ticket["id"], "in-progress",
+        f"host verification failed; findings sent, retry {attempts}/{limit}",
+    )
+    return f"{ticket['id']}: host verification failed, findings sent → in-progress ({attempts}/{limit})"
 
 
 # ---------------------------------------------------------------- test stage
@@ -1707,10 +1808,19 @@ def step(store: TicketStore, config: dict, t3_cli: str, dry_run: bool, worker: s
                     f"(attempt {int(review.get('verify_attempt') or 0) + 1}/{settings['maxAttempts']}), "
                     "then release on ACCEPT"
                 )
+            if settings["enabled"] and not _has_host_pass(review):
+                return (
+                    f"[dry-run] {review['id']} · host verification: run repo-owned test_cmd, "
+                    "then release if it passes"
+                )
             return f"[dry-run] {review['id']} · release: push branch and finish the ticket"
         handled = verification_step(store, review, config, t3_cli, runner=runner)
         if handled is not None:
             return handled
+        if settings["enabled"]:
+            handled = host_verification_gate(store, review, config, runner=runner)
+            if handled is not None:
+                return handled
         try:
             return release(store, review, config)
         except TicketError as exc:

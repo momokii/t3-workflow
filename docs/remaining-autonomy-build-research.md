@@ -1,5 +1,8 @@
 # Remaining autonomy build research (HEAD `02907ef`)
 
+Post-research update (2026-12-24): `spec/SPEC-verify-gate.md` was approved and implemented in the
+host verification gate commit; the matrix below is the historical 2026-12-22 measurement.
+
 Read-only research on local `main`; no source/config/ticket changes. Live measurements were taken at `36e25d3`; while this note was being written a concurrent commit `02907ef docs(spec): propose host verification gate` added only `spec/SPEC-verify-gate.md` (status proposed, `spec/SPEC-verify-gate.md:3`). Current working tree is otherwise clean. Measured with:
 
 - `git status --short --branch` → clean except this note, `## main...origin/main [ahead 8]`; `git log --oneline origin/main..HEAD` → 8 commits (`02907ef` … `c1b6c72`); `git ls-remote origin refs/heads/main` → `f14f4ef`.

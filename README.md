@@ -284,6 +284,7 @@ backlog → ready → in-progress → testing → review → done
 | sync | every loop | a ticket in `in-progress` whose thread reports `completed`/`idle` moves to `testing`; `failed`/`cancelled` moves to `blocked` |
 | test | ticket in `testing` | if `test_cmd` is empty, ask the dev thread for one `TEST COMMAND:` line (adding tests is allowed); then run that command in the project directory and store the exit code/output as proof; `review` on 0; a failure goes **into the dev thread**, the ticket returns to `in-progress`, and testing waits for the next run (`retry.maxTestAttempts`) |
 | review | ticket in `review`, verification enabled | start a second thread in a fresh context with the ticket's harness and model (`verification.profile` overrides); it gets the ticket, the proof, `git status` and `git diff HEAD`, and must end with `VERDICT: ACCEPT` or `VERDICT: REJECT`; a rejection sends the findings into the dev thread and spends one of `verification.maxAttempts`; a missing verdict, a failed reviewer, a timeout or a tree that changed mid-review blocks the ticket |
+| host verification | accepted review, verification enabled | run the repo-owned `test_cmd` once on the reviewed tree; record `verify_result` source `host` + tree baseline: `PASS` (exit 0, tree unchanged) releases; `FAIL` bounces findings to dev within `retry.maxTestAttempts`; `BLOCKED` (missing/auto-discovered command, missing anchor, changed tree, timeout/launch error) blocks |
 | release | ticket in `review` with a passing proof and an accepted review | create `ticket/T-xxxx-<slug>`, commit, push, store branch and compare link, write the PR body, optionally create a PR and request GitHub auto-merge for eligible low/medium changes, write the evidence manifest, finish the ticket and write the report |
 
 Stages are drained in that order, so a ticket waiting in `testing` is tested before a new thread is started, and `review` verifies before it releases.
@@ -303,14 +304,18 @@ python3 tickets/cli.py trust --project t3-workflow --level T2 --reason "manual r
 Auto-merge is **off by default** and requires `release.pullRequest.enabled` and
 `release.autoMerge.enabled`. When enabled, low risk needs T2+ and medium T3+; high risk, protected
 paths, approval/forced moves, unknown change sets, auto-discovered test commands, missing host proof,
-missing verification `PASS`, missing reviewer `ACCEPT`, or missing eval for skill/rule/feature-map
-changes are refused.
+missing host verification `PASS` anchored to the reviewed tree, missing reviewer `ACCEPT`, or missing
+eval for skill/rule/feature-map changes are refused.
 Release still pushes only the ticket branch and requests GitHub auto-merge via `gh pr merge --auto`;
 it never pushes base and never deploys. A separate owner-triggered **Next step** action can reapply a
 completed ticket or run a validated integration; direct base push is opt-in (`nextStep.directBasePush`,
 default `false`) and requires typed confirmation. A release touching a skill/rule/prompt/feature map also
 requires a passing eval, even when auto-merge is off. Verification results are `PASS|FAIL|BLOCKED`;
-`BLOCKED` is never treated as PASS. Evidence and eval details are in
+`BLOCKED` is never treated as PASS. After reviewer `ACCEPT` the watcher runs the repo-owned
+`test_cmd` once on the reviewed tree and records source `host` (PASS only for exit 0 with matching
+before/after fingerprints; FAIL bounces to dev; missing command/anchor, changed tree, timeout or error
+is BLOCKED). A manual `verify-result` records source `manual` and is not enough for auto-merge.
+Evidence and eval details are in
 [docs/usage.md](docs/usage.md#risk-trust-evidence-and-auto-merge-v1),
 [docs/report-structure.md](docs/report-structure.md) and
 [ADR-001](docs/adr-001-risk-trust-v1.md).
@@ -327,10 +332,12 @@ requires a passing eval, even when auto-merge is off. Verification results are `
 - Auto-merge is default off (`release.autoMerge.enabled=false`). When enabled, it only requests
   GitHub's own auto-merge for low T2+ or medium T3+ changes; high risk, protected paths,
   approval/forced moves, missing proof, auto-discovered test commands, missing reviewer ACCEPT,
-  missing verification PASS or missing required eval are refused. It never pushes the base branch
-  and never deploys.
+  missing host-sourced verification PASS anchored to the reviewed tree, or missing required eval
+  are refused. Manual CLI verification is recorded as `manual` and is not enough for auto-merge.
+  It never pushes the base branch and never deploys.
 - The evidence manifest (`T-xxxx.json`) records the risk/trust decision inputs, commit, files,
-  test proof, verification result, reviewer, eval and artifact hashes; see
+  test proof, verification result/source/command/exit/duration/baseline/output, reviewer, eval and
+  artifact hashes; see
   [docs/report-structure.md](docs/report-structure.md) and [ADR-001](docs/adr-001-risk-trust-v1.md).
 
 ## Limits and budgets
@@ -461,6 +468,7 @@ docs/           architecture, API, operations
 | [docs/autonomy.md](docs/autonomy.md) | the autonomous loop: decisions, enforcement, out of scope |
 | [docs/adr-001-risk-trust-v1.md](docs/adr-001-risk-trust-v1.md) | V1 risk tier × trust level, evidence, eval and PR/auto-merge decisions |
 | [spec/SPEC-risk-trust-v1.md](spec/SPEC-risk-trust-v1.md) | V1 feature contract and success criteria |
+| [spec/SPEC-verify-gate.md](spec/SPEC-verify-gate.md) | Host verification gate (`verify-gate`) contract and as-built notes |
 | [docs/adr-002-ticket-isolation-ui.md](docs/adr-002-ticket-isolation-ui.md) | V2 ticket isolation, blocked reports and test-gate decisions |
 | [spec/SPEC-ticket-flow-e2e.md](spec/SPEC-ticket-flow-e2e.md) | V2 ticket isolation/board flow contract |
 | [spec/SPEC-agent-next-step.md](spec/SPEC-agent-next-step.md) | Owner-triggered Next step for done tickets (V1) |

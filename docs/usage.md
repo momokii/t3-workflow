@@ -109,7 +109,7 @@ VERDICT: REJECT
 
 | Outcome | Ticket |
 |---|---|
-| `VERDICT: ACCEPT` | release runs: branch pushed, report written, `done`. The card reads `review accept · first attempt`; the budget appears only after a rejection (`reject · attempt 1 of 2`), because a spare attempt is not work left undone |
+| `VERDICT: ACCEPT` | host verification runs next (below); on host `PASS` release pushes the branch, writes the report and moves to `done`. The card reads `review accept · first attempt`; the budget appears only after a rejection (`reject · attempt 1 of 2`), because a spare attempt is not work left undone |
 | `VERDICT: REJECT`, attempts left | findings are sent into the dev thread and the ticket goes back to `in-progress` |
 | `VERDICT: REJECT` at `verification.maxAttempts` | `blocked`, findings in the note and the report |
 | no verdict line | `blocked` — a reply that does not decide is not an acceptance |
@@ -126,6 +126,20 @@ Defaults live in `~/.config/t3-workflow/config.json`:
 `enabled: false` restores the old flow, where `review` releases directly. `maxDiffBytes` caps the diff
 that goes into the prompt; a larger change is truncated in the prompt and says so.
 
+After `VERDICT: ACCEPT` and before release, the watcher runs the **host verification gate** using the
+ticket's repo-owned `test_cmd` on the exact reviewed tree (fingerprint checked before and after):
+
+| Host result | Meaning | Ticket |
+|---|---|---|
+| `PASS` | command exited 0, repo-owned, fingerprints match the reviewer baseline | release may run; recorded with source `host`, command, exit code, duration, baseline and output tail |
+| `FAIL` | command exited non-zero on the unchanged tree | output tail goes to the dev thread, ticket returns to `in-progress`, bounded by `retry.maxTestAttempts`; when spent it blocks with `FAIL` evidence |
+| `BLOCKED` | missing/auto-discovered command, missing reviewer anchor, tree changed before or during the command, timeout or launch error | ticket blocks with report/evidence; `BLOCKED` is never `PASS` |
+
+A new reviewer start, clear, rejection, host FAIL bounce or move back to backlog/ready/in-progress/testing
+clears the current verification result and reviewer verdict, so a stale `PASS`/`ACCEPT` cannot pair with
+a different tree. Manual `tickets/cli.py verify-result` remains available but is stored with source
+`manual` and is never accepted as an auto-merge proof.
+
 ### When something fails (and how it comes back)
 
 The loop is meant to finish without you, so failures are classified rather than dumped as `blocked`:
@@ -136,6 +150,8 @@ The loop is meant to finish without you, so failures are classified rather than 
 | The dev thread reports `failed`/`cancelled`/`interrupted` | the ticket goes back to `ready` for another attempt | `retry.maxThreadAttempts` (3) |
 | `t3 thread start`/`send` fails to run (crash, timeout, non-JSON) | same retry, with the exit code in the note | `retry.maxThreadAttempts` (3) |
 | The review rejects | findings into the dev thread, one review attempt spent | `verification.maxAttempts` (2) |
+| Host verification fails (`FAIL`) | output tail into the dev thread, ticket `in-progress`; at the budget it blocks with `FAIL` evidence | `retry.maxTestAttempts` (3) |
+| Host verification is `BLOCKED` | ticket blocks with report/evidence (missing/auto-discovered command, missing anchor, changed tree, timeout or launch error) | — |
 | The ticket has no custom test command | automatic discovery asks the dev thread for one `TEST COMMAND:` line | — |
 | Provider usage limit | `blocked` with a retry time; the watcher puts it back in `ready` by itself after `retry.quotaBackoffMinutes` | `retry.maxQuotaAttempts` (3), then it waits for you |
 | Context overflow, model removed, provider version mismatch | `blocked` at once: a retry re-sends the same history or needs an upgrade | — |
@@ -511,7 +527,7 @@ merging remains yours.
 - **Do** use approval for tickets that touch credentials, money or production configuration.
 - **Do** keep one ticket for one deliverable; split large work into several tickets.
 - **Do not** put secrets in the ticket body: it is stored in SQLite and echoed in reports.
-- **Do not** expect the watcher to merge or deploy automatically; PR creation and auto-merge requests are opt-in, but merge polling, ruleset provisioning, verification-gate automation and deployment remain separate gaps. Use the explicit **Next step** action for an owner-triggered reapply or validated integration.
+- **Do not** expect the watcher to merge or deploy automatically; PR creation, auto-merge requests and host verification are opt-in/automated, but merge polling, ruleset provisioning and deployment remain separate gaps. Use the explicit **Next step** action for an owner-triggered reapply or validated integration.
 - **Do not** run the systemd watcher and the compose watcher at the same time.
 
 ## Risk, trust, evidence and auto-merge (V1)
@@ -542,8 +558,10 @@ Protected paths (`.github/**`, `Dockerfile`, `docker-compose.yml`, `deploy/**`, 
 
 `release.pullRequest.enabled` and `release.autoMerge.enabled` both default `false`. Auto-merge
 needs all of: a PR, repo-owned `test_cmd` (not `TEST COMMAND:` auto-discovery), `[PASS]` host proof,
-verification result `PASS`, reviewer `VERDICT: ACCEPT` anchored to the run/tree, no approval/forced
-move, and a passing eval when `AGENTS.md`/skills/prompts/feature-map/eval paths changed. The release
+host-sourced verification result `PASS` anchored to the reviewed tree (`verify_result_source=host`
+and `verify_result_baseline == verify_baseline`), reviewer `VERDICT: ACCEPT` anchored to the
+run/tree, no approval/forced move, and a passing eval when `AGENTS.md`/skills/prompts/feature-map/eval
+paths changed. The release
 must have a recorded commit/change set; an unreadable base or missing capture cannot auto-merge. A release
 that changes those paths also requires a recorded eval PASS even when auto-merge is off. It requests
 GitHub's `gh pr merge --auto` and never pushes base or deploys.
@@ -558,7 +576,9 @@ python3 tickets/cli.py evidence-manifest T-0001
 ```
 
 - `verify-result` accepts `PASS|FAIL|BLOCKED`; `BLOCKED` is never PASS and `FAIL`/`BLOCKED` refuse
-  release. This is separate from reviewer `ACCEPT|REJECT`.
+  release. This manual CLI path records source `manual` and is separate from reviewer
+  `ACCEPT|REJECT`; auto-merge only accepts the watcher's host-sourced result anchored to the
+  reviewed tree. The watcher records it automatically after reviewer `ACCEPT` (see above).
 - `artifact` records a path and SHA-256 (an absent file gets no hash). Kinds include
   `feature-map`, `ci`, `scan`, `sast`, `dependency`, `sbom`, `perf`, `a11y`, `screenshot`, `trace`.
   The manifest lifts the first `feature-map` and `ci` artifacts into their own keys and keeps
@@ -622,6 +642,7 @@ preview and an explicit confirmation; nothing runs on GET or while the dialog is
 - Blocked tickets get a persisted report and evidence manifest. Reviewer transport failures keep
   the sanitized T3 failure class/message and retry only within `verification.maxInfraAttempts`
   (default 2), then block; a missing/contradictory verdict or `VERDICT: REJECT` remains distinct.
-- Reports show declared vs effective risk and protected-path reasons, verification result separately
-  from reviewer verdict, start SHA, and ANSI-free test output. The board labels non-done reports as
+- Reports show declared vs effective risk and protected-path reasons, verification result + source
+  (`host`/`manual`) and command/exit/duration/baseline/time separately from reviewer verdict, start
+  SHA, and ANSI-free test output. The board labels non-done reports as
   current, not final.

@@ -61,6 +61,14 @@ def add_artifact(store, ticket_id: str, kind: str, path: str, produced_by: str =
     )
 
 
+def _optional_int(value) -> int | None:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 0 else None
+
+
 def _first_artifact(artifacts: list[dict], kind: str) -> dict | None:
     for item in artifacts:
         if item.get("kind") == kind:
@@ -122,6 +130,13 @@ def build_manifest(store, ticket_id: str, config: dict) -> dict:
             "reviewer_run": ticket.get("verify_run_id") or "",
             "tree_fingerprint": ticket.get("verify_baseline") or "",
             "attempt": int(ticket.get("verify_attempt") or 0),
+            "source": ticket.get("verify_result_source") or "",
+            "command": ticket.get("verify_result_command") or "",
+            "exit_code": _optional_int(ticket.get("verify_result_exit_code")),
+            "duration_ms": _optional_int(ticket.get("verify_result_duration_ms")),
+            "output": strip_control(ticket.get("verify_result_output") or ""),
+            "baseline": ticket.get("verify_result_baseline") or "",
+            "recorded_at": ticket.get("verify_result_at") or "",
         },
         "eval": {
             "result": ticket.get("eval_result") or "",

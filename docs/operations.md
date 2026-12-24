@@ -296,6 +296,9 @@ it was moved to, and the next append recreates the live file.
 | Review blocks with "project changed during verification" | something edited the project while the reviewer was reading it | move the ticket to `ready`; the next review takes a fresh fingerprint |
 | Review blocks after two rejections | `verification.maxAttempts` reached | read the findings in the note and the report; fix in the dev thread, then `blocked → ready` |
 | Review blocks with "reviewer timed out" | no verdict within `verification.timeoutMinutes` | inspect the review thread in T3; raise the timeout only if the work is genuinely large |
+| Ticket blocks with `host verification BLOCKED` | missing/auto-discovered `test_cmd`, missing reviewer ACCEPT/run/baseline, tree changed before/during the command, timeout or launch error | read `verify_result_detail` and the report; fix the command/workspace/thread, then move `blocked → ready` (a new run starts a fresh review and host check) |
+| Ticket shows `host verification failed` or returns to `in-progress` | the host re-ran the repo-owned `test_cmd` after review and it exited non-zero; output tail went to dev | inspect the proof/report and `verify_result_detail`; the retry budget is `retry.maxTestAttempts`, after which it blocks with the `FAIL` result |
+| Auto-merge is skipped with `not host` or `not anchored to the reviewed tree` | a manual CLI `verify-result` or a stale baseline was recorded instead of the watcher's host gate | rerun a fresh review/host gate; manual CLI results remain `manual` and are not auto-merge proof |
 
 ### Next step runs
 

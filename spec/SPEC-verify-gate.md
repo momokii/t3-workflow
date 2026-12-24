@@ -1,6 +1,6 @@
 # Spec: Host verification gate (verify-gate) — V1
 
-Status: proposed (2026-12-22)
+Status: implemented (2026-12-24)
 Capability map: `spec/capability-map-autonomy.md` (module `verify-gate`)
 Research: `docs/e2e-dashboard-gaps-research.md`, `docs/ticket-run-audit-research.md`,
 `docs/e2e-flow.md`, `docs/architecture.md`, `docs/usage.md`
@@ -240,3 +240,23 @@ through the shared text utilities before writing events/reports.
 
 Approve this spec or answer the open questions above; planning and implementation start only
 after approval.
+
+
+## As-built notes (2026-12-24)
+
+- `tickets/verify_gate.py` runs the repo-owned `test_cmd` after reviewer `ACCEPT` and before
+  release, checks the tree fingerprint before/after (including `git diff --binary HEAD` so content
+  edits to dirty files move it), and returns PASS/FAIL/BLOCKED with sanitized, bounded output.
+- Additive ticket columns record result detail/source/baseline/at/command/exit/duration/output.
+  `TicketStore.record_host_verification()` is host-only and requires an accepted reviewer, run and
+  matching baseline for PASS/FAIL; `set_verification_result()` remains manual. New reviewer starts,
+  `clear_verifier`, claims and moves back to backlog/ready/in-progress/testing clear stale state.
+- `watcher.host_verification_gate()` records the outcome; PASS releases, FAIL bounces findings
+  within `retry.maxTestAttempts` then blocks, BLOCKED blocks with report/evidence. An already
+  recorded host PASS is reused only while the tree still matches; manual CLI PASS never satisfies
+  auto-merge.
+- `auto_merge_decision()` requires source `host` and result baseline equal to reviewer baseline;
+  evidence manifest/report/API/board expose provenance separately from reviewer verdict while
+  keeping internal baseline/output fields out of the list API.
+- Assumptions were approved in full (reuse `test_cmd`, host-only auto-merge PASS, FAIL bounce,
+  API/report/board visibility); no new config keys or dependencies were added.

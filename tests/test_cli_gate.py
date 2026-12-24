@@ -51,6 +51,7 @@ class CliGateTests(unittest.TestCase):
         ticket_id = out.stdout.split()[0]
         out = self.cli("verify-result", ticket_id, "BLOCKED", "--details", "account missing")
         self.assertIn("verify  : BLOCKED account missing", out.stdout)
+        self.assertIn("source manual", out.stdout)
         artifact = self.tmp / "shot.png"
         artifact.write_bytes(b"bytes")
         self.cli("artifact", ticket_id, "--type", "screenshot", "--path", str(artifact),

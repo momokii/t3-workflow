@@ -16,6 +16,7 @@ from pathlib import Path
 RISK_TIERS = ("low", "medium", "high")
 TRUST_LEVELS = ("T0", "T1", "T2", "T3", "T4")
 VERIFICATION_RESULTS = ("PASS", "FAIL", "BLOCKED")
+VERIFICATION_SOURCES = ("host", "manual")
 
 TRUST_RANK = {name: position for position, name in enumerate(TRUST_LEVELS)}
 
@@ -273,6 +274,15 @@ def auto_merge_decision(ticket: dict, files: list | tuple | None, config: dict,
     verify_result = str(ticket.get("verify_result") or "").strip().upper()
     if verify_result != "PASS":
         reasons.append(f"verification result is {verify_result or 'missing'}, not PASS")
+    else:
+        source = str(ticket.get("verify_result_source") or "").strip().lower()
+        if source != "host":
+            reasons.append(f"verification result source is {source or 'missing'}, not host")
+        else:
+            result_baseline = str(ticket.get("verify_result_baseline") or "").strip()
+            reviewed_baseline = str(ticket.get("verify_baseline") or "").strip()
+            if not result_baseline or result_baseline != reviewed_baseline:
+                reasons.append("verification result is not anchored to the reviewed tree")
     verdict = str(ticket.get("verify_verdict") or "").strip().upper()
     if verdict != "ACCEPT":
         reasons.append(f"reviewer verdict is {verdict or 'missing'}, not ACCEPT")

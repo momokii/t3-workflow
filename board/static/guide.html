@@ -305,7 +305,8 @@ npm test -- --run</code></pre>
     <table>
       <thead><tr><th>Outcome</th><th>Ticket</th></tr></thead>
       <tbody>
-        <tr><td>ACCEPT</td><td>release runs: branch pushed, report written, <code>done</code>. The card then reads <code>review accept · first attempt</code>; the budget only appears for a rejection (<code>reject · attempt 1 of 2</code>), because a spare attempt is not work left undone.</td></tr>
+        <tr><td>ACCEPT</td><td>host verification runs next: the watcher reruns the repo-owned <code>test_cmd</code> on the reviewed tree. On <code>PASS</code> release pushes the branch, writes the report and moves to <code>done</code>. The card reads <code>review accept · first attempt</code>; the budget only appears for a rejection (<code>reject · attempt 1 of 2</code>), because a spare attempt is not work left undone.</td></tr>
+        <tr><td>Host verification PASS / FAIL / BLOCKED</td><td><code>PASS</code> (exit 0, tree unchanged) records source <code>host</code> and lets release run; <code>FAIL</code> sends the output tail to dev and returns to <code>in-progress</code> within <code>retry.maxTestAttempts</code>, then blocks; <code>BLOCKED</code> (missing/auto-discovered command, missing reviewer anchor, changed tree, timeout or launch error) blocks with report/evidence and never counts as PASS.</td></tr>
         <tr><td>REJECT with attempts left</td><td>findings are sent into the dev thread; ticket returns to <code>in-progress</code>.</td></tr>
         <tr><td>REJECT at <code>maxAttempts</code></td><td><code>blocked</code>, with the findings in the note and the report.</td></tr>
         <tr><td>no verdict line, reviewer failed, asked a question, or timed out</td><td><code>blocked</code>. A reply that does not decide is never an acceptance.</td></tr>
@@ -314,7 +315,10 @@ npm test -- --run</code></pre>
     </table>
     <p>Defaults: <code>maxAttempts</code> 2, <code>timeoutMinutes</code> 20, <code>maxDiffBytes</code> 60000,
     in <code>~/.config/t3-workflow/config.json</code> under <code>verification</code>.
-    <code>enabled: false</code> restores the plain flow where <code>review</code> releases directly.</p>
+    <code>enabled: false</code> restores the plain flow where <code>review</code> releases directly.
+    A new reviewer start, rejection, host FAIL bounce or rework move clears stale verification and
+    reviewer state. Manual <code>tickets/cli.py verify-result</code> records source <code>manual</code>;
+    auto-merge only accepts host-sourced PASS anchored to the reviewed tree.</p>
     <p class="note">T3 0.1.9 has no read-only runtime mode, so the reviewer runs with the project's normal
     permissions. The guard is outside it: the watcher fingerprints the tree before and after and refuses a
     verdict if the tree moved. The measurements are in <code>docs/readonly-verifier.md</code>.</p>
@@ -430,11 +434,12 @@ npm test -- --run</code></pre>
       </tbody>
     </table>
     <p>Required gates: PR created, repo-owned <code>test_cmd</code> (automatic discovery does not count),
-    <code>[PASS]</code> host proof, recorded verification <code>PASS</code> (separate from reviewer
-    <code>ACCEPT</code>; currently CLI-manual), reviewer ACCEPT anchored to run/tree, eval PASS for
-    skill/rule/prompt/feature-map/eval changes, no approval/forced move, and a recorded commit/change set.
-    <code>verify_result</code> is still manual today, so the live auto-merge path is not proven end-to-end;
-    <code>gh</code>, ruleset and merge-polling/deploy remain operator/deferred items.</p>
+    <code>[PASS]</code> host proof, host-sourced verification <code>PASS</code> anchored to the reviewed tree
+    (separate from reviewer <code>ACCEPT</code>; the watcher records it after ACCEPT), reviewer ACCEPT
+    anchored to run/tree, eval PASS for skill/rule/prompt/feature-map/eval changes, no approval/forced
+    move, and a recorded commit/change set. Manual CLI <code>verify-result</code> records source
+    <code>manual</code> and is not auto-merge proof. Production PR/auto-merge flags remain off until the
+    operational gates and pilot evidence are complete; merge polling and deploy remain operator/deferred items.</p>
     <p>Evidence manifest: <code>~/.local/state/t3-workflow/evidence/T-xxxx.json</code> records commit/files,
     proof, verification, reviewer model/thread/run/tree, eval and artifact SHA-256 hashes (missing artifacts
     get no hash). Reports and evidence are generated from state; never hand-edit them. Backups cover DB,
@@ -471,6 +476,8 @@ npm test -- --run</code></pre>
         <tr><td>Thread reports failed / cancelled / interrupted</td><td>ticket back to <code>ready</code> for another attempt</td><td><code>retry.maxThreadAttempts</code></td></tr>
         <tr><td>A T3 call crashes, times out or returns unusable JSON</td><td>same retry, with the exit code in the note</td><td><code>retry.maxThreadAttempts</code></td></tr>
         <tr><td>Review rejects</td><td>findings into the dev thread, one review attempt spent</td><td><code>verification.maxAttempts</code></td></tr>
+        <tr><td>Host verification fails</td><td>output tail into the dev thread, ticket returns to <code>in-progress</code>; blocks with <code>FAIL</code> evidence at the budget</td><td><code>retry.maxTestAttempts</code></td></tr>
+        <tr><td>Host verification <code>BLOCKED</code></td><td><code>blocked</code> with report/evidence: missing command/anchor, changed tree, timeout or launch error</td><td>—</td></tr>
         <tr><td>Provider usage limit</td><td><code>blocked</code> with a retry time; the watcher returns it to <code>ready</code> itself after the backoff window</td><td><code>retry.maxQuotaAttempts</code></td></tr>
         <tr><td>Context overflow, model removed, provider version mismatch</td><td><code>blocked</code> at once: a retry re-sends the same history or needs an upgrade</td><td>—</td></tr>
         <tr><td>No test command, unknown model, missing remote, no verdict</td><td><code>blocked</code>: a retry would loop forever</td><td>—</td></tr>
@@ -603,8 +610,8 @@ npm test -- --run</code></pre>
       <code>t3 thread send</code> itself accepts text only.</li>
       <li><strong>Merge observation and production.</strong> PR creation and GitHub auto-merge requests are
       opt-in when <code>gh</code> and flags are configured; merge polling, required-check/ruleset
-      provisioning, post-merge verification, verification-gate automation and deployment/rollback are not
-      built. Direct base push requires explicit <code>nextStep.directBasePush</code> + typed confirmation.</li>
+      provisioning, post-merge verification and deployment/rollback are not built. Direct base push
+      requires explicit <code>nextStep.directBasePush</code> + typed confirmation.</li>
       <li><strong>A PDF report.</strong> The report exists as markdown and is delivered as a Telegram document;
       a PDF renderer would add a dependency this machine does not need.</li>
     </ul>
