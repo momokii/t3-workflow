@@ -1783,7 +1783,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       row.append(yes, no);
       box.append(question, row);
       el.appendChild(box);
-    } else if (t.requires_approval && ['backlog', 'ready'].includes(t.status)) {
+    } else if (t.requires_approval && t.status === 'ready') {
       const line = document.createElement('div');
       const approvalState = String(t.approval_state || 'none');
       let text = 'Approval required before the watcher starts';

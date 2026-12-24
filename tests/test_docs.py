@@ -386,7 +386,8 @@ class DocsTests(unittest.TestCase):
         root = ROOT
         canonical = [
             "backlog", "ready", "ready-approval-required", "ready-approval-pending",
-            "ready-approval-approved", "in-progress", "in-progress-no-thread",
+            "ready-approval-approved", "ready-approval-rejected", "in-progress", "in-progress-no-thread",
+            "in-progress-waiting", "in-progress-capture-pending",
             "testing", "testing-repo-owned", "testing-auto-discovered", "testing-discovery",
             "review", "review-queued", "review-running", "review-accepted-host-pending",
             "review-host-pass", "review-host-fail", "review-host-blocked",
@@ -406,6 +407,7 @@ class DocsTests(unittest.TestCase):
         self.assertIn("### State and action matrix", e2e)
         for state_id in canonical:
             self.assertIn(f"`{state_id}`", e2e, state_id)
+            self.assertRegex(e2e, rf"(?m)^\| `{re.escape(state_id)}` \|", state_id)
         manifest = json.loads(
             (root / "board" / "static" / "shots" / "manifest.json").read_text(encoding="utf-8")
         )
@@ -419,6 +421,8 @@ class DocsTests(unittest.TestCase):
             self.assertTrue(set(entry.get("states", [])) <= set(canonical), name)
             covered.update(entry.get("states", []))
         self.assertEqual(covered, set(canonical))
+        self.assertEqual(set(entries["state-card-gallery.svg"]["states"]), set(canonical))
+        self.assertEqual(set(entries["state-card-gallery.svg"]["states"]), gallery_states)
         refs = set(re.findall(r'src="/static/shots/([^"]+)"', guide))
         self.assertEqual(refs, set(entries))
         files = {
@@ -443,14 +447,49 @@ class DocsTests(unittest.TestCase):
         self.assertIn("capture_shots.js", smoke_doc)
         self.assertTrue((root / "tests" / "browser" / "capture_shots.js").is_file())
         # Guide card/action prose must not promise Edit on Done or omit Report/Next step.
-        for phrase in ("Edit on non-Done", "Force move", "Next step", "Report"):
-            self.assertIn(phrase, guide)
+        for phrase in ("Edit on non-Done", "Force move", "Next step", "Report",
+                       "FAIL bounces to dev", "Approval rejected", "no thread recorded",
+                       "Next step unavailable"):
+            self.assertIn(phrase, guide, phrase)
+        for phrase in ("FAIL bounces to dev", "Approval rejected", "no thread recorded",
+                       "Next step unavailable"):
+            self.assertIn(phrase, e2e, phrase)
         self.assertIn("Edit is never offered on Done", guide)
         readme = (root / "README.md").read_text(encoding="utf-8")
         self.assertIn("Done is final (no Edit)", readme)
         self.assertIn("State and action matrix", e2e)
         self.assertIn("state-card-gallery.svg", guide)
         self.assertIn("state-card-gallery.svg", e2e)
+
+    def test_svg_diagrams_stay_within_their_viewboxes_and_match_guide_dimensions(self) -> None:
+        import xml.etree.ElementTree as ET
+        root = ROOT
+        guide = (root / "board" / "static" / "guide.html").read_text(encoding="utf-8")
+        for name in ("state-card-gallery.svg", "flow-e2e.svg", "flow-states.svg"):
+            svg_text = (root / "board" / "static" / "shots" / name).read_text(encoding="utf-8")
+            svg = ET.fromstring(svg_text)
+            min_x, min_y, vb_w, vb_h = (float(part) for part in svg.attrib["viewBox"].split())
+            self.assertEqual((min_x, min_y), (0.0, 0.0), name)
+            for rect in svg.iter("{http://www.w3.org/2000/svg}rect"):
+                x = float(rect.attrib.get("x", 0)); y = float(rect.attrib.get("y", 0))
+                w = float(rect.attrib.get("width", 0)); h = float(rect.attrib.get("height", 0))
+                self.assertGreaterEqual(x, 0, name)
+                self.assertGreaterEqual(y, 0, name)
+                self.assertLessEqual(x + w, vb_w + 1, f"{name} rect overflows width at x={x} w={w}")
+                self.assertLessEqual(y + h, vb_h + 1, f"{name} rect overflows height at y={y} h={h}")
+            for text in svg.iter("{http://www.w3.org/2000/svg}text"):
+                x = float(text.attrib.get("x", 0)); y = float(text.attrib.get("y", 0))
+                self.assertGreaterEqual(x, 0, name)
+                self.assertLessEqual(x, vb_w, name)
+                self.assertGreaterEqual(y, 0, name)
+                self.assertLessEqual(y, vb_h, name)
+            attrs = re.search(
+                rf'<img src="/static/shots/{re.escape(name)}"[^>]*width="(\d+)" height="(\d+)"',
+                guide,
+            )
+            self.assertIsNotNone(attrs, name)
+            self.assertEqual(int(attrs.group(1)), int(vb_w), name)
+            self.assertEqual(int(attrs.group(2)), int(vb_h), name)
 
     def test_config_example_is_valid_and_safe(self) -> None:
         data = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))

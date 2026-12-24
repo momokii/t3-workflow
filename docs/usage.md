@@ -334,7 +334,7 @@ command (not auto-merge proof)`, `finding a test command in the thread…`, `rev
 List view shows the same outcome in a State column plus a Next step column for Done.
 
 The **List** switch shows the same filtered envelope as a table (id, title, status, priority, project,
-review, updated, actions), remembering the choice. Pending approvals stay on the card with Approve and
+state, next step, updated, actions), remembering the choice. Pending approvals stay on the card with Approve and
 Reject. The live modal has a thread selector (implementation or review), merges that thread's steps and
 messages in time order, and — when the thread is `waiting` — offers an answer box that sends the reply
 and resumes the ticket without re-sending the prompt. A live modal follows the thread every five

@@ -11,8 +11,8 @@
 <path d="M180 107 L188 107" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#fs-arrow)"/>
 <rect x="190" y="64" width="156" height="86" rx="9" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.4"/>
 <text x="200" y="85" font-size="12.5" fill="#141B1D" font-weight="700">ready</text>
-<text x="200" y="102" font-size="8.6" fill="#5B6472" font-weight="500">approval: required / pending / approved</text>
-<text x="200" y="114" font-size="8.6" fill="#5B6472" font-weight="500">queued for watcher</text>
+<text x="200" y="102" font-size="8.6" fill="#5B6472" font-weight="500">approval: required/pending/approved</text>
+<text x="200" y="114" font-size="8.6" fill="#5B6472" font-weight="500">rejected; queued for watcher</text>
 <path d="M346 107 L354 107" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#fs-arrow)"/>
 <rect x="356" y="64" width="156" height="86" rx="9" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.4"/>
 <text x="366" y="85" font-size="12.5" fill="#141B1D" font-weight="700">in-progress</text>
@@ -36,8 +36,8 @@
 <path d="M1010 107 L1018 107" fill="none" stroke="#5B6472" stroke-width="1.5" marker-end="url(#fs-arrow)"/>
 <rect x="1020" y="64" width="156" height="86" rx="9" fill="#FDECEC" stroke="#E7B6B6" stroke-width="1.4"/>
 <text x="1030" y="85" font-size="12.5" fill="#141B1D" font-weight="700">blocked</text>
-<text x="1030" y="102" font-size="8.6" fill="#5B6472" font-weight="500">approval / test / review / host</text>
-<text x="1030" y="114" font-size="8.6" fill="#5B6472" font-weight="500">quota / missing remote-model</text>
+<text x="1030" y="102" font-size="8.6" fill="#5B6472" font-weight="500">approval/thread/test/review/host</text>
+<text x="1030" y="114" font-size="8.6" fill="#5B6472" font-weight="500">quota/missing remote-model</text>
 <text x="24" y="180" font-size="12.5" fill="#141B1D" font-weight="650">Review host verification gate (after ACCEPT, before release)</text>
 <rect x="24" y="192" width="280" height="48" rx="8" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.3"/>
 <text x="34" y="211" font-size="11" fill="#141B1D" font-weight="700">pending</text>

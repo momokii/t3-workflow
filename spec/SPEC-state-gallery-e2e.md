@@ -56,7 +56,7 @@ Add one canonical table (machine-readable `data-state` rows) in `board/static/gu
   captions that do not pin mutable ticket SHAs/outcomes; state that the canonical matrix below
   is authoritative). Add an optional Playwright capture script (documented) to refresh live
   captures from a running board; clearly label any non-live diagrams/figures as diagrams.
-- Add `board/static/shots/manifest.json` with each image's filename, kind (`diagram`, `live`,
+- Add `board/static/shots/manifest.json` with each image's filename, kind (`diagram`, `live-screenshot`,
   `fixture`), covered state ids/areas and updated date; every file in `shots/` and every guide
   figure is represented and referenced.
 
@@ -99,8 +99,9 @@ script is tooling outside `make check`.
 
 ## As-built notes (2026-12-24)
 
-- Guide `#states` and `docs/e2e-flow.md` share the 28 canonical state ids (all seven statuses plus
-  approval/discovery/review-host-verification/Done/Next-step substates) and action matrix.
+- Guide `#states` and `docs/e2e-flow.md` share the 31 canonical state ids (all seven statuses plus
+  approval required/pending/approved/rejected, in-progress waiting/capture, testing discovery/ownership,
+  review/host-verification, Done/Next-step substates) and action matrix.
 - `state-card-gallery.svg` has one mini-card per canonical state; `flow-states.svg` and `flow-e2e.svg`
   now include host verification, substates and the five-family backup wording; `next-step.png`,
   `next-step-followup.png`, `board.png`, `board-mobile.png`, `board-empty.png` were refreshed from

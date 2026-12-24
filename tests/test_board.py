@@ -1897,6 +1897,70 @@ class BoardApiTests(unittest.TestCase):
         self.assertEqual(row["next_step"], None)
         self.assertIn("no recorded branch/commit_sha", row["next_step_reason"])
 
+    def test_done_unavailable_reasons_cover_integrated_and_missing_remote(self) -> None:
+        ticket_id, _base = self._make_next_step_repo(stacked=False)
+        repo = self.tmp / "next-step-repo"
+        subprocess.run(
+            ["git", "merge", "--ff-only", "ticket/t-0003-stacked"], cwd=repo, check=True,
+            capture_output=True, text=True,
+        )
+        response, raw = self.request("GET", "/api/tickets")
+        self.assertEqual(response.status, 200)
+        row = next(item for item in json.loads(raw)["tickets"] if item["id"] == ticket_id)
+        self.assertFalse(row["next_step_available"])
+        self.assertIn("already integrated", row["next_step_reason"])
+        subprocess.run(["git", "remote", "remove", "origin"], cwd=repo, check=True)
+        response, raw = self.request("GET", "/api/tickets")
+        self.assertEqual(response.status, 200)
+        row = next(item for item in json.loads(raw)["tickets"] if item["id"] == ticket_id)
+        self.assertFalse(row["next_step_available"])
+        self.assertIn("has no remote 'origin'", row["next_step_reason"])
+
+    def test_force_move_from_done_is_recorded_as_forced_event(self) -> None:
+        store = TicketStore(self.db, self.config)
+        ticket = store.add("Done override", "t3-workflow", model_profile="fast", status="done")
+        store.close()
+        response, raw = self.request(
+            "POST", f"/api/tickets/{ticket['id']}/move",
+            {"status": "ready", "force": True}, token="secret",
+        )
+        self.assertEqual(response.status, 200, raw)
+        self.assertEqual(json.loads(raw)["ticket"]["status"], "ready")
+        store = TicketStore(self.db, self.config)
+        kinds = [event["kind"] for event in store.events(ticket["id"])]
+        store.close()
+        self.assertIn("forced", kinds)
+
+    def test_public_next_step_reason_redacts_paths_and_dirty_filenames(self) -> None:
+        repo = self.tmp / "dirty-repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+        (repo / "base.txt").write_text("base\n")
+        subprocess.run(["git", "add", "base.txt"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True)
+        (repo / "private-draft.txt").write_text("dirty\n")
+        missing = self.tmp / "missing-project-dir"
+        store = TicketStore(self.db, self.config)
+        dirty_ticket = store.add("Dirty done", str(repo), model_profile="fast", status="done")
+        store.set_branch(dirty_ticket["id"], "ticket/dirty")
+        store.set_release_changes(dirty_ticket["id"], "a" * 40, [{"status": "A", "path": "x"}], "1 file")
+        missing_ticket = store.add("Missing done", str(missing), model_profile="fast", status="done")
+        store.set_branch(missing_ticket["id"], "ticket/missing")
+        store.set_release_changes(missing_ticket["id"], "b" * 40, [{"status": "A", "path": "x"}], "1 file")
+        store.close()
+        response, raw = self.request("GET", "/api/tickets")
+        self.assertEqual(response.status, 200)
+        rows = {item["id"]: item for item in json.loads(raw)["tickets"]}
+        dirty_reason = rows[dirty_ticket["id"]]["next_step_reason"]
+        self.assertIn("workspace is dirty", dirty_reason)
+        self.assertNotIn("private-draft.txt", dirty_reason)
+        self.assertNotIn(str(repo), dirty_reason)
+        missing_reason = rows[missing_ticket["id"]]["next_step_reason"]
+        self.assertEqual(missing_reason, "project directory is missing")
+        self.assertNotIn(str(missing), missing_reason)
+
     def test_completed_next_step_has_no_duplicate_unavailable_reason(self) -> None:
         store = TicketStore(self.db, self.config)
         ticket = store.add("Completed next step", "t3-workflow", model_profile="fast", status="done")
@@ -1945,8 +2009,9 @@ class BoardApiTests(unittest.TestCase):
             "running repo-owned test command",
             "running auto-discovered test command (not auto-merge proof)",
             "Approval required before the watcher starts", "Approval approved",
-            "approval_state", "addPrimary('Report'",
-            "Force move…", "function doneOutcomeText", "function nextStepStateText",
+            "approval_state", "Open final report", "Force move…",
+            "Next step · ", "Report", "no thread recorded",
+            "next step", "State</th>", "Next step</th>",
         ):
             self.assertIn(marker, raw, marker)
 

@@ -57,6 +57,28 @@ from store import (  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
 
+
+def public_next_step_reason(reason: str) -> str:
+    """Sanitize a Done unavailable reason for the open GET /api/tickets projection.
+
+    Reasons are computed from host workspace state; never leak absolute project paths or dirty
+    workspace filenames (those remain available only through token-gated routes).
+    """
+    clean = strip_control(reason or "").strip()
+    clean = re.sub(
+        r"workspace dirty before claim \([^)]*\)",
+        "workspace is dirty; clean it before Next step",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    clean = re.sub(
+        r"project directory is missing: [^;]+",
+        "project directory is missing",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    return clean[:400]
+
 # The pinned Cytoscape 3.35.0 runtime injects one `<style>` element into <head> without any hook to
 # add a nonce, so `style-src` allows that exact inline text by hash instead of `unsafe-inline`.
 # Hash of `.__________cytoscape_container { position: relative; }` from
@@ -1098,7 +1120,7 @@ class Handler(BaseHTTPRequestHandler):
                                 if not reason and summary.get("state") != "done":
                                     reason = "no follow-up candidate in the current branch state"
                                 if reason:
-                                    ticket["next_step_reason"] = strip_control(reason)[:400]
+                                    ticket["next_step_reason"] = public_next_step_reason(reason)
                 for ticket in tickets:
                     ticket["attachments_openable"] = {
                         path: attachment_target(path) is not None

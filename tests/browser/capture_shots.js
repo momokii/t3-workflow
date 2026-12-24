@@ -48,31 +48,39 @@ async function waitForBoard(page) {
   await page.waitForTimeout(400);
 }
 
+function markUpdated(file) {
+  if (!fs.existsSync(MANIFEST)) return;
+  const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
+  const today = new Date().toISOString().slice(0, 10);
+  for (const entry of manifest.images || []) {
+    if (entry.file === file) entry.updated = today;
+  }
+  fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
+}
+
 async function capture(page, pathname, filename, prepare) {
   await page.goto(`${BASE_URL}${pathname}`, { waitUntil: 'domcontentloaded' });
   await waitForBoard(page);
   if (prepare) await prepare();
   const target = path.join(OUT_DIR, filename);
   await page.screenshot({ path: target, fullPage: false });
+  markUpdated(filename);
   console.log(`captured ${filename}`);
 }
 
 (async () => {
   const { chromium } = loadPlaywright();
   const browser = await chromium.launch(launchOptions());
-  const captured = [];
   try {
     const desktop = await browser.newContext({ viewport: { width: 1366, height: 900 }, colorScheme: 'light' });
     const page = await desktop.newPage();
     await capture(page, '/?show=backlog,done', 'board.png', async () => {
       await page.waitForSelector('#shelf-band-done:not([hidden])');
     });
-    captured.push('board.png');
     await capture(page, '/?show=done', 'next-step-followup.png', async () => {
       await page.waitForSelector('#shelf-band-done article.card');
       await page.locator('#shelf-band-done').scrollIntoViewIfNeeded();
     });
-    captured.push('next-step-followup.png');
 
     const payload = await (await fetch(`${BASE_URL}/api/tickets`)).json();
     const candidate = (payload.tickets || []).find((ticket) => ticket.status === 'done' && ticket.next_step_available);
@@ -88,8 +96,8 @@ async function capture(page, pathname, filename, prepare) {
       return body && status && body.textContent.trim().length > 0 && !/Reading the real/.test(status.textContent);
     });
     await page.screenshot({ path: path.join(OUT_DIR, 'next-step.png'), fullPage: false });
+    markUpdated('next-step.png');
     console.log(`captured next-step.png (${candidate.id})`);
-    captured.push('next-step.png');
     await desktop.close();
 
     const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
@@ -97,7 +105,6 @@ async function capture(page, pathname, filename, prepare) {
     await capture(mobilePage, '/?show=backlog', 'board-mobile.png', async () => {
       await mobilePage.waitForSelector('#shelf-band-backlog:not([hidden]) article.card');
     });
-    captured.push('board-mobile.png');
     await mobile.close();
 
     // Keep the empty-board capture from the current all-parked board only when it really is empty.
@@ -108,21 +115,12 @@ async function capture(page, pathname, filename, prepare) {
       await capture(emptyPage, '/', 'board-empty.png', async () => {
         await emptyPage.waitForSelector('#active-empty:not([hidden])');
       });
-      captured.push('board-empty.png');
       await emptyCtx.close();
     } else {
       console.log('skipped board-empty.png: active tickets exist; existing empty-state capture kept');
     }
   } finally {
     await browser.close();
-  }
-  if (fs.existsSync(MANIFEST)) {
-    const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
-    const today = new Date().toISOString().slice(0, 10);
-    for (const entry of manifest.images || []) {
-      if (captured.includes(entry.file)) entry.updated = today;
-    }
-    fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
   }
 })().catch((error) => {
   console.error(error.stack || error.message || String(error));

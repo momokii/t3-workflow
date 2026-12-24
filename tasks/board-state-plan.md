@@ -13,7 +13,7 @@ Capability map: `spec/capability-map-board-state.md` (approved 2026-12-24).
    repo-owned/auto-discovered lines, Review ACCEPT/host verification pending/PASS/FAIL/BLOCKED,
    List State/Next step columns + Next step action, Force move on Done, no Edit on Done, accessible
    aria labels, style tokens. Extend static/API tests and optional browser smoke live assertions.
-3. **state-gallery-e2e docs/media** — canonical 28 state ids + action matrix in guide `#states`
+3. **state-gallery-e2e docs/media** — canonical 31 state ids + action matrix in guide `#states`
    and `docs/e2e-flow.md`; rewrite `state-card-gallery.svg`, `flow-states.svg`, `flow-e2e.svg`
    (host verification + five backup families); recapture live board/dialog shots with generic
    captions via `tests/browser/capture_shots.js`; add `shots/manifest.json`; correct README/usage/
