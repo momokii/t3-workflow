@@ -54,7 +54,7 @@ release gates, the evidence, the board and the optional notification/brain views
 | `tickets/github_merge.py` + `tickets/github.py` | Normalize `gh pr view` state/checks, classify merge outcomes, send failed-check/conflict feedback, create PRs and request auto-merge |
 | `tickets/prod_release.py` | Opt-in project-owned deploy gate: run `deployCmd` then mandatory `verifyCmd`, with optional `rollbackCmd` |
 | `tickets/next_step.py` | Compute real follow-up candidates (`reapply` or `integrate`) for done tickets and build prompts/artifacts |
-| `tickets/evidence.py` + `tickets/eval_gate.py` | Structured evidence manifest with hashes and the eval gate for prompt/skill/rule/feature-map changes |
+| `tickets/evidence.py` + `tickets/eval_gate.py` | Structured evidence manifest with hashes and the eval gate for `AGENTS.md`, `.agents/**`, `skills/**`, `prompts/**`, `docs/features/**` and `evals/**` changes |
 | `bridge/t3_bridge.py` | Telegram long-poll bridge: read/write threads, create tickets, decide approvals, deliver reports |
 | `board/` | Local kanban HTTP server and single-page UI, including the read-only Second Brain destination |
 | `scripts/alert.py` | One Telegram alert when a `t3-*` systemd unit fails |
@@ -116,8 +116,8 @@ flowchart LR
 | **GitHub CLI `gh` + GitHub repo protection** | Optional (needed for PR/auto-merge/merge polling) | Creates the ticket PR, requests GitHub auto-merge, polls merge/check state; required status check gates the merge | Authenticate `gh auth login`; configure ruleset + required check in the repository; enable `release.pullRequest`/`autoMerge` deliberately | [installation.md](docs/installation.md#11-optional-github-pr-auto-merge-and-deploy), [operations.md](docs/operations.md#merge-polling-and-deploy-operations) |
 | **Telegram bot + bridge** | Optional | Remote commands, ticket approvals, state notifications, report delivery | Separate `~/.config/t3-bridge/config.json` (mode `600`); run `bridge/t3_bridge.py` via `t3-bridge` | [notifications.md](docs/notifications.md), [installation.md](docs/installation.md#8-optional-telegram-bridge) |
 | **Second Brain vault: `t3-brain` / `brain` CLI** | Optional | Read-only note list, graph and note dialog inside the board from `~/brain`; the board never writes the vault | Clone [`t3-brain`](https://github.com/momokii/t3-brain), run `make check && make sync`, put `BRAIN_VAULT`/`BRAIN_BIN` in `board.env` | [second-brain.md](docs/second-brain.md#setup), [installation.md](docs/installation.md#9-optional-second-brain) |
-| **Eval harness (`evals/` + holdout key)** | Required only for changes to skills/rules/prompts/feature maps/eval files | Checks broken/working/missing fixtures, frozen holdout and independent judge before auto-merge | Configure `evals.*`, keep the holdout key outside the worker workspace; record with `tickets/cli.py eval-result` | [usage.md](docs/usage.md#risk-trust-evidence-and-auto-merge-v1), [spec/SPEC-risk-trust-v1.md](spec/SPEC-risk-trust-v1.md) |
-| **Project-owned deploy commands** | Optional; off by default | After an observed merge, runs `deployCmd` then mandatory `verifyCmd`, with optional `rollbackCmd` | Add `deploy.projects.<project>.{deployCmd,verifyCmd,rollbackCmd}`; enable `deploy.enabled` only when tested | [usage.md](docs/usage.md#merge-observation-and-opt-in-deploy), [operations.md](docs/operations.md#merge-polling-and-deploy-operations) |
+| **Eval harness (`evals/` + holdout key)** | Required only for changes to `AGENTS.md`, `.agents/**`, `skills/**`, `prompts/**`, `docs/features/**` or `evals/**` (or configured `evals.requiredPaths`) | Checks broken/working/missing fixtures, frozen holdout and independent judge before auto-merge | Configure `evals.*`, keep the holdout key outside the worker workspace; record with `tickets/cli.py eval-result` | [usage.md](docs/usage.md#risk-trust-evidence-and-auto-merge-v1), [spec/SPEC-risk-trust-v1.md](spec/SPEC-risk-trust-v1.md) |
+| **Project-owned deploy commands** | Optional; off by default | After an observed merge, runs `deployCmd` then mandatory `verifyCmd`, with optional `rollbackCmd` | Add `deploy.projects.<project>.{deployCmd,verifyCmd,rollbackCmd}` where `<project>` matches the ticket's `project` field (T3 project title or absolute path, case-insensitive); enable `deploy.enabled` only when tested | [usage.md](docs/usage.md#merge-observation-and-opt-in-deploy), [operations.md](docs/operations.md#merge-polling-and-deploy-operations) |
 | **Docker / Compose** | Optional alternative runtime | Containerised board/watcher/bridge with host networking and mounted T3/project paths | `deploy/docker/.env.example` → `.env`; read [docker.md](docs/docker.md) before mixing with systemd | [docker.md](docs/docker.md) |
 | **Tailscale (or loopback + SSH tunnel)** | For remote board access | Access boundary: board binds the tailnet IP or `127.0.0.1`, never `0.0.0.0` | Install Tailscale; `deploy/install.sh --host "$(tailscale ip -4 | head -1)"` | [installation.md](docs/installation.md), [security.md](docs/security.md) |
 
@@ -429,8 +429,8 @@ with report/evidence. `BLOCKED` is never `PASS`. Manual `tickets/cli.py verify-r
 Auto-merge additionally requires all of: PR creation enabled, repo-owned `test_cmd` (automatic
 discovery never counts), `[PASS]` proof, host-sourced PASS anchored to the reviewed tree
 (`verify_result_source=host`, `verify_result_baseline == verify_baseline`), reviewer ACCEPT anchored
-to run/tree, recorded commit/change set, no approval/forced move, and eval `PASS` when paths touch
-skills/rules/prompts/feature-map/`evals/**`. Evals reject wrong verdicts, hard failures, incomplete
+to run/tree, recorded commit/change set, no approval/forced move, and eval `PASS` when paths touch `AGENTS.md`, `.agents/**`, `skills/**`, `prompts/**`,
+`docs/features/**` or `evals/**` (or configured `evals.requiredPaths`). Evals reject wrong verdicts, hard failures, incomplete
 rubric and over-budget runs; a holdout key must live outside the worker workspace and a different-model
 judge is required by default. `10/10` is evidence for its cases, not certification.
 
@@ -661,9 +661,10 @@ research note. Core entry points:
     shown but `t3 thread start` has no per-ticket flag, so the thread uses project defaults; Docker uses
     host networking because T3 identifies projects by real absolute path (see [docs/docker.md](docs/docker.md)),
     and compose does not run systemd `OnFailure` alerts.
-11. **Eval gate scope.** Eval PASS is required only for configured risky paths (skills/rules/prompts/
-    feature-map/evals); it needs a holdout key outside the worker workspace and a different judge by
-    default, and a perfect score is evidence for its cases, not certification.
+11. **Eval gate scope.** Eval PASS is required only for configured risky paths (`AGENTS.md`,
+    `.agents/**`, `skills/**`, `prompts/**`, `docs/features/**`, `evals/**` or custom
+    `evals.requiredPaths`); it needs a holdout key outside the worker workspace and a different judge
+    by default, and a perfect score is evidence for its cases, not certification.
 
 ## License
 

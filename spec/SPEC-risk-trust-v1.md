@@ -23,7 +23,7 @@ claims zero bugs.
 | `policy` | risk tier, protected paths, trust level, auto-merge decision | store/config |
 | `verify` | repo-owned verify command; PASS/FAIL/BLOCKED verification result | policy/store |
 | `evidence` | structured manifest, artifact hashes, report Evidence | store/verify |
-| `eval` | minimal eval harness and eval gate for skill/rule/feature-map changes | store/config |
+| `eval` | minimal eval harness and eval gate for `AGENTS.md`/`.agents/**`, `skills/**`, `prompts/**`, `docs/features/**`, `evals/**` (or configured `evals.requiredPaths`) changes | store/config |
 | `pr` | GitHub PR creation and auto-merge adapter (`gh`, fake in tests) | policy/evidence |
 | `metrics` | event-derived wall-clock/attempt/block/retry/eval/reviewer evidence | store/server |
 | `docs` | README, AGENTS, autonomy, usage, report structure, config, ADR | all |
