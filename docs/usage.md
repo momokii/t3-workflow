@@ -596,8 +596,8 @@ Protected paths (`.github/**`, `Dockerfile`, `docker-compose.yml`, `deploy/**`, 
 needs all of: a PR, repo-owned `test_cmd` (not `TEST COMMAND:` auto-discovery), `[PASS]` host proof,
 host-sourced verification result `PASS` anchored to the reviewed tree (`verify_result_source=host`
 and `verify_result_baseline == verify_baseline`), reviewer `VERDICT: ACCEPT` anchored to the
-run/tree, no approval/forced move, and a passing eval when `AGENTS.md`/skills/prompts/feature-map/eval
-paths changed. The release
+run/tree, no approval/forced move, and a passing eval when `AGENTS.md`, `.agents/**`, `skills/**`, `prompts/**`, `docs/features/**`,
+`evals/**` (or configured `evals.requiredPaths`) changed. The release
 must have a recorded commit/change set; an unreadable base or missing capture cannot auto-merge. A release
 that changes those paths also requires a recorded eval PASS even when auto-merge is off. It requests
 GitHub's `gh pr merge --auto` and never pushes base.
@@ -642,7 +642,8 @@ the ticket `done` and send one bounded feedback message into the dev thread nami
 close fixes via Next step/reapply or a fresh ticket. Terminal observations are not polled again.
 
 `deploy` is **off by default** (`enabled: false`, `minTrust: T3`). Enable only after the PR/merge path is
-proven for a project and provide its own commands:
+proven for a project and provide its own commands. The `deploy.projects` key must match the ticket's
+`project` field (T3 project title or absolute path; exact then case-insensitive lookup):
 
 ```json
 {
@@ -653,7 +654,7 @@ proven for a project and provide its own commands:
     "verifyTimeoutSeconds": 600,
     "rollbackTimeoutSeconds": 600,
     "projects": {
-      "/abs/path/to/repo": {
+      "my-project": {
         "deployCmd": "./scripts/deploy.sh",
         "verifyCmd": "./scripts/verify-production.sh",
         "rollbackCmd": "./scripts/rollback.sh"

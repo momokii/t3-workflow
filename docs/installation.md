@@ -366,7 +366,7 @@ for a repository without a required check you control.
   "enabled": false,
   "minTrust": "T3",
   "projects": {
-    "/absolute/path/to/repo": {
+    "my-project": {
       "deployCmd": "./scripts/deploy.sh",
       "verifyCmd": "./scripts/verify-production.sh",
       "rollbackCmd": "./scripts/rollback.sh"
@@ -375,7 +375,9 @@ for a repository without a required check you control.
 }
 ```
 
-Run and test the commands (including rollback) before setting `deploy.enabled=true`. Deploy runs only
+The `deploy.projects` key must match the ticket's `project` field (T3 project title or absolute path;
+lookup is exact, then case-insensitive). Run and test the commands (including rollback) before setting
+`deploy.enabled=true`. Deploy runs only
 after an observed merge and every gate; output is bounded and stored in the report/evidence manifest,
 not exposed by the open `/api/tickets` API. There is no built-in cloud provider, secret manager,
 canary or automatic retry of a failed/interrupted deploy; keep secrets in the process environment or

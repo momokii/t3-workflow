@@ -40,16 +40,16 @@ guide (`/guide`) is the web version of the same flow.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> backlog: create / adopt
+    [*] --> backlog: create or adopt
     backlog --> ready: owner queues
-    ready --> in-progress: atomic claim + clean tree
-    in-progress --> testing: thread completed
-    in-progress --> blocked: thread failed / budget / quota
+    ready --> in_progress: atomic claim with clean tree
+    in_progress --> testing: thread completed
+    in_progress --> blocked: thread failed, budget or quota
     testing --> review: host test exit 0
-    testing --> in-progress: test failed, findings to dev
-    review --> done: VERDICT: ACCEPT + host PASS + release gate
-    review --> in-progress: REJECT or host FAIL, findings to dev
-    review --> blocked: missing verdict / infra budget / host BLOCKED / approval
+    testing --> in_progress: test failed, findings to dev
+    review --> done: VERDICT ACCEPT + host PASS + release gate
+    review --> in_progress: REJECT or host FAIL, findings to dev
+    review --> blocked: missing verdict, infra budget, host BLOCKED or approval
     blocked --> ready: retry or owner answer
     blocked --> backlog: park
     done --> done: Next step (side table)
@@ -98,8 +98,9 @@ for auto-merge. Release refuses `FAIL`/`BLOCKED`; rejection/missing verdict neve
 `release.autoMerge.enabled=false`). Required gates: configured PR + authenticated `gh`;
 repo-owned test command; `[PASS]` proof; host-sourced verification PASS anchored to the reviewed
 tree; reviewer ACCEPT anchored
-to the verified run/tree; no approval or forced move; eval PASS when paths touch
-skills/rules/prompts/feature-map/`evals/**`; recorded commit/change set. Low risk requires T2+,
+to the verified run/tree; no approval or forced move; eval PASS when paths touch `AGENTS.md`,
+`.agents/**`, `skills/**`, `prompts/**`, `docs/features/**` or `evals/**` (or configured
+`evals.requiredPaths`); recorded commit/change set. Low risk requires T2+,
 medium T3+, high/protected paths never auto-merge (protected paths force effective high).
 Trust promotion is manual via `tickets/cli.py trust --project ... --level ... --reason ...`
 and is audited in `trust_audit`; tickets cannot raise trust above project policy.

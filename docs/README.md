@@ -76,6 +76,7 @@ records for delivered changes, not user guides.
 | [readiness-live-pilot-research.md](readiness-live-pilot-research.md) | live T-0023 pilot on the disposable repo: verify gate, PR, auto-merge, merge polling, deploy and measured gaps |
 | [t0024-preflight-research.md](t0024-preflight-research.md) | read-only preflight for T-0024 moving alone to ready on `t3-workflow` |
 | [documentation-e2e-audit-research.md](documentation-e2e-audit-research.md) | this documentation/E2E audit and the list of updated docs |
+| [documentation-proper-audit-research.md](documentation-proper-audit-research.md) | second-pass documentation verification: Mermaid parser, link anchors, eval/deploy precision fixes |
 | [t-0008-live-gh-evidence.md](t-0008-live-gh-evidence.md) | live PR/auto-merge evidence on the disposable pilot repo |
 | [t-0009-live-ruleset.md](t-0009-live-ruleset.md) | live ruleset and required-check probe on `t3-workflow` |
 

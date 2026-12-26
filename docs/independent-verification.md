@@ -620,7 +620,7 @@ sequenceDiagram
     participant G as git
     participant T as t3 CLI
     W->>S: next_review()
-    W->>G: git status --porcelain ; git add -N ; git diff (capped)
+    W->>G: git status --porcelain, git add -N, git diff (capped)
     W->>T: thread start <project> - --provider <other> --model <other> --json
     T-->>W: {"threadId":…, "projectId":…, "runId":…}
     W->>S: attach_verify(threadId, runId, attempt+1)

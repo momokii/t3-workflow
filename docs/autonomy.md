@@ -117,7 +117,8 @@ The V1 contract is in `spec/SPEC-risk-trust-v1.md` and the decision record is
   It also requires a repo-owned `test_cmd` (auto-discovery never counts), `[PASS]` proof,
   host-sourced verification result `PASS` anchored to the reviewed tree (`verify_result_source=host`,
   `verify_result_baseline == verify_baseline`), reviewer `VERDICT: ACCEPT` anchored to run/tree, no
-  approval/forced move, and eval PASS for skill/rule/prompt/feature-map paths.
+  approval/forced move, and eval PASS for `AGENTS.md`, `.agents/**`, `skills/**`, `prompts/**`,
+  `docs/features/**` or `evals/**` (or configured `evals.requiredPaths`).
 - **Verification gate** (`tickets/verify_gate.py`): after reviewer `ACCEPT` and before release the
   watcher runs the repo-owned `test_cmd` once on the reviewed tree and records `PASS|FAIL|BLOCKED`
   with source `host`, command, exit code, duration, baseline, timestamp and sanitized output.
@@ -129,7 +130,8 @@ The V1 contract is in `spec/SPEC-risk-trust-v1.md` and the decision record is
 - **Evidence** is a structured manifest in `T3_EVIDENCE_DIR` with commit/files, proof,
   verification, reviewer model/thread/tree, eval and artifact paths/hashes. Missing artifacts have
   no hash; agent prose stays in Result.
-- **Eval** is required for skill/rule/prompt/feature-map changes: `evals/` has broken/working/
+- **Eval** is required for `AGENTS.md`, `.agents/**`, `skills/**`, `prompts/**`, `docs/features/**`
+  or `evals/**` changes (or configured `evals.requiredPaths`): `evals/` has broken/working/
   missing fixtures and a frozen holdout key outside the worker workspace; `tickets/eval_gate.py` rejects wrong verdicts, hard
   failures, incomplete rubric, over-budget runs and (by default) a same-model judge. 10/10 is not
   certification.

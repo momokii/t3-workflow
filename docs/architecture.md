@@ -273,7 +273,7 @@ sequenceDiagram
     participant S as store
     participant G as git
     participant T as t3 CLI
-    W->>G: git status --porcelain=v1 -uall ; git diff HEAD ; fingerprint
+    W->>G: git status --porcelain=v1 -uall, git diff HEAD, fingerprint
     W->>T: thread start <project> - --provider … --model … --json
     T-->>W: {"threadId": …, "runId": …}
     W->>S: attach_verifier(threadId, runId, provider, model, baseline)
@@ -284,7 +284,7 @@ sequenceDiagram
         W->>G: release: branch + commit + push
     else VERDICT: REJECT and attempts left
         W->>T: thread send <dev thread> - (the findings)
-        W->>S: record_verdict(REJECT) ; clear_verifier ; move(in-progress)
+        W->>S: record_verdict(REJECT), clear_verifier, move(in-progress)
     else REJECT at max, no verdict, failure or timeout
         W->>S: move(blocked) with the reason in the note
     end
@@ -353,7 +353,7 @@ sequenceDiagram
     W->>G: checkout -b ticket/T-xxxx-<slug>
     W->>G: add -A && commit
     W->>G: push -u origin <branch>
-    W->>G: verify HEAD == start_sha; explicit paths only
+    W->>G: verify HEAD == start_sha, explicit paths only
     W->>S: set_branch + write_pr_body
     opt pullRequest.enabled
         W->>S: gh pr create → pull_request_url/number
