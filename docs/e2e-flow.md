@@ -4,7 +4,7 @@ This is the canonical operator and agent map for `t3-workflow`. It describes wha
 does today, which decisions require a person, and which steps remain deferred. The board
 guide (`/guide`) is the web version of the same flow.
 
-![End-to-end ticket flow showing ticket intake, claim, dev, host test, independent review, release, opt-in PR/auto-merge and the deferred production boundary](../board/static/shots/flow-e2e.svg)
+![End-to-end ticket flow showing ticket intake, claim, dev, host test, independent review, host verification, release, opt-in PR/auto-merge, merge observation and opt-in deploy](../board/static/shots/flow-e2e.svg)
 
 ![Ticket and next-step state model](../board/static/shots/flow-states.svg)
 
@@ -23,7 +23,9 @@ guide (`/guide`) is the web version of the same flow.
   workspace and records `start_sha`; release refuses if HEAD moved, creates the ticket branch
   from that base, stages only changed workspace paths, commits and pushes only that branch.
 - **GitHub** is optional and opt-in: `gh` creates a PR and requests auto-merge; rulesets/required
-  checks are owned by GitHub. The host records requests; merge state is not polled yet.
+  checks are owned by GitHub. The watcher polls the PR after release (`release.mergePoll`), records
+  observed merge/closed/conflict/checks_failed/blocked outcomes and sends failed-check/conflict
+  feedback to the dev thread. An auto-merge request is never treated as merged.
 - **Evidence/reports** live beside state:
   - `~/.local/state/t3-workflow/reports/T-xxxx.md` and `.pr.md` — canonical report and PR body;
   - `~/.local/state/t3-workflow/evidence/T-xxxx.json` — structured manifest (overridable with
@@ -54,8 +56,9 @@ stateDiagram-v2
 ```
 
 `done` means the ticket branch was pushed and the report/evidence written (or PR/auto-merge was
-requested). It does **not** mean the branch is merged into the base; production deploy does not
-exist.
+requested). It does **not** mean the branch is merged into the base. Merge observation is recorded
+separately on the ticket; an explicit opt-in deploy (`deploy.enabled=false` by default) runs only
+after an observed merge and all production gates pass.
 
 ### Stage contract
 
@@ -69,8 +72,9 @@ exist.
 | Independent review | review ticket, proof PASS | fresh T3 thread in project folder, same harness/model by default; diff/status/proof passed; verdict anchored to run/tree | `VERDICT: ACCEPT` or `REJECT` stored; infra retry bounded by `maxInfraAttempts` | reject sends findings back to dev (bounded `maxAttempts`); missing/contradictory verdict blocks; tree changed blocks |
 | Host verification | accepted review, verification enabled | run repo-owned `test_cmd` once on the same tree; compare fingerprint before/after with `verify_baseline`; record source `host`, command, exit code, duration, baseline, timestamp and sanitized tail | `PASS` → release; `FAIL` → findings to dev bounded by `maxTestAttempts`, then blocked; `BLOCKED` → blocked | missing/auto-discovered command, missing anchor, changed tree, timeout or launch error never becomes PASS |
 | Release | review accepted; release enabled | require `[PASS]`, refuse FAIL/BLOCKED, require `HEAD == start_sha` and remote; branch from start, stage own paths, commit, push ticket branch | commit/files/stat, branch/compare, PR body, report + evidence, `done` | missing remote, moved HEAD, eval-required paths without PASS, policy refusal → blocked/refused; base never pushed |
-| PR / auto-merge | release with PR/auto-merge flags + `gh` | optional `gh pr create` and `gh pr merge --auto` only for eligible low/medium risk under trust matrix | PR URL/number, auto-merge status `requested`/`skipped`/detail | GitHub/ruleset checks owned by GitHub; async merge not polled yet |
-| Merge / prod | outside current automation | owner/ruleset merges PR or handled separately; no merge polling, post-merge check or deploy | not recorded by current workflow | deferred |
+| PR / auto-merge | release with PR/auto-merge flags + `gh` | optional `gh pr create` and `gh pr merge --auto` only for eligible low/medium risk under trust matrix | PR URL/number, auto-merge status `requested`/`skipped`/detail | GitHub/ruleset checks owned by GitHub; merge outcome is observed by the merge-poll stage |
+| Merge poll | done ticket with PR URL, `release.mergePoll.enabled` (default true) | `gh pr view` state/checks/mergeability; bounded attempts/timeout/errors; normalize check roll-up | `pending`/`merged` (+commit/timestamp)/`closed`/`conflict`/`checks_failed`/`blocked` in fields/events/report/evidence | checks_failed/conflict stay `done` and send bounded dev feedback; terminal states stop polling; never infers merge from a request |
+| Deploy (opt-in) | merged ticket, `deploy.enabled=true`, all gates pass | run project-owned `deployCmd` then mandatory `verifyCmd`; failure runs optional `rollbackCmd` | `deployed`/`rolled_back`/`failed`/`blocked` + command/exit/bounded output in report/evidence; API hides command/output | high risk/protected paths, trust below minTrust, missing host PASS/review anchor/merge commit/commands, approval/forced, eval required → `blocked` with all reasons; interrupted `running` becomes `failed` not retried; default off |
 
 ## 3. Gates and policy
 
@@ -99,6 +103,18 @@ skills/rules/prompts/feature-map/`evals/**`; recorded commit/change set. Low ris
 medium T3+, high/protected paths never auto-merge (protected paths force effective high).
 Trust promotion is manual via `tickets/cli.py trust --project ... --level ... --reason ...`
 and is audited in `trust_audit`; tickets cannot raise trust above project policy.
+
+**Merge observation and deploy.** `release.mergePoll` is enabled by default with
+`maxAttempts=360`, `timeoutMinutes=720`, `maxErrors=3`. `conflict`/`checks_failed` keep the ticket
+`done`; when a dev thread exists one bounded message names the failing checks and the PR URL.
+Deploy is off by default (`deploy.enabled=false`, `deploy.minTrust=T3`), project-owned
+(`deploy.projects.<project>.deployCmd|verifyCmd|rollbackCmd` with timeouts) and high
+risk/protected paths never deploy. It requires an observed merge (timestamp + commit), host PASS
+anchored to the reviewed tree, reviewer ACCEPT anchored to run/tree, repo-owned test proof, no
+approval/forced move, relevant eval PASS and configured commands. Failures call rollback when
+configured, otherwise record `failed`; output is sanitized/bounded and kept in report/evidence.
+No built-in cloud target, secret injection, canary or automatic retry of a failed/interrupted
+deploy exists; enabling real production commands remains an owner decision.
 
 **Evidence.** `evidence/T-xxxx.json` records commit/files, proof, verification verdict and
 detail, reviewer model/thread/run/tree, eval and artifact paths with SHA-256 (missing artifacts
@@ -175,7 +191,7 @@ More menu. The HTML guide renders the same ids; tests compare both with this tab
 | `review-host-blocked` | Review · host verification BLOCKED | Badge verify BLOCKED · host; stage line host verification BLOCKED. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Blocks with report/evidence: missing/auto command, missing anchor, changed tree, timeout or error. |
 | `review-reject` | Review · rejected | Badge review reject; findings in the report. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Findings to dev within verification.maxAttempts; at max blocks. |
 | `review-infra` | Review · infrastructure failure | Badge review failed/timeout; sanitized cause in details. | Live (thread) or Move | Open current report · Thread details · Edit · Move… · Force move… | Bounded by verification.maxInfraAttempts then blocks; never ACCEPT. |
-| `done` | Done · general | No stage line; outcome line review: … · verify: …; no thread recorded when no thread. | Next step / History (thread) / Report (legacy) | Open final report · Thread details · History when Next step primary · Force move… · Delete; no Edit | Terminal; Next step side runs never move the parent out of Done. |
+| `done` | Done · general | No stage line; outcome line review: … · verify: …; no thread recorded when no thread; ship line merge/deploy when observed. | Next step / History (thread) / Report (legacy) | Open final report · Thread details · History when Next step primary · Force move… · Archive/Unarchive · Delete; no Edit | Terminal; Next step side runs never move the parent out of Done. |
 | `done-legacy` | Done · legacy no thread | no thread recorded · review: not reviewed · verify: not recorded; Next step unavailable reason. | Report | Open final report · Force move… · Delete | Tickets done before thread tracking; read the report or force move to reopen. |
 | `done-unavailable` | Done · unavailable | Outcome line + Next step unavailable: … with every computed reason. | History (thread) / Report (no thread) | Open final report · Thread details · Force move… · Delete | Reasons: no branch/commit, no remote/project, clean branch with PR off/direct false, already integrated, stacked history. |
 | `done-next-step-available` | Done · Next step available | Outcome line + Next step available: reapply/integrate. | Next step | Open final report · Thread details · History (thread) · Force move… · Delete | Dialog previews real SHAs; confirm queues one side run (integrate requires typed phrase). |
@@ -186,7 +202,12 @@ More menu. The HTML guide renders the same ids; tests compare both with this tab
 
 Action rules: Done primary is Next step (active labels its state) → History only when a thread exists →
 Report for legacy Done without a thread. Done is final (no Edit); Force move… in More is recorded as a
-forced override. Hidden verification fields (findings, baselines, output, run anchors) stay private.
+forced override. Archive/Unarchive is offered for Done/Backlog and never changes status or deletes
+evidence; default `GET /api/tickets` omits archived rows (`?archived=1` includes them). Merge/deploy
+observations appear in a compact ship line (`merge: state · short commit`, `deploy: state · exit`) with
+detail in the tooltip and full values in report/evidence. Hidden verification fields (findings,
+baselines, output, run anchors) stay private; `deploy_command`/`deploy_output` are hidden from the
+open API as well.
 
 The board opens on **Active** work; the flow rail shows Ready, In progress, Testing, Review,
 Blocked counts. Populated active lanes render in the responsive lane grid (empty stages collapse
@@ -197,9 +218,12 @@ search, project and view are URL-first with storage fallback; List shares the sa
 
 An all-parked Active board with no shelves shown presents **Nothing in motion** with real
 Backlog/Done counts and Show Backlog / Show Done / New ticket actions instead of blank lanes.
-Cards keep title/report + one contextual primary + More; Done adds outcome/Next-step rows; List
-exposes State and Next step columns; blocked/approval/failure exceptions and
-mobile/dark/keyboard/reduced-motion behavior follow the board specs.
+Cards keep title/report + one contextual primary + More; Done adds outcome/Next-step rows and the
+merge/deploy ship line when present; List exposes State (including delivery summary) and Next step
+columns. Queue scale: sort (`newest|priority|risk|project`), risk/priority filters, URL-first
+(`sort`, `risk`, `priority`, `archived`), Done capped to newest 6 with session-only Show all Done,
+archive/unarchive from More/List, and Show archived (`?archived=1`). Blocked/approval/failure
+exceptions and mobile/dark/keyboard/reduced-motion behavior follow the board specs.
 
 ## 6. Conditionals and live status
 
@@ -212,11 +236,13 @@ Defaults are conservative; enabling a conditional is an explicit owner action.
 | `release.enabled` | false | branch push stage | true (branch mode) |
 | `release.pullRequest.enabled` | false | `gh pr create` | off; `gh` installed/authenticated (v2.108.0, `momokii`) |
 | `release.autoMerge.enabled` | false | `gh pr merge --auto` request | off |
+| `release.mergePoll.enabled` | true | poll PR outcome/checks, failed-check/conflict feedback | enabled by default; `maxAttempts=360`, `timeoutMinutes=720`, `maxErrors=3` |
+| `deploy.enabled` | false | opt-in post-merge deploy + verify + rollback | off; project commands not configured by default |
 | `nextStep.directBasePush` | false | typed-confirmed direct base push fallback for clean integrate | off |
 | `verify_result` | empty | auto-merge eligibility gate | watcher host gate after reviewer ACCEPT (`host` source + baseline) or manual CLI (`manual`); existing live done tickets remain legacy empty until a new run |
 | `risk.defaultTier` / `trust.default` | high / T0 | risk × trust matrix | defaults; no trust promotions |
 | GitHub ruleset / required check | absent/unverified | real merge gating | active `protect-main-pr-check` (PR + required `check`) on `t3-workflow` `main`; `allow_auto_merge=true`; evidence in `docs/t-0009-live-ruleset.md` |
-| Prod deploy / rollback | not built | production release | deferred; separate ADR/spec required |
+| Prod deploy / rollback | `deploy.enabled=false` | opt-in project-owned deploy + mandatory verify + rollback | implemented (`tickets/prod_release.py`); real targets/commands and secrets remain owner-owned and off by default |
 
 See `spec/SPEC-agent-next-step.md`, `docs/usage.md`, `docs/architecture.md`, `docs/operations.md`
 for the implementation details and the operational backlog (`T-0008`–`T-0012`).
@@ -236,12 +262,13 @@ for the implementation details and the operational backlog (`T-0008`–`T-0012`)
 
 ## 8. Explicitly deferred
 
-Auto-deploy, production environments/secrets/rollback, merge polling/conflict/failed-check
-feedback and post-merge CI capture, durable multi-worker leases and
-per-ticket T3 worktrees (transient integration worktrees are implemented), observability
-SLO/alerts, Backlog filtering/sorting (`ui-queue`) and
-full write-flow browser CI (`ui-e2e`). These are recorded in `spec/capability-map-autonomy.md`;
-do not describe them as shipped.
+Built-in production targets/environments/secrets/canary (the generic opt-in deploy/verify/rollback
+stage is implemented but off by default and project-owned), durable multi-worker leases and
+per-ticket T3 worktrees (transient integration worktrees are implemented), merge/deploy time-series
+metrics and observability SLO/alerts, server-side pagination beyond the Done cap, and full
+write-flow browser CI (`ui-e2e`). These are recorded in `spec/capability-map-autonomy.md`;
+do not describe them as shipped. Ruleset/required-check provisioning remains a GitHub-side owner
+operation.
 
 ## 9. Verify locally
 

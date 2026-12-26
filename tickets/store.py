@@ -50,6 +50,9 @@ TRANSITIONS = {
 }
 
 NEXT_STEP_STATES = ("queued", "in-progress", "testing", "review", "done", "blocked")
+MERGE_STATES = ("pending", "merged", "closed", "conflict", "checks_failed", "blocked")
+DEPLOY_STATES = ("running", "deployed", "failed", "rolled_back", "blocked")
+FINAL_DEPLOY_STATES = ("deployed", "failed", "rolled_back", "blocked")
 NEXT_STEP_ACTIVE = ("queued", "in-progress", "testing", "review")
 NEXT_STEP_FIELDS = {
     "state", "base_branch", "base_sha", "source_branch", "source_sha",
@@ -215,6 +218,25 @@ MIGRATIONS = [
     ("tickets", "pull_request_number", "integer not null default 0"),
     ("tickets", "auto_merge_status", "text not null default ''"),
     ("tickets", "auto_merge_detail", "text not null default ''"),
+    ("tickets", "merge_state", "text not null default ''"),
+    ("tickets", "merge_detail", "text not null default ''"),
+    ("tickets", "merge_checks", "text not null default ''"),
+    ("tickets", "merged_at", "text not null default ''"),
+    ("tickets", "merge_commit", "text not null default ''"),
+    ("tickets", "merge_checked_at", "text not null default ''"),
+    ("tickets", "merge_poll_started_at", "text not null default ''"),
+    ("tickets", "merge_poll_attempts", "integer not null default 0"),
+    ("tickets", "merge_poll_errors", "integer not null default 0"),
+    ("tickets", "deploy_state", "text not null default ''"),
+    ("tickets", "deploy_detail", "text not null default ''"),
+    ("tickets", "deploy_command", "text not null default ''"),
+    ("tickets", "deploy_output", "text not null default ''"),
+    ("tickets", "deploy_commit", "text not null default ''"),
+    ("tickets", "deploy_started_at", "text not null default ''"),
+    ("tickets", "deploy_finished_at", "text not null default ''"),
+    ("tickets", "deploy_exit_code", "integer not null default -1"),
+    ("tickets", "deploy_attempts", "integer not null default 0"),
+    ("tickets", "archived_at", "text not null default ''"),
     ("tickets", "start_sha", "text not null default ''"),
     ("tickets", "verify_infra_attempts", "integer not null default 0"),
 ]
@@ -765,20 +787,29 @@ class TicketStore:
         self.con.commit()
         return str(target)
 
-    def list_public(self, status: str | None = None) -> list[dict]:
+    def list_public(self, status: str | None = None, include_archived: bool = False) -> list[dict]:
         """List for HTTP: drop columns that can be large or sensitive."""
         rows = self.list(status)
+        visible_rows = []
         for row in rows:
+            if row.get("archived_at") and not include_archived:
+                continue
+            visible_rows.append(row)
+        for row in visible_rows:
             row["review_label"] = self.review_label(row)
             row.pop("proof", None)
             row.pop("verify_findings", None)   # reviewer prose is not for a list endpoint
             row.pop("verify_baseline", None)   # internal fingerprint of the tree under review
             row.pop("verify_result_baseline", None)  # internal host verification tree anchor
             row.pop("verify_result_output", None)    # bulky/possibly sensitive command tail
+            row.pop("deploy_command", None)          # operator command, not a UI field
+            row.pop("deploy_output", None)           # bulky/possibly sensitive command tail
+            row.pop("merge_poll_started_at", None)   # internal polling anchor
+            row.pop("merge_poll_errors", None)       # internal consecutive error counter
             row.pop("verify_run_id", None)     # internal anchor, not a UI concept
             row.pop("changed_files", None)     # detailed release projection belongs to the report
             row.pop("change_stat", None)       # the report endpoint already carries it
-        return rows
+        return visible_rows
 
     def write_report(self, ticket_id: str) -> str:
         """Write the markdown report to disk and store its path on the ticket.
@@ -1203,6 +1234,88 @@ class TicketStore:
             (str(status or ""), str(detail or "")[:2000], now(), ticket_id),
         )
         self._event(ticket_id, "auto-merge", f"{status}: {str(detail or '')[:180]}")
+        self.con.commit()
+        return self.get(ticket_id)
+
+    def record_merge_observation(self, ticket_id: str, *, state: str, detail: str = "",
+                                 checks: str = "", merged_at: str = "", merge_commit: str = "",
+                                 attempts: int | None = None, started_at: str | None = None,
+                                 checked_at: str = "", errors: int | None = None) -> dict:
+        """Persist an observed PR state; never guess a merge from a merge request."""
+        state = str(state or "").strip().lower()
+        if not state or state not in MERGE_STATES:
+            raise TicketError(f"unknown merge state: {state or '-'}")
+        ticket = self.get(ticket_id)
+        previous = str(ticket.get("merge_state") or "")
+        clean_detail = strip_control(detail)[:4000]
+        clean_checks = strip_control(checks)[:2000]
+        stamp = checked_at or now()
+        attempts_value = int(attempts if attempts is not None else ticket.get("merge_poll_attempts") or 0)
+        errors_value = int(errors if errors is not None else ticket.get("merge_poll_errors") or 0)
+        started_value = str(started_at if started_at is not None else ticket.get("merge_poll_started_at") or "")
+        merged_at_value = str(merged_at) if merged_at else str(ticket.get("merged_at") or "")
+        commit_value = str(merge_commit) if merge_commit else str(ticket.get("merge_commit") or "")
+        self.con.execute(
+            "update tickets set merge_state=?, merge_detail=?, merge_checks=?, merged_at=?,"
+            " merge_commit=?, merge_checked_at=?, merge_poll_started_at=?, merge_poll_attempts=?,"
+            " merge_poll_errors=?, updated_at=? where id=?",
+            (state, clean_detail, clean_checks, merged_at_value, commit_value, stamp,
+             started_value, max(0, attempts_value), max(0, errors_value), now(), ticket_id),
+        )
+        changed = state != previous
+        if changed:
+            self._event(ticket_id, f"merge-{state}", clean_detail[:200])
+        self.con.commit()
+        if changed:
+            self.write_report(ticket_id)
+        return self.get(ticket_id)
+
+    def record_deploy_state(self, ticket_id: str, *, state: str, detail: str = "",
+                            command: str | None = None, output: str | None = None,
+                            commit: str | None = None, started_at: str | None = None,
+                            finished_at: str | None = None, exit_code: int | None = None,
+                            attempts: int | None = None) -> dict:
+        """Persist post-merge deploy progress; commands/output are host-only."""
+        state = str(state or "").strip().lower()
+        if state not in DEPLOY_STATES or not state:
+            raise TicketError(f"unknown deploy state: {state or '-'}")
+        ticket = self.get(ticket_id)
+        previous = str(ticket.get("deploy_state") or "")
+        clean_detail = strip_control(detail)[:4000]
+        command_value = str(ticket.get("deploy_command") or "") if command is None else strip_control(command)[:1000]
+        output_value = str(ticket.get("deploy_output") or "") if output is None else strip_control(output)[:8000]
+        commit_value = str(ticket.get("deploy_commit") or "") if commit is None else str(commit)[:80]
+        started_value = str(ticket.get("deploy_started_at") or "") if started_at is None else str(started_at)
+        finished_value = str(ticket.get("deploy_finished_at") or "") if finished_at is None else str(finished_at)
+        exit_value = int(ticket.get("deploy_exit_code") if ticket.get("deploy_exit_code") is not None else -1) if exit_code is None else int(exit_code)
+        attempts_value = int(ticket.get("deploy_attempts") or 0) if attempts is None else max(0, int(attempts))
+        self.con.execute(
+            "update tickets set deploy_state=?, deploy_detail=?, deploy_command=?, deploy_output=?,"
+            " deploy_commit=?, deploy_started_at=?, deploy_finished_at=?, deploy_exit_code=?,"
+            " deploy_attempts=?, updated_at=? where id=?",
+            (state, clean_detail, command_value, output_value, commit_value, started_value,
+             finished_value, exit_value, attempts_value, now(), ticket_id),
+        )
+        changed = state != previous
+        if changed:
+            self._event(ticket_id, f"deploy-{state}", clean_detail[:200])
+        self.con.commit()
+        if changed and state in FINAL_DEPLOY_STATES:
+            self.write_report(ticket_id)
+        return self.get(ticket_id)
+
+    def set_archived(self, ticket_id: str, archived: bool = True) -> dict:
+        """Archive/unarchive finished or parked tickets without deleting evidence."""
+        ticket = self.get(ticket_id)
+        if ticket["status"] not in ("done", "backlog"):
+            raise TicketError("only done or backlog tickets can be archived")
+        stamp = now() if archived else ""
+        self.con.execute(
+            "update tickets set archived_at=?, updated_at=? where id=?",
+            (stamp, now(), ticket_id),
+        )
+        self._event(ticket_id, "archived" if archived else "unarchived",
+                    f"{ticket['status']} ticket {'archived' if archived else 'unarchived'}")
         self.con.commit()
         return self.get(ticket_id)
 
@@ -1748,6 +1861,26 @@ class TicketStore:
             lines.append(f"- **Compare / PR**: {ticket['pr_url']}")
         if ticket.get("auto_merge_status"):
             lines.append(f"- **Auto-merge**: {ticket['auto_merge_status']}")
+        if ticket.get("merge_state"):
+            merged = str(ticket.get("merge_state") or "")
+            if ticket.get("merge_commit"):
+                merged += f" · commit {str(ticket['merge_commit'])[:12]}"
+            if ticket.get("merged_at"):
+                merged += f" · {ticket['merged_at']}"
+            lines.append(f"- **Merge**: {merged}")
+            if ticket.get("merge_detail"):
+                lines.append(f"- **Merge detail**: {strip_control(ticket['merge_detail'])}")
+            if ticket.get("merge_checks"):
+                lines.append(f"- **Merge checks**: {strip_control(ticket['merge_checks'])}")
+        if ticket.get("deploy_state"):
+            deployed = str(ticket.get("deploy_state") or "")
+            if ticket.get("deploy_commit"):
+                deployed += f" · commit {str(ticket['deploy_commit'])[:12]}"
+            if ticket.get("deploy_finished_at"):
+                deployed += f" · {ticket['deploy_finished_at']}"
+            lines.append(f"- **Deploy**: {deployed}")
+            if ticket.get("deploy_detail"):
+                lines.append(f"- **Deploy detail**: {strip_control(ticket['deploy_detail'])}")
         if ticket["test_cmd"]:
             lines += ["", "## Test command", "", "```bash", ticket["test_cmd"], "```"]
         if ticket["body"]:
@@ -1819,6 +1952,33 @@ class TicketStore:
             ]
             if result.get("output"):
                 lines += ["", "#### Verification output", "", "```", result["output"], "```"]
+            merge = manifest.get("merge") or {}
+            if merge.get("state"):
+                lines += [
+                    "",
+                    f"- **Merge observation**: {merge.get('state')}"
+                    + (f" · commit `{str(merge.get('commit') or '')[:12]}`" if merge.get("commit") else "")
+                    + (f" · merged {merge.get('merged_at')}" if merge.get("merged_at") else "")
+                    + (f" · attempts {merge.get('attempts')}" if merge.get("attempts") is not None else ""),
+                ]
+                if merge.get("detail"):
+                    lines.append(f"- **Merge detail**: {one_line(merge['detail'])}")
+                if merge.get("checks"):
+                    lines.append(f"- **Merge checks**: {one_line(merge['checks'])}")
+            deploy = manifest.get("deploy") or {}
+            if deploy.get("state"):
+                lines += [
+                    "",
+                    f"- **Deploy state**: {deploy.get('state')}"
+                    + (f" · exit {deploy.get('exit_code')}" if deploy.get("exit_code") is not None else "")
+                    + (f" · finished {deploy.get('finished_at')}" if deploy.get("finished_at") else ""),
+                ]
+                if deploy.get("detail"):
+                    lines.append(f"- **Deploy detail**: {one_line(deploy['detail'])}")
+                if deploy.get("command"):
+                    lines.append(f"- **Deploy command**: `{one_line(deploy['command'])}`")
+                if deploy.get("output"):
+                    lines += ["", "#### Deploy output", "", "```", deploy["output"], "```"]
             artifacts = manifest.get("artifacts") or []
             if artifacts:
                 lines += ["", "| Kind | Path | SHA-256 | Produced by |", "|---|---|---|---|"]
@@ -1888,6 +2048,26 @@ class TicketStore:
             summary.append(f"<dt>Compare / PR</dt><dd>{self._safe_link(ticket['pr_url'], ticket['pr_url'])}</dd>")
         if ticket.get("auto_merge_status"):
             summary.append(f"<dt>Auto-merge</dt><dd>{esc(ticket['auto_merge_status'])}</dd>")
+        if ticket.get("merge_state"):
+            merged = esc(str(ticket.get("merge_state") or ""))
+            if ticket.get("merge_commit"):
+                merged += f" · commit <code>{esc(str(ticket['merge_commit'])[:12])}</code>"
+            if ticket.get("merged_at"):
+                merged += f" · {esc(ticket['merged_at'])}"
+            summary.append(f"<dt>Merge</dt><dd>{merged}</dd>")
+            if ticket.get("merge_detail"):
+                summary.append(f"<dt>Merge detail</dt><dd>{esc(ticket['merge_detail'])}</dd>")
+            if ticket.get("merge_checks"):
+                summary.append(f"<dt>Merge checks</dt><dd>{esc(ticket['merge_checks'])}</dd>")
+        if ticket.get("deploy_state"):
+            deployed = esc(str(ticket.get("deploy_state") or ""))
+            if ticket.get("deploy_commit"):
+                deployed += f" · commit <code>{esc(str(ticket['deploy_commit'])[:12])}</code>"
+            if ticket.get("deploy_finished_at"):
+                deployed += f" · {esc(ticket['deploy_finished_at'])}"
+            summary.append(f"<dt>Deploy</dt><dd>{deployed}</dd>")
+            if ticket.get("deploy_detail"):
+                summary.append(f"<dt>Deploy detail</dt><dd>{esc(ticket['deploy_detail'])}</dd>")
         summary.append("</dl>")
         sections.append(self._report_part("summary", "Summary", "The facts of the ticket.", summary))
 
@@ -1946,6 +2126,37 @@ class TicketStore:
             ]
             if result.get("output"):
                 evidence += ["<h4>Verification output</h4>", f"<pre>{esc(result['output'])}</pre>"]
+            merge = manifest.get("merge") or {}
+            if merge.get("state"):
+                merged = esc(str(merge.get("state") or ""))
+                if merge.get("commit"):
+                    merged += f" · commit <code>{esc(str(merge['commit'])[:12])}</code>"
+                if merge.get("merged_at"):
+                    merged += f" · merged {esc(merge['merged_at'])}"
+                evidence += [
+                    "<h3>Merge observation</h3>",
+                    "<dl>",
+                    f"<dt>State</dt><dd>{merged}</dd>",
+                    f"<dt>Detail</dt><dd>{esc(merge.get('detail') or '-')}</dd>",
+                    f"<dt>Checks</dt><dd>{esc(merge.get('checks') or '-')}</dd>",
+                    f"<dt>Attempts</dt><dd>{esc(str(merge.get('attempts', 0)))}</dd>",
+                    "</dl>",
+                ]
+            deploy = manifest.get("deploy") or {}
+            if deploy.get("state"):
+                deployed = esc(str(deploy.get("state") or ""))
+                evidence += [
+                    "<h3>Deploy observation</h3>",
+                    "<dl>",
+                    f"<dt>State</dt><dd>{deployed}</dd>",
+                    f"<dt>Detail</dt><dd>{esc(deploy.get('detail') or '-')}</dd>",
+                    f"<dt>Command</dt><dd><code>{esc(deploy.get('command') or '-')}</code></dd>",
+                    f"<dt>Exit code</dt><dd>{esc(str(deploy.get('exit_code')) if deploy.get('exit_code') is not None else 'not recorded')}</dd>",
+                    f"<dt>Finished</dt><dd>{esc(deploy.get('finished_at') or '-')}</dd>",
+                    "</dl>",
+                ]
+                if deploy.get("output"):
+                    evidence += ["<h4>Deploy output</h4>", f"<pre>{esc(deploy['output'])}</pre>"]
             artifacts = manifest.get("artifacts") or []
             if artifacts:
                 evidence.append(

@@ -303,7 +303,14 @@ visible independently, not as a fake active stage.
 The header holds the brand, Board/Second Brain links, **＋ Ticket**, a **More** menu (Adopt thread,
 Register project, Check now, watcher heartbeat, time zone, Board legend, Guide) and the theme button.
 The toolbar below it (inline on wide screens) holds search with a Clear button and match count, the
-project filter, the Backlog/Done shelves and the Board/List switch. Timestamps are stored and returned in
+project filter, risk and priority filters, a sort selector (newest, priority, risk, project), the
+Backlog/Done shelves and the Board/List switch. Sort/filter/archive state is URL-first (`q`, `project`,
+`risk`, `priority`, `sort`, `archived`, `show`, `view`). The Backlog/Done shelves keep their counts and
+`show` persists in the browser as before. **Done** is capped to the newest 6 cards (session-only
+**Show all Done (N)** / **Show recent 6** button; no cap when a search/filter leaves 6 or fewer); archive
+finished/parked work from a card's More actions or List actions. **More → Show archived** loads
+`?archived=1`; archived cards carry an `archived` badge and can be unarchived the same way. Default
+`/api/tickets` calls omit archived rows. Timestamps are stored and returned in
 UTC; the **Time zone** selector only changes the display (UTC, WIB, WITA, WIT or the browser's zone) and is
 remembered. A thread started by the watcher is titled `<ticket id> · <title>` (and
 `<ticket id> · review · …` for the reviewer), so T3's own sidebar shows which threads belong to the
@@ -319,19 +326,22 @@ A card shows the id, a two-line title, the project, p1/p2 priority and exception
 approval required/pending/approved, failed/rejected review, verification failure or missing project).
 Done cards always show an outcome row (`review: … · verify: …`, plus `no thread recorded` when
 applicable) and a Next-step row (active/completed follow-up, available kind or every unavailable
-reason). The title opens the report; one contextual primary is visible: **Move** (allowed transitions),
+reason). Once merge/deploy observations exist, a compact ship line shows `merge: <state> · <short commit>`
+and/or `deploy: <state> · exit <code>` (green for merged/deployed, red for closed/conflict/
+checks_failed/blocked/failed/rolled_back) with details in its tooltip. The title opens the report; one contextual primary is visible: **Move** (allowed transitions),
 **Retry** for blocked, **Live** while a thread runs, **Next step** for a real Done candidate/active run
 (active labels its state), **History** only for Done with a thread and no Next step primary, or
 **Report** for legacy Done without a thread. **More actions** holds the report, thread details, History
 when Next step is primary, Edit on non-Done tickets, Move…/Force move… (Force move also on Done as the
-recorded override), Delete while not working, and metadata. Done is final, so Edit is absent there.
-Delete is offered on backlog, ready, blocked and done tickets — never while a stage holds the ticket —
-always keeps the report and a snapshot, and asks for confirmation. Every card still supports
+recorded override), Archive/Unarchive for done/backlog tickets, Delete while not working, and metadata.
+Done is final, so Edit is absent there. Delete is offered on backlog, ready, blocked and done tickets —
+never while a stage holds the ticket — always keeps the report and a snapshot, and asks for confirmation. Every card still supports
 drag-and-drop; the Move control is the keyboard/single-pointer alternative. Running cards carry a
 stage line: `queued for the watcher`, `running repo-owned test command`, `running auto-discovered test
 command (not auto-merge proof)`, `finding a test command in the thread…`, `reviewer running · …`,
 `reviewer accepted — host verification pending`, or `thread running · command execution · 3s ago`. The
-List view shows the same outcome in a State column plus a Next step column for Done.
+List view shows the same outcome and merge/deploy summary in a State column plus a Next step column for
+Done; sort/risk/priority filters apply identically to Board and List.
 
 The **List** switch shows the same filtered envelope as a table (id, title, status, priority, project,
 state, next step, updated, actions), remembering the choice. Pending approvals stay on the card with Approve and
@@ -527,7 +537,9 @@ does not appear.
 **Can I let it run unattended?**
 Yes, within the limits: `watcher.maxConcurrent` keeps one ticket in flight, and
 `limits.maxInProgressMinutes` moves a stuck ticket to `blocked`. Push is automatic to a ticket branch;
-merging remains yours.
+with `release.pullRequest.enabled` and `release.autoMerge.enabled` (plus a protected base branch) the
+watcher requests and then polls GitHub's merge. Deployment runs only when you explicitly enable
+`deploy.enabled` and configure project commands (see below).
 
 ## 8. Do and do not
 
@@ -536,7 +548,7 @@ merging remains yours.
 - **Do** use approval for tickets that touch credentials, money or production configuration.
 - **Do** keep one ticket for one deliverable; split large work into several tickets.
 - **Do not** put secrets in the ticket body: it is stored in SQLite and echoed in reports.
-- **Do not** expect the watcher to merge or deploy automatically; PR creation, auto-merge requests and host verification are opt-in/automated, but merge polling, ruleset provisioning and deployment remain separate gaps. Use the explicit **Next step** action for an owner-triggered reapply or validated integration.
+- **Do not** expect merge or deploy without opt-in configuration: PR creation, auto-merge requests, merge polling and host verification exist, but auto-merge flags and `deploy.enabled` default to `false`; ruleset provisioning and deploy targets/secrets are operator-owned. Use the explicit **Next step** action for an owner-triggered reapply or validated integration.
 - **Do not** run the systemd watcher and the compose watcher at the same time.
 
 ## Risk, trust, evidence and auto-merge (V1)
@@ -573,7 +585,7 @@ run/tree, no approval/forced move, and a passing eval when `AGENTS.md`/skills/pr
 paths changed. The release
 must have a recorded commit/change set; an unreadable base or missing capture cannot auto-merge. A release
 that changes those paths also requires a recorded eval PASS even when auto-merge is off. It requests
-GitHub's `gh pr merge --auto` and never pushes base or deploys.
+GitHub's `gh pr merge --auto` and never pushes base.
 
 ```bash
 python3 tickets/cli.py add "Low change" --project t3-workflow --profile fast \
@@ -603,6 +615,48 @@ python3 tickets/cli.py evidence-manifest T-0001
   does it automatically before `done`.
 - `tickets/cli.py false-accept T-0001 --detail "..."` records a manually observed reviewer false
   accept for `/metrics`.
+
+### Merge observation and opt-in deploy
+
+After release, the watcher observes every `done` ticket with a PR URL whose merge state is empty or
+`pending`. `release.mergePoll` defaults to `enabled: true`, `maxAttempts: 360`, `timeoutMinutes: 720`,
+`maxErrors: 3`. It records `pending`, `merged` (with merge commit and timestamp), `closed`, `conflict`,
+`checks_failed`, or `blocked` (attempt/timeout/observation-error budget spent). A merge request is never
+treated as merged; the merge is recorded only when GitHub reports it. `conflict` and `checks_failed` keep
+the ticket `done` and send one bounded feedback message into the dev thread naming the failing checks;
+close fixes via Next step/reapply or a fresh ticket. Terminal observations are not polled again.
+
+`deploy` is **off by default** (`enabled: false`, `minTrust: T3`). Enable only after the PR/merge path is
+proven for a project and provide its own commands:
+
+```json
+{
+  "deploy": {
+    "enabled": true,
+    "minTrust": "T3",
+    "timeoutSeconds": 600,
+    "verifyTimeoutSeconds": 600,
+    "rollbackTimeoutSeconds": 600,
+    "projects": {
+      "/abs/path/to/repo": {
+        "deployCmd": "./scripts/deploy.sh",
+        "verifyCmd": "./scripts/verify-production.sh",
+        "rollbackCmd": "./scripts/rollback.sh"
+      }
+    }
+  }
+}
+```
+
+Deploy runs only for a `done` ticket with an observed `merge_state=merged` (+ timestamp and commit),
+effective risk not `high` (protected paths force high), trust at least `minTrust`, repo-owned `test_cmd`,
+`[PASS]` proof, host verification `PASS` with source `host` anchored to the reviewed tree, reviewer
+`ACCEPT` anchored to run/tree, no `requires_approval` or `forced` event, and eval `PASS` when relevant.
+It runs `deployCmd` then mandatory `verifyCmd` in the project directory. Failure runs `rollbackCmd`
+when configured (`rolled_back`), otherwise records `failed`; timeout/launch error is explicit. An
+interrupted `running` deploy is marked `failed` with "not retried automatically" — the watcher never
+re-runs a possibly half-applied deploy. Command, exit code, bounded sanitized tail, state and timestamps
+go into the report and evidence manifest; open `/api/tickets` hides `deploy_command`/`deploy_output`.
 
 ## Next step for completed tickets (V1)
 

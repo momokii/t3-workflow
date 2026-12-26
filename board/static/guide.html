@@ -115,8 +115,9 @@
     <h2 id="toc-title">On this page</h2>
     <ol>
       <li><a href="#e2e">End-to-end flow</a></li>
+      <li><a href="#queue">Queue controls and archive</a></li>
       <li><a href="#next-step">Next step on done tickets</a></li>
-      <li><a href="#auto-merge">Auto-merge, trust and evidence</a></li>
+      <li><a href="#auto-merge">Auto-merge, merge polling, deploy and evidence</a></li>
       <li><a href="#lifecycle">Ticket lifecycle</a></li>
       <li><a href="#states">State &amp; action matrix</a></li>
       <li><a href="#test-command">Test command</a></li>
@@ -144,8 +145,8 @@
     PR/auto-merge request, and evidence/report artifacts. The diagrams below are static SVGs served by
     the board for offline use; the canonical text version lives in <code>docs/e2e-flow.md</code>.</p>
     <figure class="shot">
-      <img src="/static/shots/flow-e2e.svg" alt="End-to-end flow: ticket, approval, claim, dev agent, host test, independent review, host verification, release, opt-in PR/auto-merge and deferred server deploy; feedback loops and evidence." width="1200" height="440" loading="lazy" decoding="async">
-      <figcaption>Implemented stages and boundaries. Host verification runs after review ACCEPT and before release; auto-merge is an opt-in request; merge polling and deploy are not built.</figcaption>
+      <img src="/static/shots/flow-e2e.svg" alt="End-to-end flow: ticket, approval, claim, dev agent, host test, independent review, host verification, release, opt-in PR/auto-merge, merge polling and opt-in post-merge deploy; feedback loops and evidence." width="1200" height="440" loading="lazy" decoding="async">
+      <figcaption>Implemented stages and boundaries. Host verification runs after review ACCEPT and before release; auto-merge is an opt-in request; the watcher polls the PR outcome and an explicit opt-in deploy (off by default) can deploy, verify and roll back after an observed merge.</figcaption>
     </figure>
     <figure class="shot">
       <img src="/static/shots/flow-states.svg" alt="Ticket state machine with approval, testing, review, host verification and Done substates plus the separate Next step side table." width="1200" height="570" loading="lazy" decoding="async">
@@ -160,6 +161,28 @@ Host test [PASS] ─► independent review ACCEPT ─► Host verification [PASS
                                      FAIL → dev (bounded) / BLOCKED        optional PR / auto-merge
                                                                                 │
                                                      owner-confirmed Next step ─► reapply or integrate (validated)</div>
+  </section>
+
+  <section id="queue">
+    <h2>Queue controls and archive</h2>
+    <p>The toolbar sorts by <strong>newest</strong> (default), <strong>priority</strong>, <strong>risk</strong> or
+    <strong>project</strong>, and filters by search, project, risk tier and priority. Those choices are
+    URL-first (<code>sort</code>, <code>risk</code>, <code>priority</code>, plus <code>q</code> and
+    <code>project</code>), so a filtered view can be shared or reloaded. Sort and filters apply equally to
+    the Board and List views.</p>
+    <p><strong>Done</strong> keeps its full count but renders at most the newest 6 cards by default; a
+    session-only <strong>Show all Done (N)</strong> button expands it and returns to the recent 6.
+    Finished or parked tickets can be <strong>archived</strong> from More or List. Archive never changes
+    status or deletes the report/evidence: it sets <code>archived_at</code>, emits an
+    <code>archived</code> event, and hides the ticket from the default open API/board. Toggle
+    <strong>More → Show archived</strong> (<code>?archived=1</code>) to see archived cards with an
+    <code>archived</code> badge and unarchive them.</p>
+    <p>When merge/deploy observations exist, a compact <strong>ship line</strong> appears on the card:
+    <code>merge: &lt;state&gt; · &lt;short commit&gt;</code> and/or
+    <code>deploy: &lt;state&gt; · exit &lt;code&gt;</code>, coloured green for merged/deployed and red
+    for closed, conflict, checks_failed, blocked, failed or rolled_back. The tooltip carries detail/check
+    text and List's State column appends the same summary. Deploy commands/output stay private in the
+    report and evidence manifest, not the open API.</p>
   </section>
 
   <section id="lifecycle">
@@ -225,13 +248,13 @@ Host test [PASS] ─► independent review ACCEPT ─► Host verification [PASS
         <tr data-state="review-host-blocked"><td><code>review-host-blocked</code><br>Review · host verification BLOCKED</td><td>Badge <code>verify BLOCKED · host</code>; stage line host verification BLOCKED.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Blocks with report/evidence: missing/auto command, missing anchor, changed tree, timeout or error.</td></tr>
         <tr data-state="review-reject"><td><code>review-reject</code><br>Review · rejected</td><td>Badge <code>review reject</code>; findings in the report.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Findings to dev within <code>verification.maxAttempts</code>; at max blocks.</td></tr>
         <tr data-state="review-infra"><td><code>review-infra</code><br>Review · infrastructure failure</td><td>Badge <code>review failed/timeout</code>; sanitized cause in details.</td><td>Live (thread) or Move</td><td>Open current report · Thread details · Edit · Move… · Force move…</td><td>Bounded by <code>verification.maxInfraAttempts</code> then blocks; never ACCEPT.</td></tr>
-        <tr data-state="done"><td><code>done</code><br>Done · general</td><td>No stage line; outcome line <code>review: … · verify: …</code>; <code>no thread recorded</code> when no thread.</td><td>Next step / History (thread) / Report (legacy)</td><td>Open final report · Thread details · History when Next step primary · Force move… · Delete; no Edit</td><td>Terminal; Next step side runs never move the parent out of Done.</td></tr>
-        <tr data-state="done-legacy"><td><code>done-legacy</code><br>Done · legacy no thread</td><td><code>no thread recorded · review: not reviewed · verify: not recorded</code>; Next step unavailable reason.</td><td>Report</td><td>Open final report · Force move… · Delete</td><td>Tickets done before thread tracking; read the report or force move to reopen.</td></tr>
-        <tr data-state="done-unavailable"><td><code>done-unavailable</code><br>Done · unavailable</td><td>Outcome line + <code>Next step unavailable: …</code> with every computed reason.</td><td>History (thread) / Report (no thread)</td><td>Open final report · Thread details · Force move… · Delete</td><td>Reasons: no branch/commit, no remote/project, clean branch with PR off/direct false, already integrated, stacked history.</td></tr>
-        <tr data-state="done-next-step-available"><td><code>done-next-step-available</code><br>Done · Next step available</td><td>Outcome line + <code>Next step available: reapply|integrate</code>.</td><td>Next step</td><td>Open final report · Thread details · History (thread) · Force move… · Delete</td><td>Dialog previews real SHAs; confirm queues one side run (integrate requires typed phrase).</td></tr>
-        <tr data-state="done-next-step-active"><td><code>done-next-step-active</code><br>Done · Next step active</td><td>Outcome line + <code>Next step queued/running/testing/review (kind)</code>; follow-up link if any.</td><td>Next step · &lt;state&gt;</td><td>Open final report · Thread details · History (thread) · Force move… · Delete</td><td>Watcher executes the side run; parent stays Done; duplicate active request returns 409.</td></tr>
-        <tr data-state="done-next-step-completed"><td><code>done-next-step-completed</code><br>Done · Next step completed</td><td>Outcome line + <code>Next step done (kind) → follow-up T-xxxx</code> + <code>Open</code> link.</td><td>History (thread) / Report</td><td>Open final report · Thread details · History when Next step primary · Force move… · Delete</td><td>Completed reapply links the follow-up; completed integrate records its result; no duplicate unavailable reason.</td></tr>
-        <tr data-state="done-next-step-blocked"><td><code>done-next-step-blocked</code><br>Done · Next step blocked</td><td>Outcome line + <code>Next step blocked (kind) — note</code>.</td><td>Next step (if candidate) / History (thread) / Report</td><td>Open final report · Thread details · History when Next step primary · Force move… · Delete</td><td>Inspect report/evidence/worktree; retry from Next step when a candidate is available.</td></tr>
+        <tr data-state="done"><td><code>done</code><br>Done · general</td><td>No stage line; outcome line <code>review: … · verify: …</code>; <code>no thread recorded</code> when no thread; ship line when merge/deploy observed.</td><td>Next step / History (thread) / Report (legacy)</td><td>Open final report · Thread details · History when Next step primary · Force move… · Archive/Unarchive · Delete; no Edit</td><td>Terminal; Next step side runs never move the parent out of Done.</td></tr>
+        <tr data-state="done-legacy"><td><code>done-legacy</code><br>Done · legacy no thread</td><td><code>no thread recorded · review: not reviewed · verify: not recorded</code>; Next step unavailable reason.</td><td>Report</td><td>Open final report · Force move… · Archive/Unarchive · Delete</td><td>Tickets done before thread tracking; read the report or force move to reopen.</td></tr>
+        <tr data-state="done-unavailable"><td><code>done-unavailable</code><br>Done · unavailable</td><td>Outcome line + <code>Next step unavailable: …</code> with every computed reason.</td><td>History (thread) / Report (no thread)</td><td>Open final report · Thread details · Force move… · Archive/Unarchive · Delete</td><td>Reasons: no branch/commit, no remote/project, clean branch with PR off/direct false, already integrated, stacked history.</td></tr>
+        <tr data-state="done-next-step-available"><td><code>done-next-step-available</code><br>Done · Next step available</td><td>Outcome line + <code>Next step available: reapply|integrate</code>.</td><td>Next step</td><td>Open final report · Thread details · History (thread) · Force move… · Archive/Unarchive · Delete</td><td>Dialog previews real SHAs; confirm queues one side run (integrate requires typed phrase).</td></tr>
+        <tr data-state="done-next-step-active"><td><code>done-next-step-active</code><br>Done · Next step active</td><td>Outcome line + <code>Next step queued/running/testing/review (kind)</code>; follow-up link if any.</td><td>Next step · &lt;state&gt;</td><td>Open final report · Thread details · History (thread) · Force move… · Archive/Unarchive · Delete</td><td>Watcher executes the side run; parent stays Done; duplicate active request returns 409.</td></tr>
+        <tr data-state="done-next-step-completed"><td><code>done-next-step-completed</code><br>Done · Next step completed</td><td>Outcome line + <code>Next step done (kind) → follow-up T-xxxx</code> + <code>Open</code> link.</td><td>History (thread) / Report</td><td>Open final report · Thread details · History when Next step primary · Force move… · Archive/Unarchive · Delete</td><td>Completed reapply links the follow-up; completed integrate records its result; no duplicate unavailable reason.</td></tr>
+        <tr data-state="done-next-step-blocked"><td><code>done-next-step-blocked</code><br>Done · Next step blocked</td><td>Outcome line + <code>Next step blocked (kind) — note</code>.</td><td>Next step (if candidate) / History (thread) / Report</td><td>Open final report · Thread details · History when Next step primary · Force move… · Archive/Unarchive · Delete</td><td>Inspect report/evidence/worktree; retry from Next step when a candidate is available.</td></tr>
         <tr data-state="blocked"><td><code>blocked</code><br>Blocked</td><td><code>Blocked — reason</code>; review/verify provenance badges when present.</td><td>Retry (Ready)</td><td>Open current report · Thread details (if thread) · Edit · Move… · Force move… · Delete</td><td>Owner fixes the cause or parks; causes include approval rejected, dirty tree, thread failed/deleted, test/review/host failure, missing remote/model or quota backoff; report + evidence kept.</td></tr>
       </tbody>
     </table>
@@ -505,8 +528,17 @@ npm test -- --run</code></pre>
     (separate from reviewer <code>ACCEPT</code>; the watcher records it after ACCEPT), reviewer ACCEPT
     anchored to run/tree, eval PASS for skill/rule/prompt/feature-map/eval changes, no approval/forced
     move, and a recorded commit/change set. Manual CLI <code>verify-result</code> records source
-    <code>manual</code> and is not auto-merge proof. Production PR/auto-merge flags remain off until the
-    operational gates and pilot evidence are complete; merge polling and deploy remain operator/deferred items.</p>
+    <code>manual</code> and is not auto-merge proof.</p>
+    <p>After release the watcher observes the PR via <code>release.mergePoll</code> (enabled by default,
+    bounded attempts/timeout/errors): <code>merged</code> records commit/timestamp,
+    <code>closed</code> is recorded, and <code>conflict</code>/<code>checks_failed</code> keep the ticket
+    Done while sending bounded feedback into the dev thread. A requested auto-merge is never treated as
+    merged. Deploy is separate and <strong>off by default</strong> (<code>deploy.enabled=false</code>):
+    when enabled with project-owned <code>deployCmd</code>/<code>verifyCmd</code> (optional
+    <code>rollbackCmd</code>), it runs only after an observed merge and all gates above plus
+    <code>deploy.minTrust</code> (default T3); high-risk/protected paths never deploy. Failures roll
+    back when configured, output is bounded in report/evidence, and an interrupted run is recorded
+    failed without automatic retry. Production commands, secrets and targets stay operator-owned.</p>
     <p>Evidence manifest: <code>~/.local/state/t3-workflow/evidence/T-xxxx.json</code> records commit/files,
     proof, verification, reviewer model/thread/run/tree, eval and artifact SHA-256 hashes (missing artifacts
     get no hash). Reports and evidence are generated from state; never hand-edit them. Backups cover DB,
@@ -675,10 +707,11 @@ npm test -- --run</code></pre>
       <li><strong>Per-ticket model options</strong> (thinking, variant, effort): no CLI flag exists.</li>
       <li><strong>Inline images in the thread.</strong> The board stores and passes the file path;
       <code>t3 thread send</code> itself accepts text only.</li>
-      <li><strong>Merge observation and production.</strong> PR creation and GitHub auto-merge requests are
-      opt-in when <code>gh</code> and flags are configured; merge polling, required-check/ruleset
-      provisioning, post-merge verification and deployment/rollback are not built. Direct base push
-      requires explicit <code>nextStep.directBasePush</code> + typed confirmation.</li>
+      <li><strong>Production targets, secrets and ruleset provisioning.</strong> PR creation,
+      auto-merge requests, merge polling and opt-in deploy/verify/rollback are built; flags and
+      <code>deploy.enabled</code> default off. Built-in cloud deploy targets, secret injection, canary
+      and GitHub ruleset provisioning are not built and stay owner-owned. Direct base push requires
+      explicit <code>nextStep.directBasePush</code> + typed confirmation.</li>
       <li><strong>A PDF report.</strong> The report exists as markdown and is delivered as a Telegram document;
       a PDF renderer would add a dependency this machine does not need.</li>
     </ul>

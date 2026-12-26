@@ -1074,7 +1074,9 @@ class Handler(BaseHTTPRequestHandler):
                 default_profile = (config.get("defaults") or {}).get("profile", "")
                 pending = store.pending_approvals()
                 titles = {item["title"] for item in t3_projects(Path(self.t3_db_path))}
-                tickets = store.list_public()
+                query = parse_qs(urlparse(self.path).query)
+                include_archived = (query.get("archived") or [""])[0] in ("1", "true")
+                tickets = store.list_public(include_archived=include_archived)
                 snapshots = thread_snapshots(
                     Path(self.t3_db_path),
                     [ticket.get("thread_id") or "" for ticket in tickets]
@@ -1588,6 +1590,24 @@ class Handler(BaseHTTPRequestHandler):
                     approval_id, bool(payload.get("approved", False)), "board", str(payload.get("note", ""))
                 )
                 self._json(200, {"approval": approval})
+            except TicketError as exc:
+                self._json(409, {"error": str(exc)})
+            finally:
+                store.close()
+            return
+        if path.startswith("/api/tickets/") and path.endswith("/archive"):
+            if not self._authorised():
+                self._json(401, {"error": "invalid token"})
+                return
+            payload = self._payload()
+            if payload is None:
+                return
+            ticket_id = path.split("/")[3]
+            store = self._store()
+            try:
+                archived = bool(payload.get("archived", True))
+                ticket = store.set_archived(ticket_id, archived)
+                self._json(200, {"ticket": ticket})
             except TicketError as exc:
                 self._json(409, {"error": str(exc)})
             finally:

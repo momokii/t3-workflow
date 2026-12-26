@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-24",
+  "updated": "2026-12-26",
   "note": "Guide media manifest. state ids match docs/e2e-flow.md and the guide state matrix; live screenshots are point-in-time examples, diagrams carry the full contract.",
   "images": [
     {
@@ -78,7 +78,7 @@
         "review-accepted-host-pending",
         "review-host-pass"
       ],
-      "updated": "2026-12-24"
+      "updated": "2026-12-26"
     },
     {
       "file": "flow-next-step.svg",

@@ -22,10 +22,24 @@
     "autoMerge": {
       "enabled": false,
       "method": "squash"
+    },
+    "mergePoll": {
+      "enabled": true,
+      "maxAttempts": 360,
+      "timeoutMinutes": 720,
+      "maxErrors": 3
     }
   },
   "nextStep": {
     "directBasePush": false
+  },
+  "deploy": {
+    "enabled": false,
+    "minTrust": "T3",
+    "timeoutSeconds": 600,
+    "verifyTimeoutSeconds": 600,
+    "rollbackTimeoutSeconds": 600,
+    "projects": {}
   },
   "verification": {
     "enabled": true,

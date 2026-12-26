@@ -299,6 +299,35 @@ it was moved to, and the next append recreates the live file.
 | Ticket blocks with `host verification BLOCKED` | missing/auto-discovered `test_cmd`, missing reviewer ACCEPT/run/baseline, tree changed before/during the command, timeout or launch error | read `verify_result_detail` and the report; fix the command/workspace/thread, then move `blocked → ready` (a new run starts a fresh review and host check) |
 | Ticket shows `host verification failed` or returns to `in-progress` | the host re-ran the repo-owned `test_cmd` after review and it exited non-zero; output tail went to dev | inspect the proof/report and `verify_result_detail`; the retry budget is `retry.maxTestAttempts`, after which it blocks with the `FAIL` result |
 | Auto-merge is skipped with `not host` or `not anchored to the reviewed tree` | a manual CLI `verify-result` or a stale baseline was recorded instead of the watcher's host gate | rerun a fresh review/host gate; manual CLI results remain `manual` and are not auto-merge proof |
+| Done ticket stays `merge: pending` | GitHub has not merged yet (required check/ruleset), or `gh` cannot read the PR | read `merge_detail`/`merge_checks` and the PR; confirm ruleset/check; terminal states stop polling automatically |
+| Done ticket shows `merge: checks_failed` or `merge: conflict` | GitHub reported a failing required check or merge conflict; the ticket stays done | read the feedback sent into the dev thread (or `merge_detail`), then use Next step/reapply or a fresh ticket after fixing |
+| Done ticket shows `merge: blocked` | polling spent `mergePoll.maxAttempts`/`timeoutMinutes` or `maxErrors` consecutive observation errors | inspect `merge_detail` and `gh auth status`/network; raise limits only if genuinely needed; no merge is assumed |
+| Deploy `blocked` | gate refused: disabled, high risk/protected path, trust below `minTrust`, missing merge observation/commit/host PASS/reviewer anchor/test proof/eval, approval/forced move, or missing project commands | read `deploy_detail` (all reasons are listed); fix config/evidence/trust and use normal review/merge path; blocked deploy never ran |
+| Deploy `failed` or `rolled_back` | deploy/verify command exited non-zero, timed out or could not launch; rollback ran when configured | inspect `deploy_detail`, exit code and bounded output in the report/manifest; fix the project command before opening a fresh ticket; failed/interrupted deploys are never retried automatically |
+| Deploy stuck in `deploy: running` after a crash | watcher stopped while the deploy command was in flight | start the watcher: it records `failed` with "not retried automatically" rather than re-executing a possibly half-applied deploy; verify production state manually |
+
+### Merge polling and deploy operations
+
+- `release.mergePoll` is enabled by default (`maxAttempts=360`, `timeoutMinutes=720`, `maxErrors=3`).
+  The watcher polls only `done` tickets with a PR URL and empty/`pending` merge state; terminal
+  observations (`merged`, `closed`, `conflict`, `checks_failed`, `blocked`) are not polled again.
+- `checks_failed` and `conflict` keep the ticket `done` and send one feedback message into the dev
+  thread (when one exists); `closed` is recorded without feedback. The merge is never inferred from an
+  auto-merge request.
+- `deploy.enabled` defaults `false`. When enabled, `tickets/prod_release.py` evaluates risk (high risk
+  and protected paths never deploy), trust (`minTrust`, default `T3`), observed merge with commit and
+  timestamp, repo-owned test proof, host-sourced `PASS` anchored to the reviewed tree, reviewer
+  `ACCEPT` anchored to run/tree, no approval/forced move, relevant eval PASS, and per-project
+  `deployCmd`/`verifyCmd`. It then runs deploy → mandatory verify in the project directory, with
+  optional `rollbackCmd` on failure and bounded sanitized output.
+- Runbook to opt in safely: configure a project entry in `deploy.projects` with commands you own and
+  have tested (and rollback if the target can need it), ensure anti-merge risk is `low`/`medium` with
+  sufficient project trust and host verification evidence, then set `deploy.enabled=true` deliberately.
+  Keep `release.autoMerge.enabled=false` until the PR/ruleset pilot is observed; never enable high-risk
+  deploy. Inspect the report/evidence manifest for `Deploy` and `Merge observation` sections.
+- Merge/deploy details are stored in ticket columns, events, report and evidence manifest; they are not
+  exported as separate Prometheus series (existing `/metrics` remains process-local event/attempt
+  aggregates). Open `/api/tickets` hides deploy command/output and internal poll fields.
 
 ### Next step runs
 

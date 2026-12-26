@@ -217,12 +217,25 @@ async function boardSurface(page) {
   expect(!(await page.locator('#toggle-backlog').getAttribute('aria-expanded') !== 'false') &&
     !(await page.locator('#toggle-done').getAttribute('aria-expanded') !== 'false'),
   'shelves start pressed');
-  for (const selector of ['#new-ticket', '#q', '#project', '#view-toggle', '#board-menu', '#toggle-backlog', '#toggle-done', '#theme-toggle', '#result-count']) {
+  for (const selector of ['#new-ticket', '#q', '#project', '#view-toggle', '#board-menu', '#toggle-backlog', '#toggle-done', '#theme-toggle', '#result-count', '#sort', '#risk-filter', '#priority-filter']) {
     expect(await page.locator(selector).isVisible(), `primary control hidden: ${selector}`);
   }
-  for (const selector of ['#adopt-thread', '#new-project', '#check-now', '#watcher', '#timezone', '#legend', 'a[href="/guide"]']) {
+  for (const selector of ['#adopt-thread', '#new-project', '#check-now', '#toggle-archived', '#watcher', '#timezone', '#legend', 'a[href="/guide"]']) {
     expect(await page.locator(selector).count(), `secondary control missing: ${selector}`);
   }
+  // Queue scale controls round-trip through the URL without changing ticket data.
+  await page.selectOption('#sort', 'priority');
+  expect(new URL(page.url()).searchParams.get('sort') === 'priority', 'sort did not update ?sort');
+  await page.selectOption('#risk-filter', 'high');
+  expect(new URL(page.url()).searchParams.get('risk') === 'high', 'risk filter did not update ?risk');
+  await page.selectOption('#priority-filter', '2');
+  expect(new URL(page.url()).searchParams.get('priority') === '2', 'priority filter did not update ?priority');
+  await page.selectOption('#sort', 'newest');
+  await page.selectOption('#risk-filter', '');
+  await page.selectOption('#priority-filter', '');
+  expect(!new URL(page.url()).searchParams.get('sort') &&
+    !new URL(page.url()).searchParams.get('risk') &&
+    !new URL(page.url()).searchParams.get('priority'), 'clearing queue controls left URL params');
   expect(layout.scrollWidth <= layout.innerWidth + 1,
     `horizontal page overflow: ${layout.scrollWidth}px in ${layout.innerWidth}px`);
   expect(layout.bg === (dark ? '#0f1115' : '#f3f5f4'),
@@ -402,11 +415,24 @@ async function boardSurface(page) {
     const doneOpen = await page.locator('#toggle-done').getAttribute('aria-expanded') === 'true';
     if (!doneOpen) await page.click('#toggle-done');
     await page.waitForSelector('#shelf-band-done:not([hidden]) article.card');
+    if (doneTickets.length > 6) {
+      const shown = await page.locator('#shelf-band-done article.card').count();
+      expect(shown === 6, `Done cap rendered ${shown} instead of 6 recent cards`);
+      expect(await page.locator('#done-show-all').isVisible(), 'Done cap lacks Show all control');
+      await page.click('#done-show-all');
+      await page.waitForFunction((count) =>
+        document.querySelectorAll('#shelf-band-done article.card').length === count, doneTickets.length);
+      expect(await page.evaluate(() => sessionStorage.getItem('boardDoneAll')) === '1',
+        'Show all Done was not remembered for the session');
+      await page.click('#done-show-all');
+      await page.waitForFunction(() => document.querySelectorAll('#shelf-band-done article.card').length === 6);
+    }
     const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
     const doneShapes = await page.evaluate(() => [...document.querySelectorAll('#shelf-band-done article.card')].map((card) => ({
       id: card.dataset.id,
       outcome: card.querySelector('.outcome-line')?.textContent || '',
       nextStep: card.querySelector('.next-step-line')?.textContent || '',
+      ship: card.querySelector('.ship-line')?.textContent || '',
       primary: card.querySelector('.card-actions .primary-action')?.textContent || '',
       stateLine: card.querySelector('.state-line')?.textContent || '',
     })));
@@ -418,6 +444,10 @@ async function boardSurface(page) {
         `done card ${shape.id} lacks Next-step row: ${shape.nextStep}`);
       expect(shape.stateLine === '', `done card ${shape.id} leaks stale stage line: ${shape.stateLine}`);
       expect(shape.primary.trim().length > 0, `done card ${shape.id} has no primary action`);
+      if (ticket.merge_state || ticket.deploy_state) {
+        expect(shape.ship.includes('merge:') || shape.ship.includes('deploy:'),
+          `done card ${shape.id} lacks the merge/deploy ship line: ${shape.ship}`);
+      }
       if (!ticket.thread_id) {
         expect(shape.outcome.includes('no thread recorded'), `legacy done ${shape.id} lacks no-thread copy`);
         if (!ticket.next_step_available) {
@@ -435,6 +465,8 @@ async function boardSurface(page) {
     const doneMore = await doneCard.locator('.card-more .menu-panel').innerText();
     expect(doneMore.includes('Open final report') && doneMore.includes('Force move'),
       `done More menu lacks report/Force move: ${doneMore.slice(0, 120)}`);
+    expect(doneMore.includes('Archive ticket') || doneMore.includes('Unarchive ticket'),
+      `done More menu lacks archive action: ${doneMore.slice(0, 140)}`);
     expect(!doneMore.includes('Edit'), 'done More menu must not offer Edit (Done is final)');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('#shelf-band-done .card-more[open]'));
@@ -448,6 +480,11 @@ async function boardSurface(page) {
     if (!doneWasOpen) await page.click('#toggle-done');
     await page.waitForSelector('#shelf-band-done:not([hidden])');
     const nextStepCard = page.locator(`#shelf-band-done article.card[data-id="${nextStepTicket.id}"]`);
+    if (!(await nextStepCard.count()) && await page.locator('#done-show-all').isVisible()) {
+      await page.click('#done-show-all');
+      await page.waitForFunction((count) =>
+        document.querySelectorAll('#shelf-band-done article.card').length === count, tickets.filter((ticket) => ticket.status === 'done').length);
+    }
     await nextStepCard.waitFor();
     const primary = nextStepCard.locator('.primary-action');
     expect((await primary.innerText()).includes('Next step'), 'done candidate card lacks Next step primary');

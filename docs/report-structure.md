@@ -21,12 +21,12 @@ two are kept aligned by the tests that assert Result/Deliverables/empty states i
 
 | Tab | What it contains | Why it exists |
 |---|---|---|
-| **Summary** | Status, project, model profile, declared/effective risk tier + reasons, trust level, verification result and source (`host`/`manual`), timestamps, thread id, branch, start SHA, ticket-owned changed-file totals, attachments, compare/PR link, pull-request/auto-merge state | The identifying facts and where the work is |
+| **Summary** | Status, project, model profile, declared/effective risk tier + reasons, trust level, verification result and source (`host`/`manual`), timestamps, thread id, branch, start SHA, ticket-owned changed-file totals, attachments, compare/PR link, pull-request/auto-merge state, and merge/deploy observations when recorded | The identifying facts and where the work is |
 | **Test command** | The command the host ran after the thread finished | Shows what “done” was tested with |
 | **What was asked** | The ticket body/context | The original request, verbatim |
 | **Result** | The final assistant message of every dev run, in run order, labelled as agent prose, with a total-size cap | The research conclusion, recommendations and later review fixes; not host proof |
 | **Deliverables** | Branch, compare/PR link (or an explicit “no compare URL” line), release commit, changed files and diffstat | The files and branch produced by the release stage |
-| **Evidence** | Host note, approval state, ANSI-free test output/proof, and the structured evidence manifest (verify command/result, verification source/command/exit/duration/baseline/recorded time/output tail, effective risk/trust and reasons, start SHA, commit/files, reviewer model/verdict, eval result, artifact paths/SHA-256, auto-merge request) | Independent proof, not agent prose |
+| **Evidence** | Host note, approval state, ANSI-free test output/proof, and the structured evidence manifest (verify command/result, verification source/command/exit/duration/baseline/recorded time/output tail, effective risk/trust and reasons, start SHA, commit/files, reviewer model/verdict, eval result, artifact paths/SHA-256, auto-merge request, merge observation state/commit/checks/detail, deploy state/command/exit/output/timestamps) | Independent proof, not agent prose |
 | **Independent review** | Reviewer model, review thread, verdict, attempt, start/end, findings | The second thread's judgement; one section, not the whole report |
 | **History** | Every state change and stage event in order | The audit trail |
 
@@ -77,8 +77,10 @@ and exits 1 so the partial repair is visible.
 - `tickets/store.py`: `write_report`, `report_sections`, `report_html`, `report_facts`,
   `review_facts`, `record_dev_outcomes`, `set_release_changes`, risk/trust fields and
   verification/eval results.
-- `tickets/evidence.py`: structured evidence manifest and artifact hashes.
+- `tickets/evidence.py`: structured evidence manifest (including merge/deploy observations) and artifact hashes.
 - `tickets/policy.py`: risk tier, protected paths, trust level and auto-merge decision.
+- `tickets/github_merge.py` + `tickets/github.py`: PR observation normalization/classification and `gh pr view` adapter.
+- `tickets/prod_release.py`: opt-in post-merge deploy gate, deploy/verify/rollback execution and bounded output.
 - `tickets/outcomes.py`: per-run thread outcome parsing and git change-set capture.
 - `board/server.py`: `GET /api/report/<id>` with `format=json|html` and the markdown fallback.
 - `board/static/index.html`: `openReport`, `renderReportTabs`, `dlg-report`.

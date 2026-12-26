@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" role="img" aria-labelledby="flow-e2e-title flow-e2e-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, system-ui, sans-serif">
-<title id="flow-e2e-title">End-to-end ticket flow</title><desc id="flow-e2e-desc">Ticket lifecycle with host test, independent review, host verification gate, release, opt-in PR/auto-merge and deferred production boundary.</desc>
+<title id="flow-e2e-title">End-to-end ticket flow</title><desc id="flow-e2e-desc">Ticket lifecycle with host test, independent review, host verification gate, release, opt-in PR/auto-merge, merge polling and opt-in post-merge deploy.</desc>
 <defs><marker id="fe-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5B6472"/></marker><marker id="fe-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#B91C1C"/></marker></defs>
 <rect width="1200" height="440" rx="12" fill="#F3F5F4"/>
 <text x="24" y="26" font-size="15.5" fill="#141B1D" font-weight="700">t3-workflow · end-to-end ticket flow</text>
-<text x="24" y="43" font-size="10.2" fill="#5B6472" font-weight="500">Implemented stages and boundaries. Dashed red = feedback/refusal; host verification runs after review ACCEPT and before release. Deploy is not built.</text>
+<text x="24" y="43" font-size="10.2" fill="#5B6472" font-weight="500">Implemented stages and boundaries. Dashed red = feedback/refusal; host verify after ACCEPT; merge polling and opt-in deploy/verify/rollback are built; deploy off by default.</text>
 <rect x="24" y="62" width="100" height="82" rx="9" fill="#FFFFFF" stroke="#D9E0DC" stroke-width="1.4"/>
 <text x="31" y="82" font-size="10.5" fill="#141B1D" font-weight="650">Ticket</text>
 <text x="31" y="97" font-size="7.5" fill="#5B6472" font-weight="500">backlog / adopt</text>
@@ -38,10 +38,10 @@
 <text x="949" y="82" font-size="10.5" fill="#141B1D" font-weight="650">PR / auto</text>
 <text x="949" y="97" font-size="7.5" fill="#5B6472" font-weight="500">opt-in request</text>
 <rect x="1068" y="62" width="108" height="82" rx="9" fill="#F8F1E7" stroke="#B45309" stroke-width="1.4"/>
-<text x="1075" y="82" font-size="10.5" fill="#141B1D" font-weight="650">Merge / prod</text>
-<text x="1075" y="97" font-size="7.5" fill="#5B6472" font-weight="500">merge not</text>
-<text x="1075" y="107" font-size="7.5" fill="#5B6472" font-weight="500">polled; deploy</text>
-<text x="1075" y="117" font-size="7.5" fill="#5B6472" font-weight="500">deferred</text>
+<text x="1075" y="82" font-size="10.5" fill="#141B1D" font-weight="650">Merge / deploy</text>
+<text x="1075" y="97" font-size="7.5" fill="#5B6472" font-weight="500">poll PR outcome</text>
+<text x="1075" y="107" font-size="7.5" fill="#5B6472" font-weight="500">opt-in deploy</text>
+<text x="1075" y="117" font-size="7.5" fill="#5B6472" font-weight="500">verify / rollback</text>
 <path d="M124 103 L132 103" fill="none" stroke="#5B6472" stroke-width="1.4" marker-end="url(#fe-arrow)"/>
 <path d="M238 103 L246 103" fill="none" stroke="#5B6472" stroke-width="1.4" marker-end="url(#fe-arrow)"/>
 <path d="M344 103 L352 103" fill="none" stroke="#5B6472" stroke-width="1.4" marker-end="url(#fe-arrow)"/>
@@ -73,6 +73,6 @@
 <text x="648" y="306" font-size="11.5" fill="#4F46E5" font-weight="650">Gates before auto-merge (all required; opt-in flags off by default)</text>
 <text x="648" y="323" font-size="8.8" fill="#5B6472">PR opt-in + ruleset required check · repo-owned test_cmd · [PASS] proof · host verify_result PASS</text>
 <text x="648" y="337" font-size="8.8" fill="#5B6472">reviewer ACCEPT anchored run/tree · eval PASS when relevant · low T2+ / medium T3+ only</text>
-<text x="648" y="351" font-size="8.5" fill="#B45309">host PASS must be anchored to the reviewed tree; manual CLI verify-result is source manual and never enough. High risk/protected paths never.</text>
-<text x="24" y="418" font-size="8.6" fill="#5B6472" font-weight="500">Source: tickets/store.py, watcher.py, tickets/verify_gate.py, tickets/next_step.py, tickets/policy.py, tickets/evidence.py, tickets/backup.py · board/static/shots/flow-e2e.svg</text>
+<text x="648" y="351" font-size="7.8" fill="#B45309">host PASS must be anchored to the reviewed tree; manual CLI is never enough. High risk/protected paths never; deploy off by default.</text>
+<text x="24" y="418" font-size="8.6" fill="#5B6472" font-weight="500">Source: tickets/store.py, watcher.py, tickets/verify_gate.py, tickets/github_merge.py, tickets/prod_release.py, tickets/next_step.py, tickets/policy.py, tickets/evidence.py, tickets/backup.py · flow-e2e.svg</text>
 </svg>

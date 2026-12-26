@@ -7,6 +7,7 @@ POST /api/tickets                      create a ticket
 POST /api/tickets/<id>/move            move a ticket
 POST /api/tickets/<id>/edit            edit a ticket's fields
 POST /api/tickets/<id>/delete          delete a ticket (report kept)
+POST /api/tickets/<id>/archive         archive/unarchive done or backlog (token)
 POST /api/approvals/<id>/decide        approve or reject
 POST /api/projects                     register a T3 project
 POST /api/projects/<id>/remove         remove a project and all of its threads (confirm = title)
@@ -135,10 +136,13 @@ snapshot was read, not when the request arrived.
 
 ## GET /api/tickets
 
-Everything the board needs in one call.
+Everything the board needs in one call. Archived tickets are excluded by default; add
+`?archived=1` to include them (their `archived_at` is non-empty). The board sends the query only while
+**Show archived** is on.
 
 ```bash
 curl -s http://127.0.0.1:8787/api/tickets | python3 -m json.tool
+curl -s 'http://127.0.0.1:8787/api/tickets?archived=1' | python3 -m json.tool
 ```
 
 ```json
@@ -200,6 +204,18 @@ anchor) stay private. Verification provenance is exposed separately from the rev
 `verify_result_output` (bulky command tail) stay private and are available in the report/manifest.
 The response also carries `verification: {"enabled": bool, "maxAttempts": int}` so the
 board can render `2/2` without guessing. Use `GET /api/report/<id>` or the CLI to read the findings.
+
+Merge and deploy observation fields are additive and read-only:
+
+- Merge: `merge_state` (`""|pending|merged|closed|conflict|checks_failed|blocked`), `merge_detail`,
+  `merge_checks` (normalized `name: conclusion/status` summary), `merged_at`, `merge_commit`,
+  `merge_checked_at`, `merge_poll_attempts`. Internal `merge_poll_started_at` and
+  `merge_poll_errors` are hidden.
+- Deploy: `deploy_state` (`""|running|deployed|failed|rolled_back|blocked`), `deploy_detail`,
+  `deploy_commit`, `deploy_started_at`, `deploy_finished_at`, `deploy_exit_code`,
+  `deploy_attempts`. `deploy_command` and `deploy_output` are operator/sensitive and stay hidden;
+  both are available in the report and evidence manifest.
+- Archive: `archived_at` (`""` when not archived).
 
 ## GET /api/catalog
 
@@ -316,6 +332,22 @@ curl -s -X POST http://127.0.0.1:8787/api/tickets/T-0001/move \
 | `force` | `true` skips the state machine and records a `forced` event |
 
 Responses: `200 {"ticket": {…}}`, `409 {"error": "transition … is not allowed (allowed: …)"}`, `401` without the token.
+
+## POST /api/tickets/<id>/archive
+
+Token required. Archives or restores a `done` or `backlog` ticket without changing its status or
+deleting its report/evidence; the archive action is appended to event history.
+
+```bash
+curl -s -X POST http://127.0.0.1:8787/api/tickets/T-0001/archive \
+  -H "X-Board-Token: $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"archived":true}'
+```
+
+`archived` defaults to `true`; send `false` to unarchive. Responses: `200 {"ticket": {…}}` (`ticket
+.archived_at` is set or empty), `401` without the token, `409` when the ticket is not `done` or
+`backlog`. Events `archived`/`unarchived` are recorded. The open ticket list excludes archived rows
+unless `GET /api/tickets?archived=1` is requested.
 
 ## POST /api/approvals/<id>/decide
 
