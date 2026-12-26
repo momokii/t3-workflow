@@ -79,6 +79,7 @@ records for delivered changes, not user guides.
 | [documentation-proper-audit-research.md](documentation-proper-audit-research.md) | second-pass documentation verification: Mermaid parser, link anchors, eval/deploy precision fixes |
 | [t-0008-live-gh-evidence.md](t-0008-live-gh-evidence.md) | live PR/auto-merge evidence on the disposable pilot repo |
 | [t-0009-live-ruleset.md](t-0009-live-ruleset.md) | live ruleset and required-check probe on `t3-workflow` |
+| [live-verify-check-20261226.md](live-verify-check-20261226.md) | live verify-check pilot: host verification, required `check` workflow and merge observation |
 
 ## Research notes and measured studies (point-in-time)
 
