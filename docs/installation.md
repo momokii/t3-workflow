@@ -19,6 +19,9 @@ the board and the reports.
 | Tailscale (or loopback + SSH tunnel) | Yes for remote access | the board must not bind `0.0.0.0` |
 | Telegram bot | Optional | BotFather token and one allowlisted chat id |
 | Second Brain vault + brain CLI | Optional | a Markdown vault, the `brain` CLI, read access from the board user |
+| GitHub CLI `gh` + protected GitHub repository | Optional (required for PR/auto-merge/merge polling) | authenticated `gh` with `repo` scope, a base-branch ruleset and a required status check that exists in the repository |
+| Project deploy commands | Optional (deploy is off by default) | `deployCmd`, mandatory `verifyCmd`, optional `rollbackCmd` per project; never a built-in production target |
+| Eval harness + holdout key | Optional (required only for configured risky paths) | `evals/` runner, holdout key outside the worker workspace and `evals.*` config |
 | Docker | Optional | Docker with Compose v2; see [docker.md](docker.md) |
 
 Tested with T3 Code `0.1.9` and Python `3.12`. The board reads T3's `statev2.sqlite`, so a T3 version
@@ -314,6 +317,72 @@ loopback. Read [docker.md](docker.md) before using it; do not run the compose wa
 watcher at the same time. Notifications differ from systemd: compose restarts containers but does not
 send `OnFailure` alerts; see [notifications.md](notifications.md#docker).
 
+## 11. Optional: GitHub PR, auto-merge and deploy
+
+The core loop pushes branches only. GitHub PR creation, auto-merge requests, merge observation and
+post-merge deploy are separate opt-in features; all default off in `config.example.json`.
+
+1. Install the official GitHub CLI (`gh`) from <https://cli.github.com/> (or your package manager),
+   then authenticate with a token/account that has `repo` scope:
+
+```bash
+gh --version
+gh auth login
+gh auth status
+```
+
+`workflow` scope is only needed if you will push changes to `.github/workflows/**` yourself. This
+repository already ships `.github/workflows/check.yml` (`check` job runs `make check`); other
+projects need their own check workflow and a base-branch ruleset requiring a PR plus that check. A
+ruleset or branch protection is GitHub-side configuration this repository does not provision.
+
+2. Before enabling auto-merge, make sure the base branch requires a pull request and the check that
+   your workflow actually reports (for example `check`). Keep the conservative defaults:
+
+```bash
+# illustrative config edits: release.enabled=true, pullRequest.enabled=true, autoMerge.enabled=true
+# mergePoll defaults to enabled=true with maxAttempts=360, timeoutMinutes=720, maxErrors=3.
+```
+
+Use `gh api repos/<owner>/<repo>/rulesets` and `gh pr view <number> --json state,statusCheckRollup` to
+confirm the ruleset and check context match. Trust is promoted explicitly and audited; low risk needs
+T2+, medium risk T3+ (high/protected paths never auto-merge or deploy):
+
+```bash
+python3 tickets/cli.py trust --project <project> --level T2 --reason "reviewed PR/auto-merge pilot"
+```
+
+New tickets snapshot the project trust at creation; if you promote the project after creating a
+ticket, refresh its snapshot with `python3 tickets/cli.py edit <ticket> --trust-level T2`. A ticket
+must have a repo-owned `test_cmd`, `[PASS]` proof, reviewer ACCEPT, host-source verification PASS
+anchored to the reviewed tree, and eval PASS when its paths require eval. Never enable auto-merge
+for a repository without a required check you control.
+
+3. Deploy remains off (`deploy.enabled=false`, `deploy.minTrust=T3`). Only after a real project has a
+   tested deploy/verify/rollback procedure, add project-owned commands and opt in deliberately:
+
+```json
+"deploy": {
+  "enabled": false,
+  "minTrust": "T3",
+  "projects": {
+    "/absolute/path/to/repo": {
+      "deployCmd": "./scripts/deploy.sh",
+      "verifyCmd": "./scripts/verify-production.sh",
+      "rollbackCmd": "./scripts/rollback.sh"
+    }
+  }
+}
+```
+
+Run and test the commands (including rollback) before setting `deploy.enabled=true`. Deploy runs only
+after an observed merge and every gate; output is bounded and stored in the report/evidence manifest,
+not exposed by the open `/api/tickets` API. There is no built-in cloud provider, secret manager,
+canary or automatic retry of a failed/interrupted deploy; keep secrets in the process environment or
+your own command wrapper, never in the repository. See
+[usage.md](usage.md#merge-observation-and-opt-in-deploy) and
+[operations.md](operations.md#merge-polling-and-deploy-operations).
+
 ## Another VM
 
 The workflow is per-machine because T3, its database, the ticket state and the target repositories live
@@ -354,6 +423,7 @@ curl -s -o /dev/null -w '%{http_code}\n' \
   -X POST "http://$BOARD_HOST:8787/api/watcher/run"          # 401 without the token
 systemctl --user is-active t3-board t3-watcher
 if [ -d "$HOME/brain" ]; then test -x "$HOME/brain/bin/brain"; fi   # optional
+command -v gh >/dev/null && gh auth status                            # optional PR/merge path
 ```
 
 Expected results:
@@ -366,6 +436,8 @@ Expected results:
 - If Second Brain is enabled, `GET /api/brain/notes` returns the same count as
   `brain list --json`, and `git -C "$HOME/brain" status --porcelain` is empty with respect to board
   activity.
+- If GitHub PR/auto-merge is enabled, `gh auth status` succeeds and a low-risk test ticket records
+  a PR URL, observed `merge_state=merged` with a merge commit, and a passing required check.
 
 ## Troubleshooting
 
@@ -377,6 +449,8 @@ Expected results:
 | ticket stays `ready` | watcher not running, no free slot, approval pending, or no usable profile/model |
 | thread start fails | T3 server reachable and project path exists; `t3 project add` used the same absolute path |
 | release blocked | no `origin` remote, `release.enabled=false`, or no `[PASS]` proof |
+| PR/auto-merge not requested | `gh` not authenticated/on service `PATH`, flags `release.pullRequest.enabled`/`release.autoMerge.enabled` off, trust below T2/T3, or policy skipped (inspect `auto_merge_detail`) |
+| Merge polling stays `pending` | required check/ruleset not satisfied or PR not merged; inspect `merge_detail`/checks and `gh pr view` |
 | Second Brain 503 | `BRAIN_BIN` executable by the service user, `BRAIN_VAULT` readable, CLI supports `list/graph/get --json` |
 | board unreachable from another device | `BOARD_HOST` is the tailnet IP (not `127.0.0.1`), Tailscale is up, `ss -ltn` shows the bind |
 | `401` after a token rotation | reload the page; update scripts that still hold the old token |

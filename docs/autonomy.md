@@ -41,18 +41,26 @@ enforced rather than promised, and what is deliberately out of scope.
    `runCount > 1` blocks (`docs/verification-assumptions.md`).
 6. **Reports are markdown.** Telegram receives the file itself; a PDF renderer is a dependency without
    a need.
-7. **PR/auto-merge is opt-in; nothing is deployed.** Release still pushes only the ticket branch.
-   With `release.pullRequest.enabled` and an authenticated `gh`, it creates a PR. With
+7. **PR/auto-merge and post-merge deploy are separate opt-ins.** Release still pushes only the ticket
+   branch. With `release.pullRequest.enabled` and an authenticated `gh`, it creates a PR. With
    `release.autoMerge.enabled` it requests GitHub auto-merge only when the V1 risk × trust gate
-   passes; both settings default off. A separate owner-triggered **Next step** action can reapply a
-   done ticket as a linked ready follow-up or integrate a clean single commit through a temp
+   passes; both settings default off. After a ticket is `done` with a PR URL, `release.mergePoll`
+   observes GitHub and records `pending|merged|closed|conflict|checks_failed|blocked`, sending
+   bounded conflict/failed-check feedback to the dev thread without moving the ticket out of `done`.
+   An explicit opt-in deploy (`deploy.enabled=false` by default, `minTrust=T3`) runs project-owned
+   `deployCmd` then mandatory `verifyCmd`, with optional `rollbackCmd`; high-risk/protected paths
+   never deploy, interrupted deploys are not retried automatically, and no production target or
+   secret manager is built in. A separate owner-triggered **Next step** action can reapply a done
+   ticket as a linked ready follow-up or integrate a clean single commit through a temp
    worktree/test/review; direct base push is opt-in (`nextStep.directBasePush`, default false) and
-   requires typed confirmation. Auto-deploy does not exist.
+   requires typed confirmation.
 
 ## What is enforced vs. promised
 
 Enforced in code and tests: the state machine, the atomic claim, the exit-code test gate, the verdict
-parse and its run anchor, the fingerprint guard, the bounded counters, and the report file.
+parse and its run anchor, the fingerprint guard, the host verification gate (source/baseline/exit),
+the bounded counters, merge polling/classification, the deploy gate/verify/rollback rules, and the
+report/evidence files.
 
 Prompted, not enforced: the quality of the dev agent's plan, the reviewer's judgement, and the model's
 willingness to keep the verdict on its own line (tolerated decorations are listed in
@@ -74,6 +82,12 @@ willingness to keep the verdict on its own line (tolerated decorations are liste
 The run caught a real bug that no hermetic test could: the service calls `sync_threads()` without a
 runner, and that `None` reached `thread_show()`, crashing the watcher. Fixed, with a regression test.
 That is the argument for running the loop on real work before trusting it.
+
+Later live pilot `T-0023` on the disposable repo exercised the newer gates end to end: host
+verification PASS (`source=host`, exit 0, matching baseline), PR #5 created and auto-merged, merge
+polling recorded the real merge commit/time, and the opt-in deploy stage ran its synthetic
+project-owned deploy/verify commands successfully. Details and remaining production gaps are in
+[readiness-live-pilot-research.md](readiness-live-pilot-research.md).
 
 ## Report delivery (the "PDF" question)
 
@@ -128,8 +142,9 @@ The V1 contract is in `spec/SPEC-risk-trust-v1.md` and the decision record is
 
 Per-ticket git worktrees registered as separate T3 projects (clean-tree + start SHA is the V2
 guard; transient Next step integration worktrees are implemented), automatic cleanup of dirty
-workspaces, auto-deploy production, canary/rollback platform, deploy pipelines, automated trust
-promotion, GitHub ruleset provisioning, merge polling/post-merge verification, read-only sandbox,
+workspaces, built-in production targets/environments/secrets/canary/automatic rollout platform,
+deploy pipelines beyond the generic opt-in project-owned commands, automated trust promotion,
+GitHub ruleset provisioning, automatic conflict resolution/PR branch update, read-only sandbox,
 token/cost accounting (T3 exposes cumulative counters only), per-ticket model options (no CLI flag),
 image attachments (`thread send` is text), and a required browser test in CI (the optional smoke is
 documented in `docs/browser-smoke.md`).

@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Public README and documentation map refreshed.** The root README now explains the public system
+  architecture and related repositories/services (T3 Code, target projects, GitHub/`gh`, Telegram
+  bridge, `t3-brain`/Second Brain, project deploy commands, eval harness and Docker), the
+  end-to-end stage/gate flow with diagrams, queue/board controls, configuration, security, backups,
+  limitations and grouped links to the complete [docs index](docs/README.md). Installation and agent
+  setup gained the optional GitHub PR/auto-merge/deploy/eval path; stale no-deploy/no-polling notes
+  in autonomy, usage, architecture, e2e flow and security were corrected.
+- **Risk × trust, evidence, eval and PR/auto-merge (V1).** Tickets carry `risk_tier` and a clamped
+  `trust_level` snapshot; protected paths force high risk; auto-merge is opt-in and matrix-gated
+  (low T2+, medium T3+, high/protected never). Evidence manifests record commit/files, proof,
+  verification, reviewer, eval and SHA-256 artifacts; the eval gate checks broken/working/missing
+  fixtures with a frozen holdout and a different judge; `gh` creates PRs and requests auto-merge.
+- **Host verification gate (`verify-gate`).** After reviewer `ACCEPT` the watcher runs the repo-owned
+  `test_cmd` on the reviewed tree and records `PASS|FAIL|BLOCKED` with source `host`, command, exit,
+  duration, tree baseline and sanitized output; manual CLI results remain source `manual` and never
+  qualify for auto-merge. `FAIL` uses a dedicated bounded gate budget; `BLOCKED` blocks with
+  report/evidence.
+- **GitHub merge observation and opt-in deploy.** `release.mergePoll` observes PR state, merge
+  commit/timestamp and check roll-ups; `conflict`/`checks_failed` stay `done` with bounded dev
+  feedback. `deploy.enabled` (default false) runs project-owned `deployCmd` → mandatory `verifyCmd`
+  with optional `rollbackCmd`, refuses high-risk/protected paths, hides command/output from the open
+  ticket API and never auto-retries an interrupted/failed deploy.
+- **Next step for completed tickets.** A `done` card can compute and preview a real `reapply`
+  follow-up or `integrate` run in a temporary worktree with host test + independent review, then PR/
+  auto-merge or typed-confirmed direct base push; the parent stays `done`, and failures keep
+  evidence/worktree.
+- **Deterministic card state, state gallery and queue-scale UI.** Done cards show outcome,
+  Next-step and merge/deploy ship lines; Done is capped to recent cards with session Show all;
+  toolbar adds sort/risk/priority filters; archive/unarchive is token-gated; and guide + e2e share a
+  31-state action matrix with SVG/diagram/screenshot manifest freshness tests.
+- **Live readiness evidence.** T-0023 proved the disposable-repo E2E path live (host PASS, PR #5
+  auto-merged, merge observation, deploy marker); T-0024 preflight records the controlled
+  `t3-workflow` required-check setup.
 - **Ticket reports now show per-run outcomes and deliverables.** The report captures the final
   assistant message of every dev run (so an initial research conclusion survives later review fixes),
   plus the release branch/compare link, commit and changed-file list. `tickets/cli.py backfill`

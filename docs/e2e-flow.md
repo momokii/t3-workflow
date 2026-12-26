@@ -227,25 +227,27 @@ exceptions and mobile/dark/keyboard/reduced-motion behavior follow the board spe
 
 ## 6. Conditionals and live status
 
-Defaults are conservative; enabling a conditional is an explicit owner action.
+Defaults are conservative; enabling a conditional is an explicit owner action. The related parts and
+setup links live in [the README](https://github.com/momokii/t3-workflow#how-the-pieces-fit-together)
+(local checkout: [../README.md](../README.md#how-the-pieces-fit-together)).
 
-| Setting | Default | What it unlocks | Live status |
+| Setting | Default | What it unlocks | Live status (measured 2026-12-26) |
 |---|---|---|---|
-| `watcher.enabled` | true | polling loop | enabled |
-| `watcher.maxConcurrent` | 1 | active ticket slots (global) | 1 |
+| `watcher.enabled` | true | polling loop | enabled; `maxConcurrent=1` |
 | `release.enabled` | false | branch push stage | true (branch mode) |
-| `release.pullRequest.enabled` | false | `gh pr create` | off; `gh` installed/authenticated (v2.108.0, `momokii`) |
-| `release.autoMerge.enabled` | false | `gh pr merge --auto` request | off |
-| `release.mergePoll.enabled` | true | poll PR outcome/checks, failed-check/conflict feedback | enabled by default; `maxAttempts=360`, `timeoutMinutes=720`, `maxErrors=3` |
-| `deploy.enabled` | false | opt-in post-merge deploy + verify + rollback | off; project commands not configured by default |
+| `release.pullRequest.enabled` | false | `gh pr create` | true; `gh` installed/authenticated (v2.108.0, `momokii`, scopes `gist, read:org, repo`) |
+| `release.autoMerge.enabled` | false | `gh pr merge --auto` request | true; policy still requires promoted project trust (low T2+, medium T3+) |
+| `release.mergePoll.enabled` | true | poll PR outcome/checks, failed-check/conflict feedback | enabled; `maxAttempts=360`, `timeoutMinutes=720`, `maxErrors=3`; T-0023 merge recorded (`merge_state=merged`) |
 | `nextStep.directBasePush` | false | typed-confirmed direct base push fallback for clean integrate | off |
-| `verify_result` | empty | auto-merge eligibility gate | watcher host gate after reviewer ACCEPT (`host` source + baseline) or manual CLI (`manual`); existing live done tickets remain legacy empty until a new run |
-| `risk.defaultTier` / `trust.default` | high / T0 | risk × trust matrix | defaults; no trust promotions |
-| GitHub ruleset / required check | absent/unverified | real merge gating | active `protect-main-pr-check` (PR + required `check`) on `t3-workflow` `main`; `allow_auto_merge=true`; evidence in `docs/t-0009-live-ruleset.md` |
-| Prod deploy / rollback | `deploy.enabled=false` | opt-in project-owned deploy + mandatory verify + rollback | implemented (`tickets/prod_release.py`); real targets/commands and secrets remain owner-owned and off by default |
+| `verify_result` | empty | auto-merge eligibility gate | watcher host gate after reviewer ACCEPT (`host` source + baseline) or manual CLI (`manual`); T-0023 recorded `PASS` + `host`; legacy done tickets predating the gate remain empty until a new run |
+| `risk.defaultTier` / `trust.default` | high / T0 | risk × trust matrix | defaults high/T0; audited promotions exist for the disposable pilot T3 and `t3-workflow` T2 |
+| GitHub ruleset / required check | absent/unverified | real merge gating | active `protect-main-pr-check` (PR + required `check`, strict) on `t3-workflow` `main`; `allow_auto_merge=true`; evidence in `docs/t-0009-live-ruleset.md`; T-0024 is the prepared real-repo preflight |
+| Prod deploy / rollback | `deploy.enabled=false` | opt-in project-owned deploy + mandatory verify + rollback | implemented (`tickets/prod_release.py`); T-0023 ran a synthetic marker deploy/verify proof, then deploy was returned to `disabled`; real targets/commands/secrets remain owner-owned and off by default |
 
-See `spec/SPEC-agent-next-step.md`, `docs/usage.md`, `docs/architecture.md`, `docs/operations.md`
-for the implementation details and the operational backlog (`T-0008`–`T-0012`).
+See `spec/SPEC-agent-next-step.md`, `spec/SPEC-github-merge.md`, `spec/SPEC-prod-release.md`,
+`docs/usage.md`, `docs/architecture.md`, `docs/operations.md` and `docs/README.md` for the
+implementation details and the full current/historical doc map. Open operational follow-ups include
+the negative/eval matrix (`T-0012`) and a controlled real-repo auto-merge run (`T-0024`).
 
 ## 7. Limits, failures and recovery
 

@@ -4,190 +4,306 @@
 
 [![check](https://github.com/momokii/t3-workflow/actions/workflows/check.yml/badge.svg)](https://github.com/momokii/t3-workflow/actions/workflows/check.yml)
 
-Ticket-driven automation for [T3 Code](https://github.com/pingdotgg/t3code): a ticket becomes an agent thread, the thread's work is tested with evidence, and a passing ticket is pushed as its own branch — with a local kanban board and a Telegram bridge to drive it from a phone.
+`t3-workflow` is the ticket-to-delivery automation layer for [T3 Code](https://github.com/pingdotgg/t3code):
+a ticket becomes a T3 agent thread, the host proves the result with a test command, an independent
+reviewer and host verification gate it, and the passing change is pushed to its own branch. You drive
+it from a local kanban board on the tailnet, a Telegram bridge, or the CLI/API.
 
-```
-backlog ──► ready ──► in-progress ──► testing ──► review ──► done
-                     (continue the     (watcher    (independent    (branch
-                      linked thread     runs tests)  review, then    + push)
-                          │              │            release)         │
-                    t3 thread     test command     VERDICT: ACCEPT   markdown
-                       start      + exit code      gate              report
-```
+Everything runs on one Linux host as standard-library Python under `systemd --user` (or Docker), with
+no runtime Python dependencies and no browser build step. Prerequisites: Linux, Python 3.12+, `git`
+and a running T3 Code installation; the only external services you connect beyond T3 are the ones you
+choose: GitHub (`gh`), Telegram, a `brain` vault and project-owned deploy commands are optional.
 
-Everything runs on one machine, without a daemon on the target side of T3 and without third-party Python packages: the three services are standard-library scripts under `systemd --user`.
+**New here?** Read [What this is](#what-this-is), [How the pieces fit together](#how-the-pieces-fit-together),
+[End-to-end flow](#end-to-end-flow), then [Quick start](#quick-start). For a fresh machine or an installing
+agent, use [docs/installation.md](docs/installation.md) and [docs/agent-setup.md](docs/agent-setup.md).
+For the full documentation index, see [docs/README.md](docs/README.md).
 
 ## Contents
 
-- [What it does](#what-it-does)
+- [What this is](#what-this-is)
+- [How the pieces fit together](#how-the-pieces-fit-together)
+- [End-to-end flow](#end-to-end-flow)
 - [Quick start](#quick-start)
-- [Installation](docs/installation.md)
-- [Agent setup](docs/agent-setup.md)
+- [Board and UI](#board-and-ui)
 - [Services](#services)
 - [Commands](#commands)
 - [Configuration](#configuration)
-- [Lifecycle and states](#lifecycle-and-states)
-- [Release and push policy](#release-and-push-policy)
-- [Limits and budgets](#limits-and-budgets)
+- [Gates, risk and evidence](#gates-risk-and-evidence)
+- [Release, merge and deploy](#release-merge-and-deploy)
+- [Next step for completed tickets](#next-step-for-completed-tickets)
 - [Data, backups and reports](#data-backups-and-reports)
-- [Operations](#operations)
 - [Security model](#security-model)
-- [Testing](#testing)
+- [Testing and verification](#testing-and-verification)
 - [Repository layout](#repository-layout)
 - [Documentation](#documentation)
 - [Known limitations](#known-limitations)
 - [License](#license)
 
-## What it does
+## What this is
+
+`t3-workflow` sits between you and [T3 Code](https://github.com/pingdotgg/t3code). T3 owns projects,
+threads, agents, provider/model catalogues and live runs. This repository owns the ticket queue, the
+release gates, the evidence, the board and the optional notification/brain views.
 
 | Piece | Responsibility |
 |---|---|
-| `tickets/store.py` | SQLite source of truth: tickets, allowed transitions, atomic claim, approvals, proofs, reports, edits and deletions |
-| `watcher.py` | Stage executor: claim/dev, host test, independent review, release, plus queued Next step runs (reapply a completed ticket or validate an integration in a temporary worktree) |
-| `bridge/t3_bridge.py` | Telegram ⇄ T3 over long polling: read, send, create tickets, decide approvals |
-| `board/` | Local kanban on the tailnet: an Active-first flow rail with Backlog/Done bands, compact cards with drag/an accessible Move control and owner-confirmed **Next step**, approvals, ticket/project creation, thread adoption, and a read-only **Second Brain** view |
-| `scripts/alert.py` | One Telegram message when a `t3-*` unit fails |
+| `tickets/store.py` | SQLite source of truth: tickets, allowed transitions, atomic claim, approvals, proofs, reports, evidence references, archive state and Next step side table |
+| `watcher.py` | Stage executor: claim/dev, sync, host test, independent review, host verification, release, merge observation, opt-in deploy and queued Next step runs |
+| `tickets/verify_gate.py` | Host verification gate: run the repo-owned test command on the reviewed tree and classify `PASS`/`FAIL`/`BLOCKED` |
+| `tickets/github_merge.py` + `tickets/github.py` | Normalize `gh pr view` state/checks, classify merge outcomes, send failed-check/conflict feedback, create PRs and request auto-merge |
+| `tickets/prod_release.py` | Opt-in project-owned deploy gate: run `deployCmd` then mandatory `verifyCmd`, with optional `rollbackCmd` |
+| `tickets/next_step.py` | Compute real follow-up candidates (`reapply` or `integrate`) for done tickets and build prompts/artifacts |
+| `tickets/evidence.py` + `tickets/eval_gate.py` | Structured evidence manifest with hashes and the eval gate for prompt/skill/rule/feature-map changes |
+| `bridge/t3_bridge.py` | Telegram long-poll bridge: read/write threads, create tickets, decide approvals, deliver reports |
+| `board/` | Local kanban HTTP server and single-page UI, including the read-only Second Brain destination |
+| `scripts/alert.py` | One Telegram alert when a `t3-*` systemd unit fails |
 
-T3 keeps owning threads and projects; this repository owns the queue, the evidence and the release step. The board reads T3's `statev2.sqlite` to list projects and recent threads, and can adopt an existing thread as an `in-progress` ticket.
+What this repository does **not** own: T3 Code's projects, threads and agent runs; your project
+repositories and their test/deploy commands; GitHub rulesets, required checks or Actions; your
+Telegram bot; your `~/brain` vault; or the `t3-brain` implementation. Those remain yours or the
+separate project's. This repo reads T3's `statev2.sqlite` read-only and never writes to it.
+
+## How the pieces fit together
+
+```mermaid
+flowchart LR
+    subgraph T3["T3 Code (required)"]
+        T3S["T3 server"]
+        T3DB[("statev2.sqlite read-only")]
+        T3C["t3 CLI"]
+        AG["Installed agents / models"]
+    end
+
+    subgraph REPO["t3-workflow (one host, stdlib Python)"]
+        BD["board/server.py + UI"]
+        WT["watcher.py"]
+        BR["bridge/t3_bridge.py"]
+        ST[("tickets.sqlite")]
+        ART["reports / evidence / backups"]
+    end
+
+    subgraph OTHER["Optional parts you connect"]
+        GH["GitHub + gh CLI"]
+        TG["Telegram bot"]
+        BRAIN["~/brain + brain CLI<br/>(t3-brain reference)"]
+        PROJ["Project git repos<br/>test_cmd + deploy commands"]
+    end
+
+    T3S --- T3DB
+    T3C --> T3S
+    AG --- T3S
+    BD --> T3DB
+    BD --> T3C
+    WT --> T3C
+    BD --> ST
+    WT --> ST
+    BR --> ST
+    ST --> ART
+    WT --> PROJ
+    WT -.->|opt-in PR and auto-merge| GH
+    BD -.->|read-only notes and graph| BRAIN
+    BR <--> TG
+```
+
+### Related parts and setup
+
+| Part | Required? | What it does in the loop | Setup | Details |
+|---|---|---|---|---|
+| **T3 Code server + `t3` CLI + signed-in agent** | **Yes**, for any ticket | Owns projects, threads, runs and model providers; the watcher starts/continues threads through the CLI and reads the database read-only | Official installer in [installation.md](docs/installation.md#1-install-and-start-t3-code); install/sign in to at least one agent and register a project with `t3 project add <abs-path> --title <name>` | [installation.md](docs/installation.md), [architecture.md](docs/architecture.md) |
+| **Target project git repository + T3 project** | **Yes**, one per project you automate | Clean workspace, `test_cmd`, real changes, optional release remote and deploy commands | `t3 project add <abs-path> --title <name>`; add a project default/test command in config or the ticket | [usage.md](docs/usage.md), [test-command-detection.md](docs/test-command-detection.md) |
+| **This repository: board + watcher + backup timer** | **Yes**, core install | Ticket queue, gates, report/evidence, board, watcher loop and daily backup snapshot | Clone, `make check`, `config.example.json` → config, token in `board.env`, `deploy/install.sh` | [installation.md](docs/installation.md), [operations.md](docs/operations.md) |
+| **GitHub CLI `gh` + GitHub repo protection** | Optional (needed for PR/auto-merge/merge polling) | Creates the ticket PR, requests GitHub auto-merge, polls merge/check state; required status check gates the merge | Authenticate `gh auth login`; configure ruleset + required check in the repository; enable `release.pullRequest`/`autoMerge` deliberately | [installation.md](docs/installation.md#11-optional-github-pr-auto-merge-and-deploy), [operations.md](docs/operations.md#merge-polling-and-deploy-operations) |
+| **Telegram bot + bridge** | Optional | Remote commands, ticket approvals, state notifications, report delivery | Separate `~/.config/t3-bridge/config.json` (mode `600`); run `bridge/t3_bridge.py` via `t3-bridge` | [notifications.md](docs/notifications.md), [installation.md](docs/installation.md#8-optional-telegram-bridge) |
+| **Second Brain vault: `t3-brain` / `brain` CLI** | Optional | Read-only note list, graph and note dialog inside the board from `~/brain`; the board never writes the vault | Clone [`t3-brain`](https://github.com/momokii/t3-brain), run `make check && make sync`, put `BRAIN_VAULT`/`BRAIN_BIN` in `board.env` | [second-brain.md](docs/second-brain.md#setup), [installation.md](docs/installation.md#9-optional-second-brain) |
+| **Eval harness (`evals/` + holdout key)** | Required only for changes to skills/rules/prompts/feature maps/eval files | Checks broken/working/missing fixtures, frozen holdout and independent judge before auto-merge | Configure `evals.*`, keep the holdout key outside the worker workspace; record with `tickets/cli.py eval-result` | [usage.md](docs/usage.md#risk-trust-evidence-and-auto-merge-v1), [spec/SPEC-risk-trust-v1.md](spec/SPEC-risk-trust-v1.md) |
+| **Project-owned deploy commands** | Optional; off by default | After an observed merge, runs `deployCmd` then mandatory `verifyCmd`, with optional `rollbackCmd` | Add `deploy.projects.<project>.{deployCmd,verifyCmd,rollbackCmd}`; enable `deploy.enabled` only when tested | [usage.md](docs/usage.md#merge-observation-and-opt-in-deploy), [operations.md](docs/operations.md#merge-polling-and-deploy-operations) |
+| **Docker / Compose** | Optional alternative runtime | Containerised board/watcher/bridge with host networking and mounted T3/project paths | `deploy/docker/.env.example` → `.env`; read [docker.md](docs/docker.md) before mixing with systemd | [docker.md](docs/docker.md) |
+| **Tailscale (or loopback + SSH tunnel)** | For remote board access | Access boundary: board binds the tailnet IP or `127.0.0.1`, never `0.0.0.0` | Install Tailscale; `deploy/install.sh --host "$(tailscale ip -4 | head -1)"` | [installation.md](docs/installation.md), [security.md](docs/security.md) |
+
+The separate repositories behind optional integrations are
+[`t3-brain`](https://github.com/momokii/t3-brain) and the reference T3 Code project at
+[`pingdotgg/t3code`](https://github.com/pingdotgg/t3code). All paths in configuration are absolute
+paths on the machine running the services.
+
+## End-to-end flow
+
+```mermaid
+flowchart LR
+    BL["backlog"] --> RD["ready"]
+    RD -->|claim: clean tree + start_sha| DEV["in-progress<br/>T3 dev thread"]
+    DEV -->|thread completed| TEST["testing<br/>host runs test_cmd"]
+    TEST -->|exit non-zero| DEV
+    TEST -->|exit 0| REV["review<br/>independent T3 reviewer"]
+    REV -->|VERDICT: REJECT| DEV
+    REV -->|VERDICT: ACCEPT| HV["host verification<br/>test_cmd + tree baseline"]
+    HV -->|FAIL: findings to dev| DEV
+    HV -->|BLOCKED / missing verdict / budget| BLK["blocked<br/>report + evidence kept"]
+    HV -->|PASS: source host| REL["release<br/>ticket branch push"]
+    REL -->|opt-in PR + auto-merge| GH["GitHub PR / required check"]
+    REL --> DONE["done<br/>report + evidence"]
+    GH -->|merge polling| MERGE{"merge state"}
+    MERGE -->|conflict / checks_failed| DEV
+    MERGE -->|closed / blocked| DONE
+    MERGE -->|merged| DEP["opt-in deploy<br/>deploy → verify → rollback"]
+    DEP --> DONE
+    DONE -->|owner-triggered Next step| NS["reapply linked follow-up<br/>or integrate validated temp worktree"]
+    NS -->|reapply| DEV
+    NS -->|integrate after test + review| REL
+```
+
+Canonical diagram: ![End-to-end ticket flow](board/static/shots/flow-e2e.svg)
+
+| Stage | Trigger | What the watcher does | Evidence / exit |
+|---|---|---|---|
+| **Intake** | Ticket created via board, CLI, API or Telegram | Validates project, profile/provider/model against config/T3 catalogue; records risk, trust snapshot, priority, test command, attachments and optional approval gate | `created` event; `backlog` or `ready` |
+| **Claim / dev** | `ready`, free slot (`watcher.maxConcurrent`), approval satisfied | Refuses a dirty workspace; atomically claims with `start_sha`; starts a new T3 thread or continues the ticket's existing thread; captures final assistant outcomes | `claimed`, `thread`, `dev-outcome`; `in-progress` |
+| **Host test** | Thread completed / idle | Runs the ticket's repo-owned `test_cmd` (or asks the dev thread for one `TEST COMMAND:` line when empty, which is **not** auto-merge proof); exit code decides | `proof` `[PASS]` or findings back to dev; bounded by `retry.maxTestAttempts` |
+| **Independent review** | Test proof PASS | Fresh T3 thread with the ticket body, proof, `git status` and diff; must end `VERDICT: ACCEPT` or `VERDICT: REJECT`; verdict is anchored to run/tree | `verify-accept` / `verify-reject` / infra retry bounded; reject/findings go to dev |
+| **Host verification** | Reviewer ACCEPT | Runs the repo-owned `test_cmd` once on the reviewed tree and records `verify_result` (`PASS|FAIL|BLOCKED`) with source `host`, command, exit, duration, baseline, timestamp and sanitized tail | Only unchanged tree + exit 0 is `PASS`; `FAIL` bounces to dev; anything else is `BLOCKED` and blocks; see [SPEC-verify-gate.md](spec/SPEC-verify-gate.md) |
+| **Release** | Review accepted + host PASS | Commits only the ticket's own paths from `start_sha`, pushes `ticket/T-xxxx-<slug>` (never base), writes PR body, compare link and report/evidence; optionally creates a PR and requests GitHub auto-merge | Branch, compare/PR link, changed files, `done`, report + manifest |
+| **Merge observation** | `done` ticket with a PR URL | Polls GitHub via `gh pr view`; records `pending`, `merged` (commit + timestamp), `closed`, `conflict`, `checks_failed` or `blocked`; failed checks/conflict stay `done` and send bounded feedback to the dev thread | Bounded by `release.mergePoll.*`; terminal states stop polling; [SPEC-github-merge.md](spec/SPEC-github-merge.md) |
+| **Opt-in deploy** | Merged ticket + `deploy.enabled=true` + all gates pass | Runs project-owned `deployCmd` then mandatory `verifyCmd`; failure runs optional `rollbackCmd`; records exit/output/state | High risk/protected paths never deploy; interrupted deploy is marked `failed` and not retried; [SPEC-prod-release.md](spec/SPEC-prod-release.md) |
+| **Next step** | Owner opens a `done` card's Next step dialog | `reapply` creates one linked `ready` follow-up on the current base; `integrate` validates a temp worktree with an agent, host test and independent reviewer, then uses PR/auto-merge or typed-confirmed direct push | Side table `next_steps`; parent stays `done`; failures preserve worktree and evidence |
+
+The canonical stage contract, gates, state table and deferred boundaries are in
+[e2e-flow.md](docs/e2e-flow.md); sequence diagrams and data model are in
+[architecture.md](docs/architecture.md). Failures that a retry can plausibly fix are bounded;
+configuration errors, unknown models and rejections do not loop silently.
 
 ## Quick start
 
-**T3 Code is required.** `t3-workflow` is an extension of T3 Code: T3 owns projects, threads and
-agents; this repository owns the ticket queue, test/review gates, release step and reports. Install and
-sign in to at least one T3 agent before queueing work. The Second Brain view is optional and needs the
-separate brain CLI and a Markdown vault.
-
-The complete fresh-machine walkthrough — T3 install, project registration, configuration, token,
-systemd, verification and troubleshooting — is [docs/installation.md](docs/installation.md). For an
-agent performing the setup, use [docs/agent-setup.md](docs/agent-setup.md).
+**T3 Code is required.** Install and sign in to at least one T3 agent first; see
+[installation.md](docs/installation.md#1-install-and-start-t3-code) and
+[agent-setup.md](docs/agent-setup.md) for an agent-executable checklist.
 
 ```bash
 git clone https://github.com/momokii/t3-workflow.git
 cd t3-workflow
-make check
+make check                                  # compile + hermetic tests; must exit 0
 
 # configuration: edit t3.cli and t3.dbPath; add a model preset if the CLI will create tickets
 install -d -m 700 ~/.config/t3-workflow
 cp -n config.example.json ~/.config/t3-workflow/config.json
 chmod 600 ~/.config/t3-workflow/config.json
 
-# board token (used by every write and by the Second Brain routes)
+# board token (mutating POSTs and Second Brain routes; keep mode 600)
 if ! grep -q '^T3_BOARD_TOKEN=' ~/.config/t3-workflow/board.env 2>/dev/null; then
   (umask 077; printf 'T3_BOARD_TOKEN=%s\n' "$(python3 -c "import secrets; print(secrets.token_hex(16))")" \
     >> ~/.config/t3-workflow/board.env)
 fi
 
-# database and a loopback smoke test
+# database + loopback smoke
 python3 tickets/cli.py init
 set -a; . ~/.config/t3-workflow/board.env; set +a
 python3 board/server.py --host 127.0.0.1 --port 8787 --token "$T3_BOARD_TOKEN"
 ```
 
-Open `http://127.0.0.1:8787/`, register the T3 project with **Register project** (or `t3 project add
-/absolute/path --title name`), and create a ticket. Run one watcher step only after the catalogue shows
-an enabled model: `python3 watcher.py --once --dry-run`.
-
-The Telegram bridge is optional and has its own config at `~/.config/t3-bridge/config.json`; see
-[Configuration](#configuration) and [docs/installation.md](docs/installation.md#8-optional-telegram-bridge).
-Without it the rest still works.
-
-## Run it in Docker
-
-The board and both workers ship as one image with a compose file:
+Open `http://127.0.0.1:8787/`, register a project (or `t3 project add /absolute/path --title name`),
+and create a ticket. Check the dry run before letting the loop run:
 
 ```bash
-cp deploy/docker/.env.example .env     # HOME, PROJECTS_ROOT, T3_BOARD_HOST
-docker compose up -d --build board     # board on http://$T3_BOARD_HOST:$T3_BOARD_PORT
-docker compose --profile automation up -d --build   # + bridge + watcher
-deploy/docker/smoke.sh                 # health, endpoints, token enforcement
+python3 watcher.py --once --dry-run
 ```
 
-The containers use the host network and mount the host's T3 data, project, bridge-config and bridge-state
-paths, because T3 identifies a project by its absolute path and the CLI reaches its server on loopback.
-Read [docs/docker.md](docs/docker.md) before switching: run either the compose services or the systemd
-units, not both. Docker restarts containers but does not provide systemd `OnFailure` alerts; see
-[docs/notifications.md](docs/notifications.md).
-
-## Services
-
-Installed as `systemd --user` units. The repository ships the templates and a renderer, so a fresh checkout can reproduce the exact units:
+For a persistent install, use the systemd units or Docker:
 
 ```bash
-deploy/install.sh --print                          # inspect without writing
+deploy/install.sh --print
 deploy/install.sh --host "$(tailscale ip -4 | head -1)" --port 8787
 systemctl --user daemon-reload
 systemctl --user enable --now t3-bridge t3-watcher t3-board t3-backup.timer
 ```
 
-`deploy/install.sh` substitutes the repository path, the Python interpreter, and the board host/port. It writes files and stops there: nothing is enabled or started for you.
+Optional parts are independent: without Telegram, `gh`, Second Brain or deploy commands the core
+loop still works. Set them up from the [related-parts table](#related-parts-and-setup) when needed.
+For Docker, see [docs/docker.md](docs/docker.md) and use either compose services or systemd units,
+never both for the same state directory.
 
-| Unit | What it runs | Schedule |
+## Board and UI
+
+![Board overview](board/static/shots/board.png)
+
+*Point-in-time board screenshot; the board's `/guide` and [docs/e2e-flow.md](docs/e2e-flow.md#state-and-action-matrix-canonical-how-to)
+hold the canonical state/action matrix and the latest state gallery.*
+
+- **Active-first layout.** The board opens on Ready, In progress, Testing, Review and Blocked. Backlog
+  and Done are counted full-width shelves (Done is capped to the newest 6 cards with a session-only
+  **Show all Done** control) so the active rail stays readable at any queue size.
+- **Filters and URL state.** Search, project, risk, priority and sort (`newest`, `priority`, `risk`,
+  `project`) apply to Board and List; `q`, `project`, `risk`, `priority`, `sort`, `show`, `view` and
+  `archived` are URL-first and survive reload. **More → Show archived** (`?archived=1`) shows archived
+  Done/Backlog tickets with a badge and Unarchive action.
+- **Cards and state contract.** A card shows id, title, project, priority and exceptions; Done cards
+  always show `review: … · verify: …` (plus `no thread recorded` when applicable), a Next-step row and
+  a compact ship line once merge/deploy observations exist. One contextual primary action is visible
+  (**Move**, **Retry**, **Live**, **Next step**, **History** or **Report**). **More actions** holds the
+  report, thread details, History when Next step is primary, Edit on non-Done tickets,
+  Move…/Force move…, Archive/Unarchive and Delete. **Done is final (no Edit)**; Force move is a recorded
+  `forced` override.
+- **Next step.** A `done` card offers **Next step** only when the backend computes a real candidate
+  (`reapply` or `integrate`), previews real SHAs in a token-guarded dialog and queues one run; History
+  remains available for the thread record. Failed or moved-base integrations block with evidence and
+  never force-push.
+- **Reports and approvals.** The report dialog shows the final report in tabs (Summary, Test command,
+  What was asked, Result, Deliverables, Evidence, Independent review, History) with a full-page/raw
+  Markdown view. Pending approvals appear on the card; the live modal shows thread steps and messages
+  and can answer a waiting thread.
+- **Queue and accessibility.** Cards support keyboard/single-pointer Move controls, drag-and-drop,
+  visible focus, skip/labels, dark/light/system themes, reduced motion and a compact mobile layout
+  (one active stage at a time). The **Guide** link (`/guide`) explains states, priorities, review,
+  verification and gates.
+- **Second Brain (`/#brain`).** Optional read-only destination showing the `~/brain` vault as a
+  searchable note list plus an interactive graph (hover info, filters, local graph, Preview/Raw
+  Markdown, backlinks, Copy Markdown/path, Obsidian deep link). The list is the keyboard-accessible
+  alternative to the canvas. Setup: [docs/second-brain.md](docs/second-brain.md#setup).
+
+The canonical card/state contract is in [spec/SPEC-card-state-truth.md](spec/SPEC-card-state-truth.md);
+queue scale controls are in [spec/SPEC-ui-queue.md](spec/SPEC-ui-queue.md) and the canonical state/action
+gallery is in [docs/e2e-flow.md](docs/e2e-flow.md#state-and-action-matrix-canonical-how-to).
+
+## Services
+
+Installed as `systemd --user` units; templates live in `deploy/` and `deploy/install.sh` renders them
+with the repository path, Python interpreter, board host and port. It writes files and stops there;
+it does not enable or start anything for you.
+
+| Unit | What it runs | Schedule / notes |
 |---|---|---|
-| `t3-bridge.service` | `bridge/t3_bridge.py` | continuous long polling |
-| `t3-watcher.service` | `watcher.py --loop` | every `watcher.intervalSeconds` |
-| `t3-board.service` | `board/server.py --host <tailnet-ip> --port 8787` | continuous |
-| `t3-backup.service` + `t3-backup.timer` | `tickets/cli.py backup --keep 7` | daily, 03:20 local, persistent |
-| `t3-alert@.service` | `scripts/alert.py %i` | invoked through `OnFailure=` |
+| `t3-board.service` | `board/server.py --host <tailnet-ip> --port 8787` | Continuous; binds Tailscale IP (never `0.0.0.0`) |
+| `t3-watcher.service` | `watcher.py --loop` | Every `watcher.intervalSeconds` (default 120) |
+| `t3-bridge.service` | `bridge/t3_bridge.py` | Optional Telegram long polling |
+| `t3-backup.service` + `t3-backup.timer` | `tickets/cli.py backup --keep 7` | Daily at 03:20 local; persistent timer |
+| `t3-alert@.service` | `scripts/alert.py %i` | Invoked by `OnFailure=` in `[Unit]` of long-running units |
 
-Every long-running unit sets `OnFailure=t3-alert@%N.service` **in the `[Unit]` section** — `systemd` ignores the directive under `[Service]`.
-
-```bash
-systemctl --user status t3-watcher
-journalctl --user -u t3-watcher -f
-```
+Every long-running unit sets `OnFailure=t3-alert@%N.service` in the `[Unit]` section (not `[Service]`).
+The board and watcher units include `~/.local/bin` in `PATH` so `gh` is found. See
+[operations.md](docs/operations.md) for start/stop, pause, token rotation, upgrades, backup/restore,
+incidents and observability; see [notifications.md](docs/notifications.md) for the bridge and alerts.
 
 ## Commands
 
 ### From Telegram
 
+The optional bridge polls Telegram and forwards allowlisted chats to T3/tickets. Full command semantics
+are in [notifications.md](docs/notifications.md).
+
 | Command | Effect |
 |---|---|
-| `/projects` | list T3 projects |
-| `/threads <project>` | list a project's threads with ids and status |
-| `/ctx <thread> [n]` | title, status, model, link and the last n messages |
-| `/send <thread or project> <text>` | send a message; a busy thread queues it as its next turn |
-| `/new <project> <text>` | start a thread in a project |
-| `/tickets [status]` | list tickets |
-| `/ticket <project> <text>` | create a ticket in `backlog` |
-| `/pending` | approvals waiting for a decision |
-| `/approve <id> [note]`, `/reject <id> [note]` | decide once; a second decision is rejected |
-| `/id` | the chat id, for the allowlist |
-| `/help` | the list above |
-
-`/send` and `/ctx` accept a thread id (`UUID`, optionally prefixed with `mcp:`) or a project name that has exactly one thread; when a project has several threads the reply lists their ids.
+| `/projects`, `/threads <project>`, `/ctx <thread> [n]` | List projects, project threads, or thread context |
+| `/send <thread or project> <text>` | Send a message (or queue a turn on a busy thread) |
+| `/new <project> <text>` | Start a new T3 thread |
+| `/tickets [status]`, `/ticket <project> <text>` | List or create a ticket in `backlog` |
+| `/pending`, `/approve <id> [note]`, `/reject <id> [note]` | Inspect/decide approvals once |
+| `/report <ticket>`, `/id`, `/help` | Deliver the saved report, show chat id, help |
 
 ### From the board
 
-- **＋ Ticket** — title, project, **harness and model chosen from T3's live catalogue** (or a preset
-  that fills both), context, multiple attachments (upload or path), a visible **Test gate** (repo-owned
-  project/detected command prefilled when available; automatic discovery is an explicit fallback),
-  risk tier, priority (1 urgent … 5 later), and an optional approval gate.
-- **Register project** — writes through `t3 project add`; the path must be absolute and exist.
-- **Adopt thread** — turns an existing T3 thread into a `ready` ticket that keeps the thread; the
-  watcher sends the ticket prompt into that same thread instead of starting a new one.
-- The board opens on **Active** (Ready, In progress, Testing, Review, Blocked). Backlog and Done stay as counted shelves in the toolbar and appear only when toggled; search, project and scope survive reloads in the URL, and List applies the same filters. On a phone the stage rail shows one active stage at a time.
-- A card shows its id, two-line title, project, priority and exceptions. The title opens the report; one contextual primary is visible (**Move**, **Retry**, **Live**, **Next step** with active state, **History** only for Done with a thread, or **Report** for legacy Done without a thread). Done cards add an outcome row (`review: … · verify: …`, plus `no thread recorded`) and a Next-step row (active/completed follow-up, available kind or every unavailable reason). **More actions** holds the report, thread details, History when Next step is primary, Edit on non-Done tickets, **Move…**/**Force move…**, Delete and normal metadata. Done is final (no Edit); **Force move…** also works on Done as a recorded `forced` override. Drag a card between columns, or use **Move** as the keyboard/single-pointer alternative required by WCAG 2.2 SC 2.5.7. The full state/action matrix is in the guide and `docs/e2e-flow.md`.
-- Loading, an initial load failure with **Retry**, an empty queue, no matches and hidden search matches each have their own state. When Active has nothing in it, a **Nothing in motion** panel shows the Backlog/Done counts with buttons to open either shelf; blocked tickets raise a short alert with a **Review blocked** button.
-- **Report** opens the **final report** written at `done`: a tabbed reader (Summary, Test command,
-  What was asked, Result, Deliverables, Evidence, Independent review, History) with the full page and
-  raw markdown one click away. Result is the agent's per-run conclusion; Deliverables holds the branch,
-  compare link and changed files; Independent review is one section, not the whole report; `/#list`,
-  `/#live-T-xxxx` and `/#report-T-xxxx` are deep links. Blocked cards offer **Retry**; **Delete ticket**
-  lives in **More actions** with a confirmation and keeps the report and a snapshot.
-- **Next step** appears as the primary action on a `done` card only when the backend computes a real
-  follow-up from its branch/base/report state. The confirmation dialog previews real branch/base SHAs:
-  `reapply` creates a linked follow-up ticket in `ready` on the current clean base and runs the normal
-  test/review/release pipeline; `integrate` runs a clean temporary worktree, integration agent, host
-  test and independent review before finalizing through configured PR/auto-merge, or—only when
-  `nextStep.directBasePush` is true and the owner types the shown confirmation phrase—a direct base
-  push. History moves to **More actions** when Next step is primary; failed or moved-base integration
-  blocks with evidence and never force-pushes.
-- **Second Brain** (`/#brain`) is a separate destination: a searchable note list plus an interactive
-  graph of `~/brain`, read-only and token-guarded. Hover information, a graph-options help dialog,
-  Preview/Raw Markdown, scrollable backlinks and a light/dark/system theme button are included. Desktop splits
-  list and graph; mobile offers List and Graph tabs. The list is the keyboard-accessible text alternative
-  to the canvas. See
-  [docs/second-brain.md](docs/second-brain.md#setup).
+Use **＋ Ticket** to create a ticket (title, project, harness/model from T3's live catalogue or a
+preset, context, attachments, Test gate, risk tier, priority, optional approval), **Register project**
+(writes through `t3 project add`), **Adopt thread** (turn an existing T3 thread into a `ready` ticket
+without starting a duplicate), and **More** for Adopt thread, Register project, Check now, Show
+archived, watcher heartbeat, time zone, Board legend and Guide. See [Board and UI](#board-and-ui).
 
 ### From the terminal
 
@@ -198,321 +314,362 @@ python3 tickets/cli.py add "Title" --project t3-workflow --profile agent --test 
 python3 tickets/cli.py list [--status ready]
 python3 tickets/cli.py show T-0001
 python3 tickets/cli.py move T-0001 ready [--note "..."] [--force]
+python3 tickets/cli.py edit T-0001 --risk-tier low --trust-level T2
 python3 tickets/cli.py report T-0001 [--out reports/T-0001.md]
-python3 tickets/cli.py backfill T-0001 T-0002   # capture outcomes/changes and rewrite reports
-python3 tickets/cli.py backup [--out DIR] [--keep 7]
+python3 tickets/cli.py backfill T-0001 T-0002       # recapture outcomes/changes
+python3 tickets/cli.py backup [--offsite DIR] [--keep 7]
+python3 tickets/cli.py trust --project t3-workflow --level T2 --reason "manual review"
 python3 tickets/cli.py verify-result T-0001 PASS --details "fixture + build match"
 python3 tickets/cli.py artifact T-0001 --type screenshot --path ./shot.png
 python3 tickets/cli.py eval-result T-0001 --file eval.json
-python3 tickets/cli.py trust --project t3-workflow --level T2 --reason "manual review"
 python3 tickets/cli.py evidence-manifest T-0001
 
 python3 watcher.py --once [--dry-run]
 python3 watcher.py --loop [--interval 120]
 
-make snapshot      # regenerate STATE.md (git, services, tickets, catalogue)
-make selftest      # bridge config check + model profiles
-make dry-run       # one watcher step, no side effects
+make check          # compile + tests
+make snapshot       # regenerate local STATE.md (git/services/tickets/catalogue)
+make selftest       # bridge config check + model profiles
+make dry-run        # one watcher step, no side effects
 ```
 
-The template starts with no model presets. Add one from the board's harness/model picker or
-`GET /api/catalog` before using `--profile agent`.
+`tickets/cli.py verify-result` records source `manual` for legacy/inspection and is **never** enough
+for auto-merge; the watcher's host verification gate records source `host`. The `models` section starts
+empty in `config.example.json`; add a preset from the board picker or copy one from `GET /api/catalog`
+before using `--profile`.
 
 ## Configuration
 
-`~/.config/t3-workflow/config.json`, mode `600`. Start from [`config.example.json`](config.example.json);
-`bridge/config.example.json` documents the separate Telegram bridge config at
-`~/.config/t3-bridge/config.json`. Replace the example paths and model values with values from your T3
-installation; the values below are illustrative.
+`~/.config/t3-workflow/config.json` (mode `600`). Start from [`config.example.json`](config.example.json);
+it is the authoritative safe default and every integration is opt-in. Replace the `CHANGE_ME` T3
+paths and add model presets; values below are illustrative only. Telegram has its own
+`~/.config/t3-bridge/config.json` documented in [`bridge/config.example.json`](bridge/config.example.json)
+and [notifications.md](docs/notifications.md).
 
 ```json
 {
-  "models": {
-    "agent": { "provider": "your-provider-instance-id", "model": "your-model-slug" }
-  },
+  "models": { "agent": { "provider": "your-provider-instance-id", "model": "your-model-slug" } },
   "defaults": { "profile": "agent" },
+  "projects": {},
   "watcher": { "enabled": true, "intervalSeconds": 120, "maxConcurrent": 1 },
-  "limits":  { "maxInProgressMinutes": 180 },
+  "limits": { "maxInProgressMinutes": 180, "maxTestDiscoveryMinutes": 30 },
   "release": {
     "enabled": false, "remote": "origin", "mode": "branch", "baseBranch": "main",
     "pullRequest": { "enabled": false },
     "autoMerge": { "enabled": false, "method": "squash" },
     "mergePoll": { "enabled": true, "maxAttempts": 360, "timeoutMinutes": 720, "maxErrors": 3 }
   },
+  "nextStep": { "directBasePush": false },
   "deploy": { "enabled": false, "minTrust": "T3", "projects": {} },
-  "risk":  { "defaultTier": "high" },
+  "verification": {
+    "enabled": true, "profile": "", "maxAttempts": 2,
+    "maxInfraAttempts": 2, "timeoutMinutes": 20, "maxDiffBytes": 60000
+  },
+  "retry": { "maxThreadAttempts": 3, "maxTestAttempts": 3, "maxQuotaAttempts": 3, "quotaBackoffMinutes": 60 },
+  "risk": { "defaultTier": "high" },
   "trust": { "default": "T0", "projects": {} },
   "evals": { "maxRounds": 3, "maxWorkers": 2, "maxMinutes": 30, "requireDifferentJudge": true },
-  "t3":    { "cli": "/home/you/.local/bin/t3", "dbPath": "/home/you/.t3/userdata/statev2.sqlite" }
+  "t3": { "cli": "/home/you/.local/bin/t3", "dbPath": "/home/you/.t3/userdata/statev2.sqlite", "timeoutSeconds": 180 }
 }
 ```
 
 | Key | Meaning |
 |---|---|
-| `models.<name>` | a preset: provider instance id + model slug; only a human edits this file |
-| *(per ticket)* | `provider` + `model` chosen from `GET /api/catalog`; they override the preset |
-| `defaults.profile` | profile used when a ticket does not name one |
-| `watcher.enabled` | `false` pauses the loop without touching systemd |
-| `watcher.intervalSeconds` | delay between loop steps |
-| `watcher.maxConcurrent` | how many tickets may be `in-progress` before new work waits |
-| `limits.maxInProgressMinutes` | a ticket older than this moves to `blocked`; `0` disables |
-| `limits.maxTestDiscoveryMinutes` | how long a ticket may wait for the agent's `TEST COMMAND:` line (default 30; `0` disables) |
-| `release.enabled` | enables the push stage |
-| `release.remote` | git remote to push to, default `origin` |
-| `release.mode` | only `branch` is implemented; anything else fails loudly |
-| `release.baseBranch` | used for the compare link and PR base |
-| `release.pullRequest.enabled` | create a GitHub PR via `gh` after pushing the ticket branch; default `false` |
-| `release.autoMerge.enabled` | request GitHub auto-merge when the risk × trust gate passes; default `false` |
-| `release.mergePoll.*` | observe the PR after release (`enabled=true`, `maxAttempts=360`, `timeoutMinutes=720`, `maxErrors=3`); never guesses a merge from a request |
-| `deploy.*` | opt-in post-merge deploy (`enabled=false` default, `minTrust=T3`, per-project `deployCmd`/`verifyCmd`/`rollbackCmd`, timeouts); high risk never deploys |
-| `nextStep.directBasePush` | allow an explicit typed-confirmed direct base push for `done` ticket integration when PR/auto-merge is unavailable; default `false` |
-| `verification.maxInfraAttempts` | bounded retry for reviewer transport failures before blocking; default `2` |
-| `risk.defaultTier` | fallback ticket tier; default `high` (protected paths still force high) |
-| `trust.default`, `trust.projects` | per-project/flow trust level `T0..T4`; manual promotion via `tickets/cli.py trust` |
-| `evals.*` | eval budget (`maxRounds`, `maxWorkers`, `maxMinutes`) and judge diversity |
-| `t3.cli`, `t3.dbPath` | the T3 binary and its SQLite database |
+| `models.<name>` | A preset: provider instance id + model slug (human-edited config; never invented by the watcher) |
+| `defaults.profile` | Default profile when a ticket names none |
+| `projects.<name>` | Optional project defaults (`test_cmd`, `profile`) |
+| `watcher.enabled`, `intervalSeconds`, `maxConcurrent` | Loop on/off, step interval and active-slot limit |
+| `limits.maxInProgressMinutes`, `maxTestDiscoveryMinutes` | Stuck/overrun ticket budget and test-discovery timeout (`0` disables) |
+| `release.enabled`, `remote`, `mode`, `baseBranch` | Branch push stage; only `mode: branch` is supported; base branch is never pushed |
+| `release.pullRequest.enabled` | Create a GitHub PR after pushing the ticket branch (default `false`) |
+| `release.autoMerge.enabled`, `method` | Request GitHub auto-merge when the risk × trust gate passes (default `false`) |
+| `release.mergePoll.*` | Observe PR outcome/checks after `done`; never infer a merge from an auto-merge request |
+| `nextStep.directBasePush` | Allow typed-confirmed direct base push for `integrate` when PR/auto-merge is unavailable (default `false`) |
+| `deploy.enabled`, `minTrust`, commands | Opt-in post-merge deploy; `projects.<project>.deployCmd`/`verifyCmd`/`rollbackCmd`; high risk never deploys |
+| `verification.*` | Independent reviewer attempts/infra retries/timeout/diff size |
+| `retry.*` | Bounded thread, test and quota retry budgets |
+| `risk.defaultTier`, `trust.default`, `trust.projects` | Risk tier fallback (`high`) and trust ceiling (`T0..T4`); promote project trust only with `tickets/cli.py trust` (audited) |
+| `evals.*` | Eval rounds/workers/minutes and independent-judge requirement |
+| `t3.cli`, `t3.dbPath`, `timeoutSeconds` | T3 binary, SQLite database belonging to the running server and CLI timeout |
 
-Telegram credentials live in `~/.config/t3-wa-notify/config.json` and are inherited by both the bridge and `scripts/alert.py`; the bridge config may override the token and allowlist.
+The board token lives in `~/.config/t3-workflow/board.env` (`T3_BOARD_TOKEN`, mode `600`); optional
+`BRAIN_VAULT` and `BRAIN_BIN` also go there. Telegram credentials live in
+`~/.config/t3-wa-notify/config.json` (inherited by bridge and alert script; bridge config may override).
+Never commit live config, tokens or state files.
 
-## Lifecycle and states
+## Gates, risk and evidence
 
-```
-backlog → ready → in-progress → testing → review → done
-   ↑        ↓          ↓           ↓         ↓
-   └──── blocked ◄──────┴───────────┴─────────┘
-```
-
-| Stage | Trigger | What happens |
-|---|---|---|
-| dev | ticket in `ready`, slot free, approval satisfied | claim atomically; if the ticket carries a thread, `t3 thread send` continues **that** thread, otherwise `t3 thread start` creates one; store the thread id |
-| sync | every loop | a ticket in `in-progress` whose thread reports `completed`/`idle` moves to `testing`; `failed`/`cancelled` moves to `blocked` |
-| test | ticket in `testing` | if `test_cmd` is empty, ask the dev thread for one `TEST COMMAND:` line (adding tests is allowed); then run that command in the project directory and store the exit code/output as proof; `review` on 0; a failure goes **into the dev thread**, the ticket returns to `in-progress`, and testing waits for the next run (`retry.maxTestAttempts`) |
-| review | ticket in `review`, verification enabled | start a second thread in a fresh context with the ticket's harness and model (`verification.profile` overrides); it gets the ticket, the proof, `git status` and `git diff HEAD`, and must end with `VERDICT: ACCEPT` or `VERDICT: REJECT`; a rejection sends the findings into the dev thread and spends one of `verification.maxAttempts`; a missing verdict, a failed reviewer, a timeout or a tree that changed mid-review blocks the ticket |
-| host verification | accepted review, verification enabled | run the repo-owned `test_cmd` once on the reviewed tree; record `verify_result` source `host` + tree baseline: `PASS` (exit 0, tree unchanged) releases; `FAIL` bounces findings to dev within `retry.maxTestAttempts`; `BLOCKED` (missing/auto-discovered command, missing anchor, changed tree, timeout/launch error) blocks |
-| release | ticket in `review` with a passing proof and an accepted review | create `ticket/T-xxxx-<slug>`, commit, push, store branch and compare link, write the PR body, optionally create a PR and request GitHub auto-merge for eligible low/medium changes, write the evidence manifest, finish the ticket and write the report |
-| merge poll | done ticket with a PR URL, `release.mergePoll.enabled` | observe PR state/checks from GitHub; record `pending`/`merged`/`closed`/`conflict`/`checks_failed`/`blocked`; failed checks/conflict stay `done` and send bounded feedback to the dev thread; terminal states are not polled again |
-| deploy | merged ticket, `deploy.enabled=true`, all gates pass | run the project's repo-owned `deployCmd` then mandatory `verifyCmd`; on failure run optional `rollbackCmd`; record command, exit, bounded output and state in report/evidence; high risk never deploys |
-
-Stages are drained in that order, so a ticket waiting in `testing` is tested before a new thread is started, and `review` verifies before it releases.
-
-Failures that a retry can fix are not dumped as `blocked`: a crashed `t3` call or a dead thread sends the ticket back to `ready`, a failing test sends its output into the dev thread, and both are bounded (`retry.maxThreadAttempts`, `retry.maxTestAttempts`). Configuration errors and reviewer rejections are not retried blindly — see the table in [docs/usage.md](docs/usage.md#when-something-fails-and-how-it-comes-back).
-
-## Risk tier, trust and auto-merge (V1)
-
-Tickets carry `risk_tier` (`low|medium|high`, default `high`) and a `trust_level` snapshot
-(`T0..T4`). Trust is configured per project (`trust.default: T0`, `trust.projects`) and promoted
-manually with an audit row:
+Tickets carry `risk_tier` (`low|medium|high`, default `high`) and a `trust_level` snapshot (`T0..T4`).
+Trust is configured per project (`trust.default: T0`, `trust.projects`) and promoted manually with an
+audit row; a ticket can lower but never raise its project ceiling:
 
 ```bash
 python3 tickets/cli.py trust --project t3-workflow --level T2 --reason "manual review"
 ```
 
-Auto-merge is **off by default** and requires `release.pullRequest.enabled` and
-`release.autoMerge.enabled`. When enabled, low risk needs T2+ and medium T3+; high risk, protected
-paths, approval/forced moves, unknown change sets, auto-discovered test commands, missing host proof,
-missing host verification `PASS` anchored to the reviewed tree, missing reviewer `ACCEPT`, or missing
-eval for skill/rule/feature-map changes are refused.
-Release still pushes only the ticket branch and requests GitHub auto-merge via `gh pr merge --auto`;
-it never pushes base. After the ticket is `done`, merge polling observes the actual PR outcome
-(`merged|closed|conflict|checks_failed|blocked`) and an explicit opt-in deploy stage (`deploy.enabled`,
-default false) can run a project-owned deploy + mandatory verify command with rollback. A separate owner-triggered **Next step** action can reapply a
-completed ticket or run a validated integration; direct base push is opt-in (`nextStep.directBasePush`,
-default `false`) and requires typed confirmation. A release touching a skill/rule/prompt/feature map also
-requires a passing eval, even when auto-merge is off. Verification results are `PASS|FAIL|BLOCKED`;
-`BLOCKED` is never treated as PASS. After reviewer `ACCEPT` the watcher runs the repo-owned
-`test_cmd` once on the reviewed tree and records source `host` (PASS only for exit 0 with matching
-before/after fingerprints; FAIL bounces to dev; missing command/anchor, changed tree, timeout or error
-is BLOCKED). A manual `verify-result` records source `manual` and is not enough for auto-merge.
-Evidence and eval details are in
-[docs/usage.md](docs/usage.md#risk-trust-evidence-and-auto-merge-v1),
-[docs/report-structure.md](docs/report-structure.md) and
-[ADR-001](docs/adr-001-risk-trust-v1.md).
+| Risk | Minimum trust for auto-merge | Auto-merge / deploy |
+|---|---|---|
+| `low` | `T2` | Auto-merge only when every gate passes; deploy needs `minTrust` (default `T3`) and `deploy.enabled=true` |
+| `medium` | `T3` | Same gates; T3+ trust |
+| `high` | Any | **Never** auto-merges or deploys (protected paths force effective high) |
 
-## Release and push policy
+Protected path defaults include `.github/**`, `Dockerfile`, `docker-compose.yml`, `deploy/**`,
+`migrations/**`, `auth/**`, `payment/**`, `**/.env*`, `config*.json`, `cloudbuild.yaml`,
+`compose.yaml`; override `risk.protectedPaths` only when you accept the blast radius.
 
-- Pushes are automatic, but **never to the base branch**: every release goes to `ticket/T-xxxx-<slug>` on `origin`.
-- A ticket without a `[PASS]` (passing) proof is refused; a human can still move it by hand.
-- A release starts from the ticket's recorded `start_sha`; if HEAD moved since claim, release refuses rather than attributing another ticket's work. The report's changed files are the ticket commit's own delta, while the compare link still points at the release base.
-- After the push the ticket stores `branch`, `pr_url` (a `…/compare/main...branch?expand=1` link when the remote is HTTP or SSH) and a PR body file (`T-xxxx.pr.md`) containing the summary and the test evidence.
-- Creating the pull request needs `gh` and an authenticated GitHub CLI; when
-  `release.pullRequest.enabled` is false the push and compare link still work.
-- `release.mode` is validated: an unsupported value is an error, not a silent fallback.
-- Auto-merge is default off (`release.autoMerge.enabled=false`). When enabled, it only requests
-  GitHub's own auto-merge for low T2+ or medium T3+ changes; high risk, protected paths,
-  approval/forced moves, missing proof, auto-discovered test commands, missing reviewer ACCEPT,
-  missing host-sourced verification PASS anchored to the reviewed tree, or missing required eval
-  are refused. Manual CLI verification is recorded as `manual` and is not enough for auto-merge.
-  It never pushes the base branch. Merge observation is separate; deployment is opt-in
-  (`deploy.enabled=false`), runs only after an observed merge, refuses high-risk/protected paths,
-  requires host PASS + reviewer ACCEPT anchored to the reviewed tree, and never automatically retries
-  an interrupted or failed deploy.
-- The evidence manifest (`T-xxxx.json`) records the risk/trust decision inputs, commit, files,
-  test proof, verification result/source/command/exit/duration/baseline/output, reviewer, eval and
-  artifact hashes; see
-  [docs/report-structure.md](docs/report-structure.md) and [ADR-001](docs/adr-001-risk-trust-v1.md).
+**Gate distinction is intentional:** reviewer `VERDICT: ACCEPT|REJECT` is separate from host
+verification `verify_result` (`PASS|FAIL|BLOCKED`). After `ACCEPT`, the watcher runs the repo-owned
+`test_cmd` once on the reviewed tree and records source `host`, baseline, command, exit code, duration,
+timestamp and sanitized output tail. `PASS` requires exit 0 with unchanged before/after tree
+fingerprints; `FAIL` bounces findings to the dev thread within `retry.maxTestAttempts`; missing or
+auto-discovered command, missing anchor, changed tree, timeout or launch error is `BLOCKED` and blocks
+with report/evidence. `BLOCKED` is never `PASS`. Manual `tickets/cli.py verify-result` records source
+`manual` and never qualifies for auto-merge. See [spec/SPEC-verify-gate.md](spec/SPEC-verify-gate.md).
 
-## Limits and budgets
+Auto-merge additionally requires all of: PR creation enabled, repo-owned `test_cmd` (automatic
+discovery never counts), `[PASS]` proof, host-sourced PASS anchored to the reviewed tree
+(`verify_result_source=host`, `verify_result_baseline == verify_baseline`), reviewer ACCEPT anchored
+to run/tree, recorded commit/change set, no approval/forced move, and eval `PASS` when paths touch
+skills/rules/prompts/feature-map/`evals/**`. Evals reject wrong verdicts, hard failures, incomplete
+rubric and over-budget runs; a holdout key must live outside the worker workspace and a different-model
+judge is required by default. `10/10` is evidence for its cases, not certification.
 
-- `watcher.maxConcurrent` counts tickets in `in-progress`; above it, new tickets wait while testing and release keep draining.
-- `limits.maxInProgressMinutes` moves a stuck ticket to `blocked` with the measured minutes in its note, so a lost thread cannot hold the slot forever.
-- The budget is wall-clock only. Token accounting is not implemented (see [Known limitations](#known-limitations)).
+Evidence is a structured manifest under `T3_EVIDENCE_DIR` (default state `evidence/T-xxxx.json`)
+recording risk/trust/reasons, commit/files/stat, proof, verification provenance and output, reviewer
+model/thread/run/tree, eval result and artifact paths with SHA-256 (missing artifacts get no hash).
+Reports (`reports/T-xxxx.md` + standalone `.html` + `.pr.md`) are generated from state and never
+hand-edited; blocked/next-step runs also keep report and evidence. See
+[report-structure.md](docs/report-structure.md) and [autonomy.md](docs/autonomy.md).
+
+## Release, merge and deploy
+
+- **Branch-only by default.** Release refuses without `[PASS]` proof, requires `HEAD == start_sha`, and
+  commits only the ticket's own changed paths. It pushes `ticket/T-xxxx-<slug>` to `release.remote`;
+  the base branch is never pushed. Missing remote, moved HEAD, unsupported mode or failed push fails
+  loudly/blocks instead of silently skipping.
+- **PR and auto-merge are opt-in.** With `release.pullRequest.enabled` and authenticated `gh`, the
+  watcher creates a PR; with `release.autoMerge.enabled` it requests `gh pr merge --auto` only when the
+  risk × trust × evidence gate passes. Ruleset/branch protection and required checks are owned by the
+  GitHub repository; the ticket branch is never force-pushed.
+- **Merge observation is built in.** `release.mergePoll` polls done tickets with a PR URL through
+  `gh pr view`, records `pending|merged|closed|conflict|checks_failed|blocked`, merge commit/timestamp
+  and check summary. `conflict`/`checks_failed` keep the ticket `done` and send one bounded feedback
+  message into the dev thread when one exists; closed is recorded without feedback; terminal states
+  stop polling. See [spec/SPEC-github-merge.md](spec/SPEC-github-merge.md).
+- **Deploy is opt-in and project-owned.** `deploy.enabled` is `false` by default. When enabled, a
+  merged ticket passing every gate runs the project's `deployCmd` then mandatory `verifyCmd` in the
+  project directory; failure runs optional `rollbackCmd`. High risk/protected paths never deploy;
+  timeout/launch errors and failed rollback are explicit; interrupted `running` deploy becomes `failed`
+  with "not retried automatically". Output is sanitized/bounded and recorded in report/evidence while
+  `/api/tickets` hides `deploy_command`/`deploy_output`. No built-in cloud provider, secret manager,
+  canary or automatic retry exists. See [spec/SPEC-prod-release.md](spec/SPEC-prod-release.md).
+
+For a fresh GitHub setup (install/authenticate `gh`, protect the base branch, enable flags, promote
+trust, configure deploy commands and rollback), follow
+[installation.md](docs/installation.md#11-optional-github-pr-auto-merge-and-deploy) and the incident/
+runbook procedures in [operations.md](docs/operations.md#merge-polling-and-deploy-operations).
+
+## Next step for completed tickets
+
+A `done` card offers **Next step** as its contextual primary action only when the backend computes a
+real follow-up from the recorded branch, base, report/evidence and clean workspace; otherwise it keeps
+History or Report and shows `Next step unavailable: <reason>`.
+
+- **Reapply** (`kind=reapply`) appears when a ticket branch is stacked, old or unsafe to integrate.
+  Confirming creates one linked follow-up ticket in `ready` with copied project/test/profile/risk/trust
+  fields, parent description/report/evidence paths, source branch/SHA and current base SHA; the normal
+  watcher pipeline runs it, and the parent stays `done`.
+- **Integrate** (`kind=integrate`) appears for a clean single ticket commit ahead of the base. It runs
+  in a clean temporary worktree under `<state>/next-step-worktrees/`, starts an integration agent,
+  runs the repo-owned host test and an independent reviewer anchored to the diff/fingerprint, then
+  finalizes through configured PR/auto-merge or, only when `nextStep.directBasePush=true` and the owner
+  types the exact confirmation phrase, a direct base push. Failures/moved base/missing verdict block
+  with report/evidence and preserve the worktree; no force-push.
+- Runs live in the `next_steps` side table with `queued|in-progress|testing|review|done|blocked`; only
+  the watcher executes them, one active per ticket, and HTTP only validates/enqueues. Details:
+  [spec/SPEC-agent-next-step.md](spec/SPEC-agent-next-step.md) and
+  [docs/usage.md](docs/usage.md#next-step-for-completed-tickets-v1).
 
 ## Data, backups and reports
 
 | Path | Contents |
 |---|---|
-| `~/.local/state/t3-workflow/tickets.sqlite` | tickets, events, approvals |
-| `~/.local/state/t3-workflow/attachments/` | uploaded ticket files, token-guarded; not stored inside SQLite |
-| `~/.local/state/t3-workflow/reports/T-xxxx.md` | report, written automatically when a ticket reaches `done` |
-| `~/.local/state/t3-workflow/reports/T-xxxx.pr.md` | PR body |
-| `~/.local/state/t3-workflow/evidence/T-xxxx.json` | structured evidence manifest, written for done and blocked tickets (override with `T3_EVIDENCE_DIR`) |
-| `~/.local/state/t3-workflow/backups/` | one snapshot: `tickets-YYYYMMDD-HHMMSS.sqlite`, `reports-*`, `attachments-*`, `evidence-*` and `audit-*.jsonl`; retention 7 per family |
-| `~/.local/state/t3-bridge/audit.jsonl` | every bridge command and decision; append-only |
+| `~/.local/state/t3-workflow/tickets.sqlite` | tickets, events, approvals, trust audit, Next step table and evidence references |
+| `~/.local/state/t3-workflow/attachments/` | uploaded ticket files (token-guarded, not inside SQLite) |
+| `~/.local/state/t3-workflow/reports/` | `T-xxxx.md`, `T-xxxx.html` (standalone page), `T-xxxx.pr.md` and `T-xxxx.next-step-N.md` |
+| `~/.local/state/t3-workflow/evidence/` | `T-xxxx.json` manifests and `T-xxxx.next-step-N.json` (override `T3_EVIDENCE_DIR`) |
+| `~/.local/state/t3-workflow/next-step-worktrees/` | temporary worktrees for active/blocked integration runs |
+| `~/.local/state/t3-workflow/backups/` | five stamp-matched snapshot families: SQLite, reports, attachments, evidence manifests and bridge audit JSONL; retention 7 per family |
+| `~/.local/state/t3-bridge/audit.jsonl` | every bridge command/decision; append-only, mode `600` |
 
-Backups use SQLite's own backup API, so they are consistent while the services run. A snapshot
-contains the database, reports, evidence manifests, attachments and audit under one stamp. `--offsite PATH`
-copies that snapshot to a second directory (another disk or host) with the same retention. Restore
-procedure: [docs/operations.md](docs/operations.md#restore).
-
-## Operations
-
-```bash
-systemctl --user restart t3-watcher          # after a code change
-systemctl --user stop t3-watcher             # stop automation, keep the board
-journalctl --user -u t3-bridge -n 50         # bridge log
-tail -f ~/.local/state/t3-bridge/audit.jsonl   # every command and decision
-```
-
-Full runbook — pause, rotate the board token, restore a backup, read a failure — is in [docs/operations.md](docs/operations.md).
+`tickets/cli.py backup [--offsite DIR]` uses SQLite's backup API for a consistent snapshot while
+services run; `--offsite` copies the same snapshot with the same retention. Lists, ticket reports and
+deletion preserve evidence: a deleted ticket keeps its report file and a `deleted` event with a row
+snapshot. Restore and drill procedures: [operations.md](docs/operations.md#restore); alerting and
+notifications: [notifications.md](docs/notifications.md).
 
 ## Security model
 
-- **Telegram is untrusted input.** Only chat ids in `telegram.allowChatIds` are served; everything else is logged and dropped.
-- **Board writes require a token.** Every mutating `POST` needs `X-Board-Token`; the page receives it in a `<meta>` tag, scripts must send it. The only tokenless `POST` routes are the read-only aliases `POST /healthz` and `POST /api/catalog`, which write nothing. `GET` is open to the tailnet, which is the actual access boundary, except `/api/fs`, the attachment routes and all `/api/brain/*` routes, which need the token.
-- **The Second Brain view is read-only.** It proxies the brain CLI with a fixed argument vector and
-  `shell=False`, never calls `brain put`, and never writes to `~/brain`; note paths are validated against
-  traversal and symlinks.
+- **Telegram is untrusted input.** Only chat ids listed in `telegram.allowChatIds` are served; others are
+  logged and dropped. Keep bot tokens, `T3_BOARD_TOKEN`, `gh` credentials and `board.env` private.
+- **Every mutating `POST` needs `X-Board-Token`.** The only tokenless `POST` routes are the read-only
+  aliases `POST /healthz` and `POST /api/catalog`, which write nothing. Ordinary `GET` is open to the
+  tailnet (the access boundary) except `/api/fs`, attachment routes and every `/api/brain/*` route,
+  which require the token. Tokens are compared in constant time.
+- **Second Brain is a read-only proxy.** The board calls the `brain` CLI with an argument vector and
+  `shell=False`, never calls `brain put`, never writes `~/brain` or parses wikilinks itself; note paths
+  are validated against traversal, non-`.md` suffixes and symlink components.
 - **The release stage never pushes the base branch** and refuses a ticket without passing proof.
-- **`test_cmd` runs through a shell** in the project directory. Ticket creation is gated by the allowlist, so the blast radius is "the owner's own account", but a hijacked Telegram session becomes code execution as this user. Keep the bot token private and review tickets before moving them to `ready`.
-- **No Python dependencies**: the attack surface is the standard library plus the T3 CLI. T3 Code is a
-  required external service; the board only reads its SQLite state. The browser vendors one MIT graph
-  library and loads no CDN script.
-- **Security headers and a same-origin CSP** are sent on every response; the details and the threat
-  model are in [docs/security.md](docs/security.md).
-- **T3 is the source of truth.** Do not point the workflow at a T3 database from a different user or a
-  different T3 data directory; the CLI and the board must agree on the running server. The browser side vendors one MIT graph library, `board/static/vendor/cytoscape.min.js`, served from this repository rather than a CDN; it is not a runtime service.
+- **Shell execution is owner-owned.** `test_cmd`, auto-discovered test commands, `deployCmd`,
+  `verifyCmd` and `rollbackCmd` run through a shell in the project directory by design. Only use
+  trusted projects/agents, configure commands you own and review tickets before moving them to
+  `ready`; the default deploy flag is off, high-risk/protected paths never auto-merge or deploy, and
+  deploy output is bounded/sanitized and hidden from the open ticket API.
+- **No Python runtime dependencies:** standard library plus the T3 CLI; the only browser dependency is
+  the vendored MIT `board/static/vendor/cytoscape.min.js` loaded from this repository (no CDN, no
+  build step). Every response carries security headers and a nonce-based same-origin CSP.
+- **T3 is the source of truth.** Point the CLI and board at the running T3 server's database; do not
+  share a state directory between a systemd watcher and a compose watcher.
 
-## Testing
+Threat model and residual risks: [docs/security.md](docs/security.md); responsible disclosure:
+[SECURITY.md](SECURITY.md).
+
+## Testing and verification
 
 ```bash
-make test     # both suites
-make check    # compile everything, then run both suites
-make snapshot # write STATE.md: a measured snapshot for handoffs and reviews
+make test        # both suites verbosely
+make check       # compileall + both suites (what CI runs)
+make snapshot    # write ignored local STATE.md from measured state
 ```
 
 | Suite | Covers |
 |---|---|
-| `tests/` | ticket store, transitions, approvals, proofs, watcher stages, release against a temporary bare remote, board HTTP API, limits, backups |
-| `bridge/tests/` | command parsing, allowlist, thread resolution, ticket commands, polling loop against a fake Telegram server |
+| `tests/` | store/transitions/approvals/proofs, watcher stages (dev/test/review/host verification/release/merge/deploy/Next step), board HTTP API/UI contracts, limits, backup/restore, docs/language guards, optional integration T3 test (skipped unless `T3_INTEGRATION=1`) |
+| `bridge/tests/` | Telegram command parsing, allowlist, thread resolution, ticket commands and polling loop against a fake Telegram server |
 
-Rules the suites keep: no network, no real Telegram call, no real T3 call, no browser, and every suite
-that overrides the report, backup or attachment directory points it at a temporary directory (or blanks
-it to prove the state default, without writing there), so a test run cannot touch production data.
-`tests.test_board` and `tests.test_backup` restore the overrides they set when a test ends; the other
-suites set `T3_REPORTS_DIR` for the process and leave it set. One integration suite is skipped by
-default:
+Tests are hermetic: no network, real Telegram, real T3 or browser calls, and state/reports/evidence/
+attachments are redirected to temporary directories. One opt-in integration test requires a live T3:
 
 ```bash
 T3_INTEGRATION=1 python3 -m unittest tests.test_integration_t3 -v
 ```
 
-A real-browser check is optional and deliberately outside `make check` and CI: `tests/browser/smoke.js`
-drives Chromium through Playwright over a running board (board, report and Second Brain at 390, 768 and
-1440 px) and fails on console errors, CSP violations or horizontal overflow. Prerequisites and the exact
-command are in [docs/browser-smoke.md](docs/browser-smoke.md); nothing is installed by this repository.
+`make check` is the gate before commits and CI;
+`.github/workflows/check.yml` runs it read-only with pinned action SHAs. Optional browser smoke
+(`tests/browser/smoke.js`, Playwright/Chromium) is deliberately outside `make check` and CI; prerequisites
+and command are in [docs/browser-smoke.md](docs/browser-smoke.md). Live pilot/preflight evidence for the
+current gates is recorded in [readiness-live-pilot-research.md](docs/readiness-live-pilot-research.md)
+and [t0024-preflight-research.md](docs/t0024-preflight-research.md); the full test map is in
+[docs/README.md](docs/README.md#current-readiness-evidence).
 
 ## Repository layout
 
-```
-board/          kanban HTTP server and single-page UI (no build step)
-deploy/         systemd unit templates, install.sh, docker/ (smoke test, .env example)
-config.example.json  safe starting configuration; edit the T3 paths and model values
-Dockerfile      python:3.12-slim plus git, openssh-client, libatomic1 (for the T3 CLI)
-docker-compose.yml  board by default, bridge and watcher under the "automation" profile
-bridge/         Telegram ⇄ T3 bridge, example config, tests
-scripts/        alert.py for systemd OnFailure
-tickets/        SQLite store and CLI
-tests/          workflow, release, board, limits, backup, integration
-watcher.py      dev + test + release stages
-docs/           architecture, API, operations
+```text
+board/                  HTTP server, single-page UI, vendored Cytoscape.js 3.35.0, screenshots
+bridge/                 Telegram <-> T3 bridge, example config, its own test suite
+tickets/                SQLite store, CLI, policy, verification gate, GitHub merge adapter,
+                        deploy gate, Next step engine, evidence/eval helpers
+watcher.py              dev, test, review/host-verification, release, merge/deploy and Next step loop
+evals/                  eval fixtures, rubric, holdout key example and runner
+scripts/                alert.py and rotate_audit.py
+deploy/                 systemd unit templates, install.sh, docker/ (.env example, smoke test)
+docs/                   guides, runbooks, contracts, architecture and research notes (see docs/README.md)
+spec/                   capability maps and feature contracts
+tasks/                  implementation plans and checklists (working records)
+config.example.json     safe starting configuration
+Dockerfile / docker-compose.yml   optional container runtime
+Makefile                test, check, compile, selftest, dry-run, snapshot
 ```
 
 ## Documentation
 
-| File | Purpose |
+Start with the [full documentation index](docs/README.md) for every guide, contract and historical
+research note. Core entry points:
+
+| Document | What it covers |
 |---|---|
-| [README.md](README.md) | this file: usage and configuration |
-| [docs/installation.md](docs/installation.md) | fresh-machine install: T3, config, token, services, optional components |
-| [docs/agent-setup.md](docs/agent-setup.md) | agent-executable setup contract, checkpoints and completion report |
-| [docs/architecture.md](docs/architecture.md) | components, data model, state machine, sequences |
-| [docs/e2e-flow.md](docs/e2e-flow.md) | canonical end-to-end flow map with diagrams, stages, Next step, gates, evidence and deferred boundaries |
-| [docs/usage.md](docs/usage.md) | how to use it, which workflow to pick, model and priority guidance, FAQ |
-| [docs/report-structure.md](docs/report-structure.md) | what the final report is, every section, and why Independent review is only one tab |
-| [docs/security.md](docs/security.md) | threat model, trust boundaries, controls and residual security risks |
-| [docs/security-hardening-plan.md](docs/security-hardening-plan.md) | the bounded hardening follow-up: nonce CSP, rate limits and attachment preview |
-| [docs/production-readiness-research.md](docs/production-readiness-research.md) | researched answer to "is anything left?": license, history, backups, metrics, with sources |
-| [docs/production-readiness-implementation-plan.md](docs/production-readiness-implementation-plan.md) | the task-by-task plan for that research and the rulings on what stays deferred |
-| [docs/public-release.md](docs/public-release.md) | owner runbook for the license, the history rewrite, tags and the T3 checkpoint refs |
-| [docs/handoff-template.md](docs/handoff-template.md) | how to hand work to another thread without losing state |
-| [docs/api.md](docs/api.md) | board HTTP API with payloads and curl examples |
-| [docs/second-brain.md](docs/second-brain.md) | the read-only vault view: setup, data seam, path validation, graph behaviour, limits |
-| [docs/browser-smoke.md](docs/browser-smoke.md) | the optional Playwright smoke test for the board UI: prerequisites, command, what it asserts |
-| [docs/notifications.md](docs/notifications.md) | Telegram bridge, ticket approvals, reports, systemd failure alerts and the Docker caveat |
-| [docs/documentation-audit-research.md](docs/documentation-audit-research.md) | source-backed audit of the deployment, T3, notification, Second Brain and E2E documentation |
-| [docs/preset-field-visibility-research.md](docs/preset-field-visibility-research.md) | the New ticket preset/manual harness-model visibility contract and evidence |
-| [docs/backlink-ux-research.md](docs/backlink-ux-research.md) | sourced research for backlink filtering and safe attachment opening |
-| [docs/operations.md](docs/operations.md) | runbook: services, backup/restore, incidents, troubleshooting |
-| [docs/docker.md](docs/docker.md) | container deployment: mounts, host networking, verification, troubleshooting |
-| [RESEARCH.md](RESEARCH.md) | why the design looks like this, with the measured facts behind it |
-| [SECURITY.md](SECURITY.md) | supported versions and the private channel for reporting a vulnerability |
-| [AGENTS.md](AGENTS.md) | invariants an agent must keep when changing this code |
-| [docs/autonomy.md](docs/autonomy.md) | the autonomous loop: decisions, enforcement, out of scope |
-| [docs/adr-001-risk-trust-v1.md](docs/adr-001-risk-trust-v1.md) | V1 risk tier × trust level, evidence, eval and PR/auto-merge decisions |
-| [spec/SPEC-risk-trust-v1.md](spec/SPEC-risk-trust-v1.md) | V1 feature contract and success criteria |
-| [spec/SPEC-verify-gate.md](spec/SPEC-verify-gate.md) | Host verification gate (`verify-gate`) contract and as-built notes |
-| [spec/SPEC-card-state-truth.md](spec/SPEC-card-state-truth.md) | Deterministic card/List state and action contract |
-| [spec/SPEC-state-gallery-e2e.md](spec/SPEC-state-gallery-e2e.md) | Canonical E2E state/how-to matrix, diagrams, screenshots and freshness tests |
-| [docs/adr-002-ticket-isolation-ui.md](docs/adr-002-ticket-isolation-ui.md) | V2 ticket isolation, blocked reports and test-gate decisions |
-| [spec/SPEC-ticket-flow-e2e.md](spec/SPEC-ticket-flow-e2e.md) | V2 ticket isolation/board flow contract |
-| [spec/SPEC-agent-next-step.md](spec/SPEC-agent-next-step.md) | Owner-triggered Next step for done tickets (V1) |
-| [spec/SPEC-github-merge.md](spec/SPEC-github-merge.md) | GitHub merge observation, bounded polling and failed-check/conflict feedback |
-| [spec/SPEC-prod-release.md](spec/SPEC-prod-release.md) | Opt-in post-merge deploy gate, verify and rollback contract |
-| [spec/SPEC-ui-queue.md](spec/SPEC-ui-queue.md) | Queue scale controls: Done cap, sort/filter, archive and merge/deploy visibility |
-| [docs/retry-evidence.md](docs/retry-evidence.md) | what a failed run records, and which failures may retry |
-| [docs/test-command-detection.md](docs/test-command-detection.md) | what each project declares as its test command, and which declarations are safe unattended |
-| [docs/ui-live-status.md](docs/ui-live-status.md) | what a running thread actually updates, heartbeat and upload measurements |
-| [docs/ui-ticket-states.md](docs/ui-ticket-states.md) | per-card live state queries, reviewer state, tabs and list-view patterns |
-| [CHANGELOG.md](CHANGELOG.md) | released versions |
+| [docs/installation.md](docs/installation.md) | Fresh-machine install: T3 Code (required), configuration, token, board, systemd, optional Telegram/Second Brain/Docker/GitHub + deploy |
+| [docs/agent-setup.md](docs/agent-setup.md) | Agent-executable setup contract, inputs, Phase 0–7 checkpoints, stop conditions and completion report |
+| [docs/e2e-flow.md](docs/e2e-flow.md) | Canonical end-to-end flow, stage contract, gates, 31-state action matrix, diagrams and deferred boundaries |
+| [docs/architecture.md](docs/architecture.md) | Components, related services, data model, state machine, sequence diagrams and failure/concurrency rules |
+| [docs/usage.md](docs/usage.md) | Operator guide: workflows, board, model/priority guidance, risk/trust, auto-merge, deploy, Next step, FAQ |
+| [docs/operations.md](docs/operations.md) | Runbook: services, pause, token rotation, backup/restore, audit rotation, incidents, merge/deploy ops and metrics |
+| [docs/api.md](docs/api.md) | Board HTTP API, payloads, auth rules, examples and error codes |
+| [docs/second-brain.md](docs/second-brain.md) | Optional `~/brain` vault + `brain` CLI setup, data seam, path validation, graph and limits |
+| [docs/notifications.md](docs/notifications.md) | Telegram bridge, approvals, report delivery, unit-failure alerts and Docker caveat |
+| [docs/docker.md](docs/docker.md) | Docker/Compose deployment, host networking/volumes, verification, backups/alerts and troubleshooting |
+| [docs/security.md](docs/security.md) | Threat model, trust boundaries, controls and residual risks |
+| [docs/report-structure.md](docs/report-structure.md) | Final report structure, tabs/sections, evidence manifest and access routes |
+| [docs/browser-smoke.md](docs/browser-smoke.md) | Optional Playwright/Chromium smoke + screenshot capture |
+| [docs/handoff-template.md](docs/handoff-template.md) | Handoff template for another human/agent |
+| [docs/public-release.md](docs/public-release.md) | Owner-gated public release history rewrite, tags and retained T3 checkpoint refs |
+| [docs/production-readiness-research.md](docs/production-readiness-research.md) | Production-readiness/licensing/security/backups/metrics research and executed history-rewrite record |
+| [docs/production-readiness-implementation-plan.md](docs/production-readiness-implementation-plan.md) | Task-by-task production-readiness plan and deferred rulings |
+| [docs/readiness-live-pilot-research.md](docs/readiness-live-pilot-research.md) | Live T-0023 pilot evidence (verify gate, PR, auto-merge, merge polling, deploy) and remaining gaps |
+| [docs/t0024-preflight-research.md](docs/t0024-preflight-research.md) | Read-only preflight for T-0024 required-check E2E |
+| [docs/documentation-e2e-audit-research.md](docs/documentation-e2e-audit-research.md) | This documentation/E2E audit and updated-doc inventory |
+| [docs/adr-001-risk-trust-v1.md](docs/adr-001-risk-trust-v1.md) | V1 risk × trust, evidence, eval and PR/auto-merge decision record |
+| [docs/adr-002-ticket-isolation-ui.md](docs/adr-002-ticket-isolation-ui.md) | V2 ticket isolation, blocked reports and test-gate/UI decisions |
+| [spec/SPEC-verify-gate.md](spec/SPEC-verify-gate.md) | Host verification gate contract |
+| [spec/SPEC-risk-trust-v1.md](spec/SPEC-risk-trust-v1.md) | Risk/trust/evidence/eval contract |
+| [spec/SPEC-github-merge.md](spec/SPEC-github-merge.md) | Merge observation, polling and failed-check/conflict feedback |
+| [spec/SPEC-prod-release.md](spec/SPEC-prod-release.md) | Opt-in deploy gate/verify/rollback contract |
+| [spec/SPEC-agent-next-step.md](spec/SPEC-agent-next-step.md) | Next step reapply/integrate contract |
+| [spec/SPEC-card-state-truth.md](spec/SPEC-card-state-truth.md) | Deterministic card/List state and actions |
+| [spec/SPEC-state-gallery-e2e.md](spec/SPEC-state-gallery-e2e.md) | Canonical state gallery, diagrams and screenshot manifest |
+| [spec/SPEC-ticket-flow-e2e.md](spec/SPEC-ticket-flow-e2e.md) | Workspace isolation and ticket-flow contract |
+| [spec/SPEC-ui-queue.md](spec/SPEC-ui-queue.md) | Queue scale controls and archive contract |
+| [AGENTS.md](AGENTS.md) | Invariants for coding agents in this repository |
+| [RESEARCH.md](RESEARCH.md) | Why the design looks like this |
+| [SECURITY.md](SECURITY.md) | Supported versions and private vulnerability reporting |
+| [CHANGELOG.md](CHANGELOG.md) | Released and unreleased changes |
+| [docs/README.md](docs/README.md) | Complete documentation index (current guides, decisions, specs, evidence, historical research) |
 
 ## Known limitations
 
-1. **A repository without a remote cannot release.** The stage fails loudly instead of skipping; CI runs on GitHub Actions for `main`.
-2. **PR/auto-merge is opt-in and asynchronous.** With `gh` authenticated, `release.pullRequest.enabled` creates the PR and `release.autoMerge.enabled` requests GitHub auto-merge; the watcher then polls the PR via `release.mergePoll` and records the observed outcome. This repo does not provision rulesets/branch protection.
-3. **Deploy is opt-in, project-owned and off by default.** `deploy.enabled=false` in the example; no built-in cloud provider, secret injection, canary or high-risk deploy exists. An enabled project must supply its own `deployCmd`/`verifyCmd` (and optional `rollbackCmd`) in config; interrupted or failed deploys are recorded and not retried automatically.
-4. **Wall-clock budget only.** No token accounting, no provider quota guard, no cost report. Retries are bounded by counts (`retry.*`), not by spend.
-5. **Editing is bounded.** A `done` ticket is final (its report is the record); a ticket a stage is working on needs `force`. Deleting keeps the report and an audit snapshot — there is no undelete.
-6. **Attachments are copied paths, not binary ticket fields.** The board copies uploads to the state folder and passes their paths to the agent; images are not sent through `t3 thread send` itself. The finished report is delivered to Telegram as a markdown document, not a PDF.
-7. **Telegram-only approvals.** WhatsApp was planned as a fallback and is not implemented.
-8. **Metrics are process-local event aggregates.** `GET /healthz` reports ticket counts, watcher heartbeat age, pending approvals and backup age; `GET /metrics` adds event counts, eval/auto-merge status, attempts, recorded wall-clock and manual false-accept count. Merge/deploy observations live in ticket fields, events, reports and evidence (no external time-series history or alert rules ship); failures still reach the operator through `OnFailure=` and the bridge. Token/cost data is not exposed by the current provider path and is not fabricated.
-9. **Model options are not applied per ticket.** The catalogue shows `thinking`/`variant`/`effort`,
-   but `t3 thread start` has no flag for them, so the thread uses the project defaults.
-10. **The Docker deployment uses host networking.** See [docs/docker.md](docs/docker.md) for the trade-off; the systemd units avoid it.
+1. **T3 Code is required and version-coupled.** Tested with T3 Code `0.1.9`; `statev2.sqlite` is read
+   read-only and a T3 version changing that schema can require a code update (`make check` after upgrades).
+2. **GitHub paths are opt-in and GitHub-specific.** PR creation/auto-merge/merge polling require an
+   authenticated `gh` with `repo` scope; rulesets, required checks and workflow files are owned by the
+   GitHub repository. Non-GitHub remotes work for branch push only. A repository without a remote
+   cannot release; dirty workspaces block rather than resetting; base branches are never pushed.
+3. **Merge polling records, it does not resolve.** Conflicts or failed required checks keep the ticket
+   `done`, send bounded feedback to the dev thread, and wait for an owner fix/Next step/new ticket;
+   closed PRs are recorded. Merge polling never infers a merge from a requested auto-merge.
+4. **Deploy is project-owned and off by default.** No built-in cloud provider, secret manager, canary
+   or production environment system ships; high-risk/protected paths never deploy; failed/interrupted
+   deploys are not retried automatically and require an operator-fixed command/rollback. Bounded output
+   is kept in local reports/manifests (the report route is open to the tailnet), not in the open ticket
+   API fields.
+5. **Wall-clock budget only.** No token/cost accounting, quota guard or cost report; retries are
+   bounded by counts/backoff windows, not spend.
+6. **Single watcher loop.** No durable multi-worker leases or crash-recovery daemon; `maxConcurrent`
+   controls active ticket slots and `limits.maxInProgressMinutes` blocks overruns. Transient Next step
+   integration worktrees exist, not full per-ticket worktrees.
+7. **Metrics are process-local event aggregates.** `/healthz` and `/metrics` expose counts, heartbeat/
+   backup age, event/attempt/wall/manual false-accept totals; merge/deploy observations live in ticket
+   fields, events, reports and evidence. No external time-series history, SLOs or shipped alert rules;
+   failures reach the operator through `OnFailure=` and the bridge.
+8. **Optional browser smoke is not CI.** It needs external Playwright/Chromium and never runs in
+   `make check` or the GitHub workflow; browser/chat write-flow E2E CI is not included. Screenshots are
+   point-in-time examples, not guarantees.
+9. **Editing/deletion limits.** A `done` ticket is final (`Done is final (no Edit)`); deleting keeps
+   reports/snapshots but there is no undelete; attachments are copied absolute paths, not binary ticket
+   fields; Telegram is the only notification/approval channel (WhatsApp was not implemented); report
+   delivery is Markdown/HTML, not PDF.
+10. **Model options and Docker trade-off.** T3 catalogue options (`thinking`/`variant`/`effort`) are
+    shown but `t3 thread start` has no per-ticket flag, so the thread uses project defaults; Docker uses
+    host networking because T3 identifies projects by real absolute path (see [docs/docker.md](docs/docker.md)),
+    and compose does not run systemd `OnFailure` alerts.
+11. **Eval gate scope.** Eval PASS is required only for configured risky paths (skills/rules/prompts/
+    feature-map/evals); it needs a holdout key outside the worker workspace and a different judge by
+    default, and a perfect score is evidence for its cases, not certification.
 
 ## License
 
 [MIT](LICENSE) © 2026 Kelana Chandra Helyandika.
 
-Use, fork, modify and redistribute it, including commercially; keep the copyright notice and the
+Use, fork, modify and redistribute it, including commercially; keep the copyright notice and
 permission notice with any substantial portion. The license covers the code in this repository. T3
 Code is a separate product under its own license, and the vendored
 `board/static/vendor/cytoscape.min.js` (Cytoscape.js, MIT) keeps its own notice.
