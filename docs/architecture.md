@@ -26,7 +26,9 @@ flowchart LR
 | `tickets/store.py` | the state machine, atomic claim, approvals, proofs, reports, `next_steps` side table and evidence artifacts | call T3 or the network |
 | `tickets/next_step.py` | compute real Next step candidates from branches/reports and build reapply/integration prompts/artifacts | mutate live tickets or run T3 from candidate reads |
 | `tickets/verify_gate.py` | host verification command eligibility, bounded execution, sanitized tail and PASS/FAIL/BLOCKED classification | fabricate PASS, run auto-discovered commands, or touch network/T3 |
-| `watcher.py` | dev, test, review and release stages; drains queued Next step runs (reapply follow-up or temporary-worktree integration) | invent a model profile; push the base branch automatically |
+| `tickets/github_merge.py` + `tickets/github.py` | normalize `gh pr view` check roll-ups, classify merge/closed/conflict/checks_failed/pending, build dev feedback | treat an auto-merge request as merged |
+| `tickets/prod_release.py` | opt-in post-merge deploy gate, bounded deploy → verify → rollback execution, sanitized output | run when disabled/high risk, fabricate verification, or retry an interrupted deploy automatically |
+| `watcher.py` | dev, test, review/release stages, merge polling and deploy processing; drains queued Next step runs (reapply follow-up or temporary-worktree integration) | invent a model profile; push the base branch automatically |
 | `bridge/t3_bridge.py` | Telegram commands, audit log, approval notices, plan/verdict/report delivery | answer a T3 approval request itself |
 | `board/static/index.html` | queue, dialogs, live thread view, watcher heartbeat, attachments | write a ticket outside the store API |
 | `board/server.py` + `index.html` | HTTP API and the single-page board | write a ticket outside `store.move`/`store.add` |
@@ -93,6 +95,14 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `evidence_path` | text | structured evidence manifest path |
 | `pull_request_url`, `pull_request_number` | text/integer | PR created through `gh` when enabled |
 | `auto_merge_status`, `auto_merge_detail` | text | `requested|skipped`, with the policy reasons |
+| `merge_state`, `merge_detail`, `merge_checks` | text | observed PR state (`pending|merged|closed|conflict|checks_failed|blocked`), detail and normalized check summary |
+| `merged_at`, `merge_commit`, `merge_checked_at` | text | merge observation timestamp, GitHub merge commit oid and last observation time |
+| `merge_poll_started_at`, `merge_poll_attempts`, `merge_poll_errors` | text/integer | bounded polling start, total attempts and consecutive observation errors (internal fields hidden from public API) |
+| `deploy_state`, `deploy_detail` | text | `running|deployed|failed|rolled_back|blocked` and detail |
+| `deploy_command`, `deploy_output` | text | operator deploy command and sanitized bounded output (hidden from public API) |
+| `deploy_commit`, `deploy_started_at`, `deploy_finished_at` | text | observed merge commit deployed and timestamps |
+| `deploy_exit_code`, `deploy_attempts` | integer | last deploy/rollback exit (`-1` unavailable/blocked) and attempts |
+| `archived_at` | text | UTC timestamp when a `done`/`backlog` ticket is archived; empty when active |
 | `verify_thread_id`, `verify_run_id` | text | the reviewer thread and run of the current attempt |
 | `verify_provider`, `verify_model`, `verify_attempt` | text, integer | who reviews, and how many attempts were used |
 | `verify_verdict`, `verify_findings` | text | `ACCEPT`/`REJECT`/`FAILED`/`TIMEOUT`, and the reviewer's words |
@@ -103,7 +113,7 @@ and no build step. Details and limits: [second-brain.md](second-brain.md).
 | `note` | text | last human or stage note |
 | `created_at`, `updated_at` | text | ISO-8601 UTC |
 
-`events` — append-only history: `created`, `moved`, `forced`, `claimed` (detail may include `base=<sha>`), `thread`, `continued`, `test-discovery`, `dev-outcome`, `dev-outcome-error`, `dev-outcome-truncated`, `changes`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`, `verify-result`, `eval`, `artifact`, `evidence`, `pull-request`, `auto-merge`, `metrics`, `false-accept`.
+`events` — append-only history: `created`, `moved`, `forced`, `claimed` (detail may include `base=<sha>`), `thread`, `continued`, `test-discovery`, `dev-outcome`, `dev-outcome-error`, `dev-outcome-truncated`, `changes`, `proof`, `approval-requested`, `approval-decided`, `branch`, `report`, `pr-body`, `edited`, `deleted`, `archived`, `unarchived`, `verify-started`, `verify-accept`, `verify-reject`, `verify-failed`, `verify-timeout`, `verify-result`, `eval`, `artifact`, `evidence`, `pull-request`, `auto-merge`, `merge-<state>`, `deploy-<state>`, `metrics`, `false-accept`.
 
 `dev_outcomes` — one row per dev run: `ticket_id`, `run_id`, `ordinal`, the final assistant `text`
 (bounded) and `created_at`. The key is `(ticket_id, run_id)`, so a later review/fix run adds a row and
@@ -339,7 +349,49 @@ branch commits. Reviewer transport failures are retried only within `verificatio
 and are reported separately from a REJECT verdict. `compare_url()` turns an HTTPS or SSH remote into a
 `…/compare/<base>...<branch>?expand=1` link; a local path yields no link. PR and auto-merge are
 opt-in (`release.pullRequest.enabled`, `release.autoMerge.enabled`); high-risk and protected paths
-never auto-merge, and no deploy step exists. See `docs/adr-001-risk-trust-v1.md`.
+never auto-merge. See `docs/adr-001-risk-trust-v1.md`.
+
+### Merge observation and opt-in deploy stage
+
+Once a ticket is `done` with a PR URL, maintenance in the watcher polls GitHub and then evaluates
+deploy in the same step, before active dev/test/review work:
+
+```mermaid
+sequenceDiagram
+    participant W as watcher
+    participant G as GitHub (gh pr view)
+    participant S as store
+    participant D as project deploy commands
+    W->>G: view PR (state, mergeCommit, mergeable, checks)
+    alt pending
+        W->>S: merge_state=pending, attempts++, errors=0
+    else merged / closed / conflict / checks_failed / blocked
+        W->>S: terminal merge_state + commit/timestamps/checks
+        opt conflict or checks_failed with dev thread
+            W->>S: bounded feedback message into dev thread
+        end
+    end
+    opt deploy.enabled and merge_state=merged
+        W->>W: gate: risk != high, trust>=minTrust, repo test, proof, host PASS, reviewer ACCEPT, no forced/approval, eval, commands
+        alt refused
+            W->>S: deploy_state=blocked with every reason
+        else allowed
+            W->>S: deploy_state=running
+            W->>D: deployCmd → verifyCmd (fail → optional rollbackCmd)
+            W->>S: deploy_state=deployed|rolled_back|failed + exit/output/detail
+        end
+    end
+```
+
+Polling is bounded by `release.mergePoll.maxAttempts`/`timeoutMinutes` and consecutive
+`maxErrors`; a merge request is never read as a merge. Failed checks/conflict stay `done` and send the
+failure detail to the dev thread; closed is recorded without feedback. Terminal merge states are never
+polled again. Deploy is off by default (`deploy.enabled=false`), refuses high risk/protected paths,
+requires host-source `PASS` anchored to the reviewed tree plus reviewer `ACCEPT` anchored to run/tree
+(and eval when relevant), and records command/output/exit in the evidence manifest and report while the
+public API hides command/output. A `running` deploy found on restart becomes `failed` with an explicit
+"not retried automatically" detail. Merge and deploy observations are stored in ticket columns and
+additive report/evidence blocks, not in a new table.
 
 ### Next step stage
 

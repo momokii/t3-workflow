@@ -2095,6 +2095,78 @@ class BoardApiTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertIn("Ticket Board", raw)
         self.assertIn("2.5.7", raw)
+        for marker in ('id="sort"', 'id="risk-filter"', 'id="priority-filter"',
+                       'id="toggle-archived"', 'id="done-show-all"', 'ship-line',
+                       'archiveTicket', 'RECENT_DONE_CAP', 'sortTickets', '/archive'):
+            self.assertIn(marker, raw)
+        script = raw.split("const RECENT_DONE_CAP", 1)[1]
+        self.assertIn("state.showAllDone", script)
+
+    def test_archive_endpoint_requires_token_and_hides_archived_by_default(self) -> None:
+        response, _ = self.request("POST", "/api/tickets/T-0001/archive", {"archived": True})
+        self.assertEqual(response.status, 401)
+        response, raw = self.request("POST", "/api/tickets/T-0001/archive", {"archived": True})
+        # no token (helper passes token=None); use explicit token below
+        self.assertEqual(response.status, 401)
+        response, raw = self.request("POST", "/api/tickets/T-0001/archive",
+                                     {"archived": True}, token="secret")
+        self.assertEqual(response.status, 200, raw)
+        ticket = json.loads(raw)["ticket"]
+        self.assertTrue(ticket["archived_at"])
+        self.assertEqual(ticket["status"], "backlog")
+        response, raw = self.request("GET", "/api/tickets")
+        ids = [item["id"] for item in json.loads(raw)["tickets"]]
+        self.assertNotIn("T-0001", ids)
+        response, raw = self.request("GET", "/api/tickets?archived=1")
+        payload = json.loads(raw)["tickets"]
+        archived_ticket = next(item for item in payload if item["id"] == "T-0001")
+        self.assertTrue(archived_ticket["archived_at"])
+        # Archive is limited to finished/parked tickets.
+        response, raw = self.request("POST", "/api/tickets/T-0002/archive",
+                                     {"archived": True}, token="secret")
+        self.assertEqual(response.status, 409)
+        # Unarchive restores it in the default projection.
+        response, raw = self.request("POST", "/api/tickets/T-0001/archive",
+                                     {"archived": False}, token="secret")
+        self.assertEqual(response.status, 200, raw)
+        self.assertEqual(json.loads(raw)["ticket"]["archived_at"], "")
+        response, raw = self.request("GET", "/api/tickets")
+        self.assertIn("T-0001", [item["id"] for item in json.loads(raw)["tickets"]])
+
+    def test_tickets_expose_merge_deploy_observations_without_private_command_output(self) -> None:
+        store = TicketStore(self.db, self.config)
+        try:
+            ticket = store.add("shipped", "t3-workflow", model_profile="fast",
+                               test_cmd="true", status="review")
+            store.attach_proof(ticket["id"], True, "ok")
+            store.move(ticket["id"], "done", "test setup")
+            store.record_merge_observation(
+                ticket["id"], state="merged", detail="PR merged",
+                merged_at="2026-12-24T06:00:00Z", merge_commit="a" * 40, attempts=1,
+                checks="check: SUCCESS",
+            )
+            store.record_deploy_state(
+                ticket["id"], state="deployed", detail="deploy passed; verification passed",
+                command="deploy --secret-token should-not-leak",
+                output="sensitive deploy output", commit="a" * 40,
+                started_at="2026-12-24T06:01:00Z", finished_at="2026-12-24T06:02:00Z",
+                exit_code=0, attempts=1,
+            )
+        finally:
+            store.close()
+        response, raw = self.request("GET", "/api/tickets")
+        self.assertEqual(response.status, 200)
+        payload = json.loads(raw)
+        ticket = next(item for item in payload["tickets"] if item["id"] == "T-0003")
+        self.assertEqual(ticket["merge_state"], "merged")
+        self.assertEqual(ticket["merge_commit"], "a" * 40)
+        self.assertEqual(ticket["deploy_state"], "deployed")
+        self.assertEqual(ticket["deploy_exit_code"], 0)
+        self.assertNotIn("deploy_command", ticket)
+        self.assertNotIn("deploy_output", ticket)
+        self.assertNotIn("merge_poll_errors", ticket)
+        self.assertNotIn("should-not-leak", raw)
+        self.assertNotIn("sensitive deploy output", raw)
 
 
 if __name__ == "__main__":

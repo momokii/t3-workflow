@@ -46,6 +46,8 @@ from outcomes import (  # noqa: E402
 import evidence  # noqa: E402
 import policy  # noqa: E402
 import verify_gate  # noqa: E402
+import github_merge  # noqa: E402
+import prod_release  # noqa: E402
 import workspace  # noqa: E402
 import next_step as next_step_lib  # noqa: E402
 from textutil import strip_control  # noqa: E402
@@ -719,6 +721,189 @@ def release(store: TicketStore, ticket: dict, config: dict, adapter=None,
     if body_path:
         suffix += f" · body: {body_path}"
     return f"{ticket['id']}: pushed branch {branch} to {remote}{suffix}"
+
+
+# ---------------------------------------------------- merge / deploy stage
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _merge_timeout_exceeded(started: str, timeout_minutes: int, now: datetime | None = None) -> bool:
+    if not started:
+        return False
+    try:
+        stamp = datetime.fromisoformat(started)
+    except (TypeError, ValueError):
+        return False
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return (current - stamp).total_seconds() > max(1, int(timeout_minutes)) * 60
+
+
+def poll_merges(store: TicketStore, config: dict, adapter, *, runner=subprocess.run,
+                now_fn=None) -> list[str]:
+    """Observe open PRs owned by done tickets and persist the observed merge state.
+
+    GitHub's own merge is the only source of truth: a requested auto-merge is never
+    treated as merged. Failed/conflicting PRs stay `done` and send bounded feedback to
+    the dev thread; observation failures retry up to mergePoll.maxErrors.
+    """
+    settings = github_merge.merge_poll_settings(config)
+    if not settings["enabled"]:
+        return []
+    notes: list[str] = []
+    now = now_fn() if now_fn is not None else datetime.now(timezone.utc)
+    stamp = now.isoformat()
+    for ticket in store.list("done"):
+        if not str(ticket.get("pull_request_url") or "").strip():
+            continue
+        if str(ticket.get("merge_state") or "") not in ("", "pending"):
+            continue
+        ticket_id = ticket["id"]
+        reference = ticket.get("pull_request_number") or ticket.get("pull_request_url")
+        started = str(ticket.get("merge_poll_started_at") or "") or stamp
+        attempts = int(ticket.get("merge_poll_attempts") or 0)
+        errors = int(ticket.get("merge_poll_errors") or 0)
+        if (attempts >= settings["maxAttempts"]
+                or _merge_timeout_exceeded(started, settings["timeoutMinutes"], now)):
+            detail = f"merge polling stopped after {attempts} attempts"
+            store.record_merge_observation(
+                ticket_id, state="blocked", detail=detail, attempts=attempts,
+                started_at=started, checked_at=stamp, errors=errors,
+            )
+            notes.append(f"{ticket_id}: merge blocked ({detail})")
+            continue
+        attempts += 1
+        try:
+            observation = adapter.view_pull_request(project_path(ticket["project"]), reference)
+        except (GitHubError, OSError) as exc:
+            detail = f"merge observation failed: {strip_control(str(exc))[:400]}"
+            errors += 1
+            if (errors >= settings["maxErrors"] or attempts >= settings["maxAttempts"]
+                    or _merge_timeout_exceeded(started, settings["timeoutMinutes"], now)):
+                store.record_merge_observation(
+                    ticket_id, state="blocked", detail=detail, attempts=attempts,
+                    started_at=started, checked_at=stamp, errors=errors,
+                )
+                notes.append(f"{ticket_id}: merge blocked ({detail[:120]})")
+            else:
+                store.record_merge_observation(
+                    ticket_id, state="pending", detail=detail, attempts=attempts,
+                    started_at=started, checked_at=stamp, errors=errors,
+                )
+                notes.append(f"{ticket_id}: merge observation error {errors}/{settings['maxErrors']}")
+            continue
+        state, detail, checks = github_merge.classify_observation(observation)
+        summary = github_merge.checks_summary(checks)
+        if state == "pending" and (
+            attempts >= settings["maxAttempts"]
+            or _merge_timeout_exceeded(started, settings["timeoutMinutes"], now)
+        ):
+            state = "blocked"
+            detail = f"merge polling timed out after {attempts} attempts: {detail}"
+        if state == "pending":
+            store.record_merge_observation(
+                ticket_id, state="pending", detail=detail, checks=summary, attempts=attempts,
+                started_at=started, checked_at=stamp, errors=0,
+            )
+            notes.append(f"{ticket_id}: merge pending ({detail[:120]})")
+            continue
+        if state == "merged":
+            merge_commit = str(observation.get("merge_commit") or "")
+            merged_at = str(observation.get("merged_at") or "") or stamp
+            if not merge_commit:
+                detail = f"{detail}; GitHub reported no merge commit"
+            store.record_merge_observation(
+                ticket_id, state="merged", detail=detail, checks=summary,
+                merged_at=merged_at, merge_commit=merge_commit, attempts=attempts,
+                started_at=started, checked_at=stamp, errors=0,
+            )
+            notes.append(f"{ticket_id}: merged {merge_commit[:12] or '(no commit reported)'}")
+            continue
+        if state in ("checks_failed", "conflict"):
+            current = store.get(ticket_id)
+            sent, note = send_dev_text(
+                store, current, config,
+                github_merge.feedback_message(current, observation, state, detail, checks),
+                runner=runner,
+            )
+            feedback = "dev feedback sent" if sent else f"dev feedback not sent ({strip_control(note)[:120]})"
+            detail = f"{detail}; {feedback}"
+        store.record_merge_observation(
+            ticket_id, state=state, detail=detail, checks=summary, attempts=attempts,
+            started_at=started, checked_at=stamp, errors=0,
+        )
+        notes.append(f"{ticket_id}: merge {state} ({detail[:120]})")
+    return notes
+
+
+def process_deployments(store: TicketStore, config: dict, *, runner=subprocess.run,
+                        now_fn=None) -> list[str]:
+    """Run opt-in post-merge deploy once for each observed merge."""
+    if not bool((config.get("deploy") or {}).get("enabled", False)):
+        return []
+    notes: list[str] = []
+    for ticket in store.list("done"):
+        if str(ticket.get("merge_state") or "") != "merged":
+            continue
+        state = str(ticket.get("deploy_state") or "")
+        if state in ("deployed", "failed", "rolled_back", "blocked"):
+            continue
+        ticket_id = ticket["id"]
+        stamp = (now_fn() if now_fn is not None else datetime.now(timezone.utc)).isoformat()
+        if state == "running":
+            detail = "deploy was interrupted while running; not retried automatically"
+            store.record_deploy_state(
+                ticket_id, state="failed", detail=detail, finished_at=stamp, exit_code=-1,
+            )
+            notes.append(f"{ticket_id}: deploy failed ({detail})")
+            continue
+        decision = prod_release.deploy_decision(
+            ticket, store.changed_files(ticket), config, store.events(ticket_id),
+        )
+        attempts = int(ticket.get("deploy_attempts") or 0) + 1
+        started = stamp
+        merge_commit = str(ticket.get("merge_commit") or "")
+        if not decision.allowed:
+            detail = "; ".join(decision.reasons)[:1000]
+            store.record_deploy_state(
+                ticket_id, state="blocked", detail=detail,
+                command="", output="", commit=merge_commit,
+                started_at=started, finished_at=stamp, exit_code=-1, attempts=attempts,
+            )
+            notes.append(f"{ticket_id}: deploy blocked ({detail[:120]})")
+            continue
+        try:
+            path = project_path(ticket["project"])
+        except TicketError as exc:
+            detail = f"project path unavailable: {strip_control(str(exc))[:400]}"
+            store.record_deploy_state(
+                ticket_id, state="blocked", detail=detail,
+                command="", output="", commit=merge_commit,
+                started_at=started, finished_at=stamp, exit_code=-1, attempts=attempts,
+            )
+            notes.append(f"{ticket_id}: deploy blocked ({detail[:120]})")
+            continue
+        store.record_deploy_state(
+            ticket_id, state="running", detail="deploy running",
+            command=decision.command, output="", commit=merge_commit,
+            started_at=started, finished_at="", exit_code=-1, attempts=attempts,
+        )
+        result = prod_release.execute_deploy(decision, path, runner=runner)
+        finished = (now_fn() if now_fn is not None else datetime.now(timezone.utc)).isoformat()
+        store.record_deploy_state(
+            ticket_id, state=result.state, detail=result.detail,
+            command=decision.command, output=result.output,
+            commit=str(ticket.get("merge_commit") or ""), started_at=started,
+            finished_at=finished, exit_code=result.exit_code, attempts=attempts,
+        )
+        notes.append(f"{ticket_id}: deploy {result.state} ({result.detail[:120]})")
+    return notes
 
 
 # -------------------------------------------------------- verification stage
@@ -1809,16 +1994,28 @@ def next_testing(store: TicketStore) -> dict | None:
 
 
 def step(store: TicketStore, config: dict, t3_cli: str, dry_run: bool, worker: str = "watcher",
-         runner=subprocess.run) -> str:
-    """One unit of work: drain `testing` first, then start new work."""
+         runner=subprocess.run, github_adapter=None) -> str:
+    """One unit of work: observe merges/deploys, drain `testing`, then start new work."""
+    maintenance: list[str] = []
     if not dry_run:
         for note in release_due_retries(store, config):
             print(note, flush=True)
         for note in sync_threads(store, config):
             print(note, flush=True)
+        if github_adapter is None:
+            github_adapter = GhAdapter()
+        for note in poll_merges(store, config, github_adapter, runner=runner):
+            print(note, flush=True)
+            maintenance.append(note)
+        for note in process_deployments(store, config, runner=runner):
+            print(note, flush=True)
+            maintenance.append(note)
 
     for note in enforce_budget(store, config):
         print(note, flush=True)
+
+    def out(message: str) -> str:
+        return "\n".join(maintenance + [message]) if maintenance else message
 
     review = next_review(store)
     if review is not None:
@@ -1831,20 +2028,20 @@ def step(store: TicketStore, config: dict, t3_cli: str, dry_run: bool, worker: s
                     "then release on ACCEPT"
                 )
             if settings["enabled"] and not _has_host_pass(review):
-                return (
+                return out(
                     f"[dry-run] {review['id']} · host verification: run repo-owned test_cmd, "
                     "then release if it passes"
                 )
-            return f"[dry-run] {review['id']} · release: push branch and finish the ticket"
+            return out(f"[dry-run] {review['id']} · release: push branch and finish the ticket")
         handled = verification_step(store, review, config, t3_cli, runner=runner)
         if handled is not None:
-            return handled
+            return out(handled)
         if settings["enabled"]:
             handled = host_verification_gate(store, review, config, runner=runner)
             if handled is not None:
-                return handled
+                return out(handled)
         try:
-            return release(store, review, config)
+            return out(release(store, review, config, adapter=github_adapter))
         except TicketError as exc:
             # A release that can never succeed (no remote, unsupported mode, failed push)
             # must not be retried by the queue forever.
@@ -1856,10 +2053,10 @@ def step(store: TicketStore, config: dict, t3_cli: str, dry_run: bool, worker: s
     if testing is not None:
         if dry_run:
             if testing["test_cmd"]:
-                return f"[dry-run] {testing['id']} · run test: {testing['test_cmd']}"
-            return f"[dry-run] {testing['id']} · discover a test command from the dev thread"
+                return out(f"[dry-run] {testing['id']} · run test: {testing['test_cmd']}")
+            return out(f"[dry-run] {testing['id']} · discover a test command from the dev thread")
         try:
-            return run_test(store, testing, config, runner=runner)
+            return out(run_test(store, testing, config, runner=runner))
         except TicketError as exc:
             if store.get(testing["id"])["status"] == "testing":
                 store.move(testing["id"], "blocked", f"test: {str(exc)[:180]}")
@@ -1871,13 +2068,13 @@ def step(store: TicketStore, config: dict, t3_cli: str, dry_run: bool, worker: s
     if not ticket_stages_active:
         next_step_message = process_next_step(store, config, t3_cli, dry_run=dry_run, runner=runner)
         if next_step_message is not None:
-            return next_step_message
+            return out(next_step_message)
     elif store.list_next_steps(active=True) or store.next_queued_next_step():
-        return "next step is active/queued; active ticket stages continue and new work waits"
+        return out("next step is active/queued; active ticket stages continue and new work waits")
     active = active_tickets(store)
     if len(active) >= limit:
-        return f"{len(active)} in-progress tickets (limit {limit}) — new tickets wait"
-    return run_once(store, config, t3_cli, dry_run, worker, runner=runner)
+        return out(f"{len(active)} in-progress tickets (limit {limit}) — new tickets wait")
+    return out(run_once(store, config, t3_cli, dry_run, worker, runner=runner))
 
 
 def loop(store_factory, config: dict, t3_cli: str, interval: int, worker: str,

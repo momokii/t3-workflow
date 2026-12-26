@@ -87,6 +87,29 @@ def build_manifest(store, ticket_id: str, config: dict) -> dict:
     artifacts = store.evidence_artifacts(ticket_id)
     files = store.changed_files(ticket)
     owned, owned_reason = policy.repo_owned_test_command(ticket)
+    merge = {
+        "state": ticket.get("merge_state") or "",
+        "detail": strip_control(ticket.get("merge_detail") or ""),
+        "checks": strip_control(ticket.get("merge_checks") or ""),
+        "checked_at": ticket.get("merge_checked_at") or "",
+        "merged_at": ticket.get("merged_at") or "",
+        "commit": ticket.get("merge_commit") or "",
+        "attempts": int(ticket.get("merge_poll_attempts") or 0),
+        "errors": int(ticket.get("merge_poll_errors") or 0),
+        "poll_started_at": ticket.get("merge_poll_started_at") or "",
+    }
+    deploy_exit = _optional_int(ticket.get("deploy_exit_code"))
+    deploy = {
+        "state": ticket.get("deploy_state") or "",
+        "detail": strip_control(ticket.get("deploy_detail") or ""),
+        "command": strip_control(ticket.get("deploy_command") or ""),
+        "output": strip_control(ticket.get("deploy_output") or ""),
+        "commit": ticket.get("deploy_commit") or "",
+        "started_at": ticket.get("deploy_started_at") or "",
+        "finished_at": ticket.get("deploy_finished_at") or "",
+        "exit_code": deploy_exit,
+        "attempts": int(ticket.get("deploy_attempts") or 0),
+    }
     manifest = {
         "schema": 1,
         "generated_at": now(),
@@ -138,6 +161,8 @@ def build_manifest(store, ticket_id: str, config: dict) -> dict:
             "baseline": ticket.get("verify_result_baseline") or "",
             "recorded_at": ticket.get("verify_result_at") or "",
         },
+        "merge": merge,
+        "deploy": deploy,
         "eval": {
             "result": ticket.get("eval_result") or "",
             "report_path": ticket.get("eval_report_path") or "",

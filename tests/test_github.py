@@ -55,6 +55,57 @@ class GhAdapterTests(unittest.TestCase):
         with self.assertRaises(GitHubError):
             GhAdapter(runner=runner).enable_auto_merge("/repo", 4)
 
+    def test_view_pull_request_uses_gh_pr_view_json_and_normalizes_checks(self) -> None:
+        calls = []
+        payload = {
+            "url": "https://github.com/owner/repo/pull/7", "number": 7,
+            "state": "MERGED", "mergedAt": "2026-12-24T06:00:00Z",
+            "mergeCommit": {"oid": "a" * 40}, "mergeable": "UNKNOWN",
+            "mergeStateStatus": "UNKNOWN", "autoMergeRequest": {"enabledAt": "2026-12-24T05:50:00Z"},
+            "headRefName": "ticket/T-1", "baseRefName": "main",
+            "statusCheckRollup": [
+                {"__typename": "CheckRun", "name": "check", "status": "COMPLETED", "conclusion": "SUCCESS"},
+                {"__typename": "StatusContext", "context": "legacy", "state": "FAILURE"},
+            ],
+        }
+
+        def runner(command, **kwargs):  # noqa: ARG001
+            calls.append(command)
+            return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
+
+        result = GhAdapter(runner=runner).view_pull_request("/repo", 7)
+        self.assertEqual(calls[0][:4], ["gh", "pr", "view", "7"])
+        self.assertIn("--json", calls[0])
+        self.assertIn("mergeCommit", calls[0][-1])
+        self.assertIn("statusCheckRollup", calls[0][-1])
+        self.assertEqual(result["state"], "MERGED")
+        self.assertTrue(result["merged"])
+        self.assertEqual(result["merged_at"], "2026-12-24T06:00:00Z")
+        self.assertEqual(result["merge_commit"], "a" * 40)
+        self.assertEqual(result["number"], 7)
+        self.assertEqual(result["head_ref"], "ticket/T-1")
+        self.assertEqual([c["name"] for c in result["checks"]], ["check", "legacy"])
+        self.assertEqual(result["checks"][1]["conclusion"], "FAILURE")
+
+    def test_view_pull_request_rejects_bad_output_and_reports_failures(self) -> None:
+        def bad_json(command, **kwargs):  # noqa: ARG001
+            return subprocess.CompletedProcess(command, 0, "not json", "")
+
+        with self.assertRaises(GitHubError):
+            GhAdapter(runner=bad_json).view_pull_request("/repo", 7)
+
+        def bad_number(command, **kwargs):  # noqa: ARG001
+            return subprocess.CompletedProcess(command, 0, json.dumps({"number": "seven"}), "")
+
+        with self.assertRaises(GitHubError):
+            GhAdapter(runner=bad_number).view_pull_request("/repo", 7)
+
+        def failure(command, **kwargs):  # noqa: ARG001
+            return subprocess.CompletedProcess(command, 1, "", "HTTP 502: bad gateway")
+
+        with self.assertRaises(GitHubError):
+            GhAdapter(runner=failure).view_pull_request("/repo", 7)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

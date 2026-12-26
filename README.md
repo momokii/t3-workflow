@@ -236,8 +236,10 @@ installation; the values below are illustrative.
   "release": {
     "enabled": false, "remote": "origin", "mode": "branch", "baseBranch": "main",
     "pullRequest": { "enabled": false },
-    "autoMerge": { "enabled": false, "method": "squash" }
+    "autoMerge": { "enabled": false, "method": "squash" },
+    "mergePoll": { "enabled": true, "maxAttempts": 360, "timeoutMinutes": 720, "maxErrors": 3 }
   },
+  "deploy": { "enabled": false, "minTrust": "T3", "projects": {} },
   "risk":  { "defaultTier": "high" },
   "trust": { "default": "T0", "projects": {} },
   "evals": { "maxRounds": 3, "maxWorkers": 2, "maxMinutes": 30, "requireDifferentJudge": true },
@@ -261,6 +263,8 @@ installation; the values below are illustrative.
 | `release.baseBranch` | used for the compare link and PR base |
 | `release.pullRequest.enabled` | create a GitHub PR via `gh` after pushing the ticket branch; default `false` |
 | `release.autoMerge.enabled` | request GitHub auto-merge when the risk × trust gate passes; default `false` |
+| `release.mergePoll.*` | observe the PR after release (`enabled=true`, `maxAttempts=360`, `timeoutMinutes=720`, `maxErrors=3`); never guesses a merge from a request |
+| `deploy.*` | opt-in post-merge deploy (`enabled=false` default, `minTrust=T3`, per-project `deployCmd`/`verifyCmd`/`rollbackCmd`, timeouts); high risk never deploys |
 | `nextStep.directBasePush` | allow an explicit typed-confirmed direct base push for `done` ticket integration when PR/auto-merge is unavailable; default `false` |
 | `verification.maxInfraAttempts` | bounded retry for reviewer transport failures before blocking; default `2` |
 | `risk.defaultTier` | fallback ticket tier; default `high` (protected paths still force high) |
@@ -286,6 +290,8 @@ backlog → ready → in-progress → testing → review → done
 | review | ticket in `review`, verification enabled | start a second thread in a fresh context with the ticket's harness and model (`verification.profile` overrides); it gets the ticket, the proof, `git status` and `git diff HEAD`, and must end with `VERDICT: ACCEPT` or `VERDICT: REJECT`; a rejection sends the findings into the dev thread and spends one of `verification.maxAttempts`; a missing verdict, a failed reviewer, a timeout or a tree that changed mid-review blocks the ticket |
 | host verification | accepted review, verification enabled | run the repo-owned `test_cmd` once on the reviewed tree; record `verify_result` source `host` + tree baseline: `PASS` (exit 0, tree unchanged) releases; `FAIL` bounces findings to dev within `retry.maxTestAttempts`; `BLOCKED` (missing/auto-discovered command, missing anchor, changed tree, timeout/launch error) blocks |
 | release | ticket in `review` with a passing proof and an accepted review | create `ticket/T-xxxx-<slug>`, commit, push, store branch and compare link, write the PR body, optionally create a PR and request GitHub auto-merge for eligible low/medium changes, write the evidence manifest, finish the ticket and write the report |
+| merge poll | done ticket with a PR URL, `release.mergePoll.enabled` | observe PR state/checks from GitHub; record `pending`/`merged`/`closed`/`conflict`/`checks_failed`/`blocked`; failed checks/conflict stay `done` and send bounded feedback to the dev thread; terminal states are not polled again |
+| deploy | merged ticket, `deploy.enabled=true`, all gates pass | run the project's repo-owned `deployCmd` then mandatory `verifyCmd`; on failure run optional `rollbackCmd`; record command, exit, bounded output and state in report/evidence; high risk never deploys |
 
 Stages are drained in that order, so a ticket waiting in `testing` is tested before a new thread is started, and `review` verifies before it releases.
 
@@ -307,7 +313,9 @@ paths, approval/forced moves, unknown change sets, auto-discovered test commands
 missing host verification `PASS` anchored to the reviewed tree, missing reviewer `ACCEPT`, or missing
 eval for skill/rule/feature-map changes are refused.
 Release still pushes only the ticket branch and requests GitHub auto-merge via `gh pr merge --auto`;
-it never pushes base and never deploys. A separate owner-triggered **Next step** action can reapply a
+it never pushes base. After the ticket is `done`, merge polling observes the actual PR outcome
+(`merged|closed|conflict|checks_failed|blocked`) and an explicit opt-in deploy stage (`deploy.enabled`,
+default false) can run a project-owned deploy + mandatory verify command with rollback. A separate owner-triggered **Next step** action can reapply a
 completed ticket or run a validated integration; direct base push is opt-in (`nextStep.directBasePush`,
 default `false`) and requires typed confirmation. A release touching a skill/rule/prompt/feature map also
 requires a passing eval, even when auto-merge is off. Verification results are `PASS|FAIL|BLOCKED`;
@@ -334,7 +342,10 @@ Evidence and eval details are in
   approval/forced moves, missing proof, auto-discovered test commands, missing reviewer ACCEPT,
   missing host-sourced verification PASS anchored to the reviewed tree, or missing required eval
   are refused. Manual CLI verification is recorded as `manual` and is not enough for auto-merge.
-  It never pushes the base branch and never deploys.
+  It never pushes the base branch. Merge observation is separate; deployment is opt-in
+  (`deploy.enabled=false`), runs only after an observed merge, refuses high-risk/protected paths,
+  requires host PASS + reviewer ACCEPT anchored to the reviewed tree, and never automatically retries
+  an interrupted or failed deploy.
 - The evidence manifest (`T-xxxx.json`) records the risk/trust decision inputs, commit, files,
   test proof, verification result/source/command/exit/duration/baseline/output, reviewer, eval and
   artifact hashes; see
@@ -474,6 +485,9 @@ docs/           architecture, API, operations
 | [docs/adr-002-ticket-isolation-ui.md](docs/adr-002-ticket-isolation-ui.md) | V2 ticket isolation, blocked reports and test-gate decisions |
 | [spec/SPEC-ticket-flow-e2e.md](spec/SPEC-ticket-flow-e2e.md) | V2 ticket isolation/board flow contract |
 | [spec/SPEC-agent-next-step.md](spec/SPEC-agent-next-step.md) | Owner-triggered Next step for done tickets (V1) |
+| [spec/SPEC-github-merge.md](spec/SPEC-github-merge.md) | GitHub merge observation, bounded polling and failed-check/conflict feedback |
+| [spec/SPEC-prod-release.md](spec/SPEC-prod-release.md) | Opt-in post-merge deploy gate, verify and rollback contract |
+| [spec/SPEC-ui-queue.md](spec/SPEC-ui-queue.md) | Queue scale controls: Done cap, sort/filter, archive and merge/deploy visibility |
 | [docs/retry-evidence.md](docs/retry-evidence.md) | what a failed run records, and which failures may retry |
 | [docs/test-command-detection.md](docs/test-command-detection.md) | what each project declares as its test command, and which declarations are safe unattended |
 | [docs/ui-live-status.md](docs/ui-live-status.md) | what a running thread actually updates, heartbeat and upload measurements |
@@ -483,13 +497,13 @@ docs/           architecture, API, operations
 ## Known limitations
 
 1. **A repository without a remote cannot release.** The stage fails loudly instead of skipping; CI runs on GitHub Actions for `main`.
-2. **PR/auto-merge is opt-in and asynchronous.** With `gh` authenticated, `release.pullRequest.enabled` creates the PR and `release.autoMerge.enabled` requests GitHub auto-merge; this repo does not provision rulesets/branch protection or poll merge state.
-3. **No deploy step.** The pipeline ends at a pushed branch/PR; there is no auto-deploy, canary or rollback path.
+2. **PR/auto-merge is opt-in and asynchronous.** With `gh` authenticated, `release.pullRequest.enabled` creates the PR and `release.autoMerge.enabled` requests GitHub auto-merge; the watcher then polls the PR via `release.mergePoll` and records the observed outcome. This repo does not provision rulesets/branch protection.
+3. **Deploy is opt-in, project-owned and off by default.** `deploy.enabled=false` in the example; no built-in cloud provider, secret injection, canary or high-risk deploy exists. An enabled project must supply its own `deployCmd`/`verifyCmd` (and optional `rollbackCmd`) in config; interrupted or failed deploys are recorded and not retried automatically.
 4. **Wall-clock budget only.** No token accounting, no provider quota guard, no cost report. Retries are bounded by counts (`retry.*`), not by spend.
 5. **Editing is bounded.** A `done` ticket is final (its report is the record); a ticket a stage is working on needs `force`. Deleting keeps the report and an audit snapshot — there is no undelete.
 6. **Attachments are copied paths, not binary ticket fields.** The board copies uploads to the state folder and passes their paths to the agent; images are not sent through `t3 thread send` itself. The finished report is delivered to Telegram as a markdown document, not a PDF.
 7. **Telegram-only approvals.** WhatsApp was planned as a fallback and is not implemented.
-8. **Metrics are process-local event aggregates.** `GET /healthz` reports ticket counts, watcher heartbeat age, pending approvals and backup age; `GET /metrics` adds event counts, eval/auto-merge status, attempts, recorded wall-clock and manual false-accept count. Nothing stores external history and no alert rules ship with the repository; failures still reach the operator through `OnFailure=` and the bridge. Token/cost data is not exposed by the current provider path and is not fabricated.
+8. **Metrics are process-local event aggregates.** `GET /healthz` reports ticket counts, watcher heartbeat age, pending approvals and backup age; `GET /metrics` adds event counts, eval/auto-merge status, attempts, recorded wall-clock and manual false-accept count. Merge/deploy observations live in ticket fields, events, reports and evidence (no external time-series history or alert rules ship); failures still reach the operator through `OnFailure=` and the bridge. Token/cost data is not exposed by the current provider path and is not fabricated.
 9. **Model options are not applied per ticket.** The catalogue shows `thinking`/`variant`/`effort`,
    but `t3 thread start` has no flag for them, so the thread uses the project defaults.
 10. **The Docker deployment uses host networking.** See [docs/docker.md](docs/docker.md) for the trade-off; the systemd units avoid it.

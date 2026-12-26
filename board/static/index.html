@@ -677,6 +677,23 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   #next-step-confirm-label { margin-top: 6px; }
   @media (prefers-reduced-motion: reduce) { .next-step-candidate { transition: none; } }
 
+
+  /* ------------------------------------------------ Queue scale controls */
+  .board-toolbar #sort { width: 104px; }
+  .board-toolbar #risk-filter { width: 96px; }
+  .board-toolbar #priority-filter { width: 100px; }
+  .shelf-more { margin-left: 4px; font-size: 11px; padding: 4px 8px; min-height: 26px; }
+  .tag.archived { border-color: var(--line); color: var(--ink-soft); }
+  .ship-line { margin-top: 4px; font-size: 11px; line-height: 1.35; color: var(--ink-soft); overflow-wrap: anywhere; }
+  .ship-line.ok { color: var(--ok); }
+  .ship-line.bad { color: var(--danger); }
+  @media (max-width: 1100px) {
+    .board-toolbar #sort, .board-toolbar #risk-filter, .board-toolbar #priority-filter { width: 76px; }
+  }
+  @media (max-width: 660px) {
+    .board-toolbar #sort, .board-toolbar #risk-filter, .board-toolbar #priority-filter { width: 68px; min-width: 60px; }
+  }
+
 </style>
 </head>
 <body>
@@ -699,6 +716,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
               <button class="btn" id="adopt-thread" type="button">Adopt thread</button>
               <button class="btn" id="new-project" type="button">Register project</button>
               <button class="btn" id="check-now" type="button" title="Run one watcher step now">Check now</button>
+              <button class="btn" id="toggle-archived" type="button" aria-pressed="false" title="Include archived Backlog/Done tickets">Show archived</button>
               <span class="chip watcher" id="watcher" title="Last watcher check">watcher: unknown</span>
               <label class="menu-field">Time zone
                 <select id="timezone" class="filter" title="Times are stored in UTC; this only changes the display">
@@ -728,6 +746,24 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       </div>
       <label class="sr-only" for="project">Filter by project</label>
       <select id="project" class="filter"><option value="">All projects</option></select>
+      <label class="sr-only" for="risk-filter">Filter by risk</label>
+      <select id="risk-filter" class="filter" title="Filter by risk tier">
+        <option value="">All risks</option><option value="high">High risk</option>
+        <option value="medium">Medium risk</option><option value="low">Low risk</option>
+      </select>
+      <label class="sr-only" for="priority-filter">Filter by priority</label>
+      <select id="priority-filter" class="filter" title="Filter by priority">
+        <option value="">All priorities</option><option value="1">p1 urgent</option>
+        <option value="2">p2 high</option><option value="3">p3 normal</option>
+        <option value="4">p4 low</option><option value="5">p5 later</option>
+      </select>
+      <label class="sr-only" for="sort">Sort tickets</label>
+      <select id="sort" class="filter" title="Sort tickets">
+        <option value="newest">Newest first</option>
+        <option value="priority">Priority</option>
+        <option value="risk">Risk</option>
+        <option value="project">Project</option>
+      </select>
       <div class="shelf-toggles" role="group" aria-label="Show parked or finished columns">
         <button class="btn shelf-toggle" id="toggle-backlog" type="button" aria-expanded="false" aria-controls="shelf-band-backlog" title="Show Backlog column">Backlog <span class="n" id="shelf-backlog-count">0</span></button>
         <button class="btn shelf-toggle" id="toggle-done" type="button" aria-expanded="false" aria-controls="shelf-band-done" title="Show Done column">Done <span class="n" id="shelf-done-count">0</span></button>
@@ -780,7 +816,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       <div class="shelf-band-head">
         <h2 id="shelf-band-done-title">Done</h2>
         <span class="n" id="shelf-band-done-count"></span>
-        <span class="hint">Finished work. Reports, evidence and follow-up actions stay on the cards.</span>
+        <span class="hint" id="shelf-done-note">Finished work. Reports, evidence and follow-up actions stay on the cards.</span>
+        <button class="btn shelf-more" id="done-show-all" type="button" aria-expanded="false" hidden></button>
       </div>
       <div class="shelf-grid" id="shelf-grid-done"></div>
     </section>
@@ -1252,6 +1289,9 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   const toastBox = document.getElementById('toast');
   const q = document.getElementById('q');
   const projectSel = document.getElementById('project');
+  const sortSel = document.getElementById('sort');
+  const riskSel = document.getElementById('risk-filter');
+  const prioritySel = document.getElementById('priority-filter');
   const foot = document.getElementById('foot');
   const LABELS = { backlog:'Backlog', ready:'Ready', 'in-progress':'In progress', testing:'Testing', review:'Review', done:'Done', blocked:'Blocked' };
   const COLUMN_HELP = {
@@ -1272,11 +1312,17 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   const EMPTY_TEXT = { backlog:'Nothing parked', ready:'Nothing ready', 'in-progress':'Nothing in progress', testing:'Nothing testing', review:'Nothing in review', done:'No finished tickets', blocked:'Nothing blocked' };
   const SHELF_STATUSES = ['backlog','done'];
   let projectFilter = '';
+  let sortMode = 'newest';
+  let riskFilter = '';
+  let priorityFilter = '';
+  let showArchived = false;
+  const RECENT_DONE_CAP = 6;
   let state = {
     tickets: [], transitions: {}, profiles: [], statuses: ORDER, catalog: null,
     approvals: [], approvalCount: 0,
     loaded: false, loading: true, loadError: '',
     show: new Set(), selectedStage: '', stageTouched: false,
+    showAllDone: false,
   };
   let editingId = null;
   let viewMode = 'board';
@@ -1355,6 +1401,20 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     q.value = params.get('q') || '';
     projectFilter = params.get('project') || '';
     if (!projectFilter) projectSel.value = '';
+    const sortParam = params.get('sort') || '';
+    sortMode = ['newest', 'priority', 'risk', 'project'].includes(sortParam) ? sortParam : 'newest';
+    if (sortSel) sortSel.value = sortMode;
+    const riskParam = String(params.get('risk') || '').toLowerCase();
+    riskFilter = ['high', 'medium', 'low'].includes(riskParam) ? riskParam : '';
+    if (riskSel) riskSel.value = riskFilter;
+    const priorityParam = params.get('priority') || '';
+    priorityFilter = ['1', '2', '3', '4', '5'].includes(priorityParam) ? priorityParam : '';
+    if (prioritySel) prioritySel.value = priorityFilter;
+    showArchived = params.get('archived') === '1';
+    syncArchivedToggle();
+    try {
+      state.showAllDone = sessionStorage.getItem('boardDoneAll') === '1';
+    } catch (_) { state.showAllDone = false; }
     try {
       const savedStage = sessionStorage.getItem('boardStage');
       if (savedStage && ACTIVE_STATUSES.includes(savedStage)) {
@@ -1379,6 +1439,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     };
     setParam('q', q.value.trim());
     setParam('project', projectFilter);
+    setParam('risk', riskFilter);
+    setParam('priority', priorityFilter);
+    setParam('sort', sortMode === 'newest' ? '' : sortMode);
+    setParam('archived', showArchived ? '1' : '');
     const shown = SHELF_STATUSES.filter((status) => state.show.has(status)).join(',');
     setParam('show', shown);
     setParam('view', viewMode === 'list' ? 'list' : '');
@@ -1390,12 +1454,43 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   }
 
   const visible = (t) => {
+    if (t.archived_at && !showArchived) return false;
     const text = (t.id + ' ' + t.title + ' ' + t.project + ' ' + (t.model_profile || '')).toLowerCase();
     const needle = q.value.trim().toLowerCase();
     if (needle && !text.includes(needle)) return false;
     if (projectFilter && t.project !== projectFilter) return false;
+    if (riskFilter && String(t.risk_tier || '').toLowerCase() !== riskFilter) return false;
+    if (priorityFilter && String(t.priority) !== priorityFilter) return false;
     return true;
   };
+
+  const RISK_ORDER = { high: 0, medium: 1, low: 2 };
+  function sortTickets(tickets) {
+    const stampValue = (ticket) => String(ticket.updated_at || '');
+    return [...tickets].sort((a, b) => {
+      if (sortMode === 'priority') {
+        const diff = Number(a.priority || 3) - Number(b.priority || 3);
+        if (diff) return diff;
+      } else if (sortMode === 'risk') {
+        const diff = (RISK_ORDER[String(a.risk_tier || '').toLowerCase()] ?? 3) -
+          (RISK_ORDER[String(b.risk_tier || '').toLowerCase()] ?? 3);
+        if (diff) return diff;
+      } else if (sortMode === 'project') {
+        const diff = String(a.project || '').localeCompare(String(b.project || ''));
+        if (diff) return diff;
+      }
+      const timeDiff = stampValue(b).localeCompare(stampValue(a));
+      if (timeDiff) return timeDiff;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+  }
+
+  function syncArchivedToggle() {
+    const button = document.getElementById('toggle-archived');
+    if (!button) return;
+    button.setAttribute('aria-pressed', showArchived ? 'true' : 'false');
+    button.textContent = showArchived ? 'Hide archived' : 'Show archived';
+  }
 
   function syncProjectOptions(projects) {
     const options = [...new Set(projects)].sort();
@@ -1620,9 +1715,36 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     return parts.join(' · ');
   }
 
+  function deliveryOutcomeText(t) {
+    const parts = [];
+    if (t.merge_state) {
+      let merge = `merge: ${t.merge_state}`;
+      if (t.merge_commit) merge += ` · ${String(t.merge_commit).slice(0, 8)}`;
+      parts.push(merge);
+    }
+    if (t.deploy_state) {
+      let deploy = `deploy: ${t.deploy_state}`;
+      if (t.deploy_exit_code !== undefined && t.deploy_exit_code !== null && Number(t.deploy_exit_code) >= 0) {
+        deploy += ` · exit ${t.deploy_exit_code}`;
+      }
+      parts.push(deploy);
+    }
+    return parts.join(' · ');
+  }
+
+  function deliveryTone(t) {
+    const mergeBad = ['closed', 'conflict', 'checks_failed', 'blocked'].includes(String(t.merge_state || ''));
+    const deployBad = ['failed', 'blocked', 'rolled_back'].includes(String(t.deploy_state || ''));
+    if (mergeBad || deployBad) return ' bad';
+    if (String(t.merge_state || '') === 'merged' || String(t.deploy_state || '') === 'deployed') return ' ok';
+    return '';
+  }
+
   function ticketOutcomeText(t) {
-    if (t.status === 'done') return doneOutcomeText(t);
-    return `${reviewOutcomeText(t)} · ${verificationOutcomeText(t)}`;
+    const delivery = deliveryOutcomeText(t);
+    if (t.status === 'done') return delivery ? `${doneOutcomeText(t)} · ${delivery}` : doneOutcomeText(t);
+    const base = `${reviewOutcomeText(t)} · ${verificationOutcomeText(t)}`;
+    return delivery ? `${base} · ${delivery}` : base;
   }
 
   function nextStepTruth(t) {
@@ -1708,6 +1830,13 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       missing.title = 'This project no longer exists in T3; the ticket and its report are kept';
       meta.appendChild(missing);
     }
+    if (t.archived_at) {
+      const archived = document.createElement('span');
+      archived.className = 'tag archived';
+      archived.textContent = 'archived';
+      archived.title = `Archived ${stamp(t.archived_at, true)} — unarchive from More actions`;
+      meta.appendChild(archived);
+    }
     if (t.status !== 'done') {
       const verdict = String(t.verify_verdict || '').toLowerCase();
       if (['reject', 'failed', 'timeout'].includes(verdict)) {
@@ -1737,6 +1866,16 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       outcome.textContent = doneOutcomeText(t);
       outcome.title = 'Review verdict, host/manual verification result and thread presence; open the report for full evidence.';
       el.appendChild(outcome);
+    }
+    const delivery = deliveryOutcomeText(t);
+    if (delivery) {
+      const ship = document.createElement('div');
+      ship.className = 'ship-line' + deliveryTone(t);
+      ship.dataset.ship = t.merge_state || t.deploy_state || '';
+      ship.textContent = delivery;
+      ship.title = [t.merge_detail, t.merge_checks, t.deploy_detail].filter(Boolean).join(' · ') ||
+        'Merge and post-merge deploy observation; open the report for full evidence.';
+      el.appendChild(ship);
     }
 
     if (t.status === 'blocked') {
@@ -1982,6 +2121,15 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     metaNote.className = 'meta-note';
     metaNote.textContent = details.join(' · ');
     panel.appendChild(metaNote);
+    if (t.status === 'done' || t.status === 'backlog') {
+      panel.appendChild(menuAction(t.archived_at ? 'Unarchive ticket' : 'Archive ticket',
+        () => archiveTicket(t), {
+          title: t.archived_at
+            ? 'Restore this ticket to the normal Backlog/Done view'
+            : 'Hide this finished/parked ticket without deleting its report or evidence',
+          ariaLabel: `${t.archived_at ? 'Unarchive' : 'Archive'} ${t.id}`,
+        }));
+    }
     if (!isWorking(t.status)) {
       panel.appendChild(menuAction('Delete ticket', () => deleteTicket(t), {
         danger: true,
@@ -2071,6 +2219,10 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
           () => decide(approval.approval_id, true)));
         actions.appendChild(actButton('reject', 'Reject this ticket',
           () => decide(approval.approval_id, false), true));
+      }
+      if (ticket.status === 'done' || ticket.status === 'backlog') {
+        actions.appendChild(actButton(ticket.archived_at ? 'unarchive' : 'archive',
+          ticket.archived_at ? 'Restore the ticket' : 'Archive the ticket', () => archiveTicket(ticket)));
       }
       if (!isWorking(ticket.status)) {
         actions.appendChild(actButton('delete', 'Delete the ticket', () => deleteTicket(ticket), true));
@@ -2236,9 +2388,28 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
         grid.textContent = '';
         continue;
       }
-      const items = filtered.filter((ticket) => ticket.status === status);
+      const allItems = filtered.filter((ticket) => ticket.status === status);
+      const capped = status === 'done' && !state.showAllDone && allItems.length > RECENT_DONE_CAP;
+      const items = capped ? allItems.slice(0, RECENT_DONE_CAP) : allItems;
       band.hidden = false;
-      document.getElementById(`shelf-band-${status}-count`).textContent = String(items.length);
+      document.getElementById(`shelf-band-${status}-count`).textContent = String(allItems.length);
+      const showAll = document.getElementById('done-show-all');
+      const doneNote = document.getElementById('shelf-done-note');
+      if (status === 'done' && showAll) {
+        const overflow = allItems.length > RECENT_DONE_CAP;
+        showAll.hidden = !overflow;
+        showAll.textContent = state.showAllDone
+          ? `Show recent ${RECENT_DONE_CAP}`
+          : `Show all Done (${allItems.length})`;
+        showAll.setAttribute('aria-expanded', state.showAllDone ? 'true' : 'false');
+      }
+      if (status === 'done' && doneNote) {
+        doneNote.textContent = capped
+          ? `Showing ${items.length} of ${allItems.length} newest. Show all or archive finished work to keep this shelf small.`
+          : (state.showAllDone && allItems.length > RECENT_DONE_CAP
+            ? `Showing all ${allItems.length} finished tickets.`
+            : 'Finished work. Reports, evidence and follow-up actions stay on the cards.');
+      }
       grid.textContent = '';
       if (!items.length) {
         const empty = document.createElement('p');
@@ -2293,7 +2464,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
   function render() {
     syncViewToggle();
     syncSearchClear();
-    const filtered = state.tickets.filter(visible);
+    const filtered = sortTickets(state.tickets.filter(visible));
     const statuses = visibleStatuses();
     const filteredShown = filtered.filter((ticket) => statuses.includes(ticket.status));
     const visibleSet = new Set(statuses);
@@ -2367,6 +2538,8 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       shelfBands.forEach((band) => { band.hidden = true; });
       document.getElementById('list-view').hidden = true;
       document.getElementById('list-view').textContent = '';
+      const doneShowAll = document.getElementById('done-show-all');
+      if (doneShowAll) doneShowAll.hidden = true;
       return;
     }
     if (viewMode === 'list') {
@@ -3641,7 +3814,7 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       render();
     }
     try {
-      const data = await api('/api/tickets');
+      const data = await api(showArchived ? '/api/tickets?archived=1' : '/api/tickets');
       syncProjectOptions(data.tickets.map((ticket) => ticket.project));
       const preserved = {
         show: state.show,
@@ -3688,6 +3861,20 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
       state.tickets = state.tickets.map(t => t.id === id ? before : t);
       render();
       say(String(err.message || err), true);
+    }
+  }
+
+  async function archiveTicket(ticket) {
+    const archived = !ticket.archived_at;
+    try {
+      await api(`/api/tickets/${ticket.id}/archive`, {
+        method: 'POST',
+        body: JSON.stringify({ archived }),
+      });
+      await load();
+      say(`${ticket.id} ${archived ? 'archived' : 'unarchived'}`);
+    } catch (err) {
+      say(err.message || String(err), true);
     }
   }
 
@@ -3901,6 +4088,35 @@ try { const saved = localStorage.getItem("boardTheme"); if (saved === "dark" || 
     projectFilter = projectSel.value;
     writeBoardUrl();
     render();
+  });
+  riskSel.addEventListener('change', () => {
+    riskFilter = riskSel.value;
+    writeBoardUrl();
+    render();
+  });
+  prioritySel.addEventListener('change', () => {
+    priorityFilter = prioritySel.value;
+    writeBoardUrl();
+    render();
+  });
+  sortSel.addEventListener('change', () => {
+    sortMode = sortSel.value;
+    writeBoardUrl();
+    render();
+  });
+  document.getElementById('done-show-all').addEventListener('click', () => {
+    state.showAllDone = !state.showAllDone;
+    try { sessionStorage.setItem('boardDoneAll', state.showAllDone ? '1' : '0'); }
+    catch (_) { /* storage can be disabled */ }
+    render();
+  });
+  document.getElementById('toggle-archived').addEventListener('click', (event) => {
+    showArchived = !showArchived;
+    syncArchivedToggle();
+    writeBoardUrl();
+    const menu = document.getElementById('board-menu');
+    if (menu) menu.removeAttribute('open');
+    load().catch(() => {});
   });
   document.getElementById('toggle-backlog').addEventListener('click', () => toggleShow('backlog', true));
   document.getElementById('toggle-done').addEventListener('click', () => toggleShow('done', true));
