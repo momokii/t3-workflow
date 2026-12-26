@@ -21,6 +21,10 @@ components.
 - **Never bind the board to `0.0.0.0`.** Use the tailnet IP or `127.0.0.1`.
 - **Never force-push, reset the target project, or create tickets that modify production.** Ask before
   moving a ticket to `ready` in a repository with automation enabled.
+- **Never enable auto-merge without a required check you control, and never enable deploy without
+  owner-supplied commands tested with rollback.** Keep `release.pullRequest.enabled`,
+  `release.autoMerge.enabled` and `deploy.enabled` at their `false` defaults unless the human explicitly
+  requests them; promote trust only through the audited `tickets/cli.py trust` command.
 - **Stop on a failed gate.** Report the command, the exit code and the first actionable error. Do not
   paper over a failure by inventing a profile, skipping a test or disabling verification.
 
@@ -40,6 +44,10 @@ Fill this table before changing anything. The values in `CHANGE_ME` are not defa
 | `TELEGRAM` | optional bot token and chat id | BotFather and `/id`; never report the token |
 | `BRAIN_VAULT` / `BRAIN_BIN` | optional vault and CLI | human; or `t3-brain` checkout |
 | `RELEASE_ENABLED` | whether ticket branches may be pushed | human; default `false` |
+| `GH_AUTH` | optional GitHub CLI account/token with `repo` scope, and base ruleset/check owner | human; only if PR/auto-merge is requested |
+| `AUTO_MERGE_FLAGS` | optionally enable PR + auto-merge after a protected check exists | human; default both `false` |
+| `TRUST_LEVEL` | manually promoted project trust (`T2` low risk, `T3` medium/deploy), audited | human; default `T0` |
+| `DEPLOY_COMMANDS` | optional per-project `deployCmd`/`verifyCmd`/`rollbackCmd`, tested before enabling | human; deploy default `false` |
 
 ## Phase 0 — inspect the machine
 
@@ -262,6 +270,36 @@ If the endpoint returns `503`, check that the CLI is executable by the service u
 `BRAIN_VAULT` is readable. Do not create a second parser or copy note bodies into the workflow
 database.
 
+## Phase 6b — optional GitHub PR, auto-merge and deploy
+
+Skip unless the human asked for GitHub integration or deployment. Keep both features off by default;
+see [installation.md](installation.md#11-optional-github-pr-auto-merge-and-deploy) for the full
+explanation and [operations.md](operations.md#merge-polling-and-deploy-operations) for the runbook.
+
+1. Confirm `gh` is installed, authenticated and on the service `PATH`; the token needs `repo` scope
+   (add `workflow` only if the human will change `.github/workflows/**`). The base branch must require
+   a PR and a required check that a workflow in that repository actually reports (for this repository
+   `check` runs `make check`). A ruleset is GitHub-side configuration; do not claim it exists without
+   inspecting it with `gh api repos/<owner>/<repo>/rulesets`.
+2. Only if requested, edit `release.pullRequest.enabled=true` and `release.autoMerge.enabled=true`
+   (explicit human approval), validate config JSON, and promote project trust with the audited CLI:
+
+```bash
+gh --version && gh auth status
+python3 tickets/cli.py trust --project <project> --level T2 --reason "owner-approved PR/auto-merge setup"
+# If a ticket already exists, refresh its trust snapshot after promotion:
+# python3 tickets/cli.py edit <ticket> --trust-level T2
+```
+
+3. Deploy is a separate opt-in. Do not configure or enable `deploy.enabled` unless the human supplies
+   real project-owned `deployCmd`, `verifyCmd` and optionally `rollbackCmd`; test deploy, verify and
+   rollback before enabling. High-risk/protected paths never deploy, failed/interrupted deploys are
+   not retried automatically, and the service account must own any secrets through its environment.
+
+**PASS:** the service user's `gh auth status` succeeds, config JSON validates, the human-approved
+trust audit row exists (`tickets/cli.py trust ... --show`), and deploy stays `false` unless real
+commands were explicitly supplied and tested. Never print tokens.
+
 ## Phase 7 — final gate
 
 Run the complete checklist and record the exact output:
@@ -336,6 +374,8 @@ Tests: make check exit 0
 Project: <title> at <absolute path>, git remote <yes|no>
 Second Brain: <disabled|enabled, N notes, CLI path, 401/200 verified>
 Telegram: <disabled|enabled, allowlist configured>
+GitHub/auto-merge: <disabled|gh account+scope verified, ruleset/check confirmed, flags off|on, trust audit>
+Deploy: <disabled|enabled, project commands tested incl rollback>
 Open issues: <none|exact gate and error>
 ```
 

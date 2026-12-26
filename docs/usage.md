@@ -2,8 +2,11 @@
 
 How to use the system, which workflow to pick, and what the watcher will and will not do on your behalf.
 
-Read [README.md](../README.md) for installation and [docs/architecture.md](architecture.md) for the mechanics.
-The board also serves the same material as a page: open **Guide** in its header, or `/guide` directly.
+Read [README.md](../README.md) for the public overview, related parts (T3 Code, `gh`/GitHub, Telegram,
+`t3-brain`/Second Brain, deploy commands) and installation; see
+[installation.md](installation.md) and [agent-setup.md](agent-setup.md) for setup steps, and
+[architecture.md](architecture.md) for the mechanics. The board also serves the same material as a
+page: open **Guide** in its header, or `/guide` directly.
 
 ## 1. The mental model
 
@@ -24,18 +27,30 @@ That single rule decides the whole flow, and it is what makes adoption real rath
 ## 2. What runs where
 
 ```
-you                watcher                          T3 thread            host
-─────────────────────────────────────────────────────────────────────────────
-create ticket  →   ready → claim
-                   send prompt ───────────────────→  agent plans, edits
-                                                     agent finishes
+you                watcher                          T3 thread            external / host
+─────────────────────────────────────────────────────────────────────────────────────────────
+create ticket  →   ready → claim (clean tree, start SHA)
+                   send prompt ───────────────────→  dev agent plans, edits
+                                                     dev agent finishes
                    sync: thread completed   ←───────┘
                    → testing
-                   run test_cmd ──────────────────────────────────────────→ shell
-                   exit 0 → review                                     ←────┘
-                   release: branch + push
-                   → done (report written)
+                   run test_cmd ──────────────────────────────────────────→ host shell
+                   exit non-zero → findings back to dev (bounded)
+                   exit 0 → review
+                   start reviewer ────────────────→  independent reviewer
+                   VERDICT: ACCEPT ────────────────┘
+                   host verification: run test_cmd on reviewed tree ───→ host shell
+                   PASS (source host) → release: ticket branch + push
+                   → done (report + evidence)
+                   optional: PR + auto-merge ─────────────────────────────→ GitHub (gh)
+                   merge polling → merged / conflict / checks_failed ──────→ GitHub (gh)
+                   optional: deploy → verify → rollback ─────────────────→ project commands
+                   owner-triggered Next step → reapply follow-up or integrate in temp worktree
 ```
+
+Nothing external is assumed unless configured: the core loop needs T3 Code plus a target git
+repository; GitHub PR/auto-merge, Telegram, Second Brain/`t3-brain` and deploy commands are optional
+and documented in the [README related-parts table](../README.md#related-parts-and-setup).
 
 Two honest clarifications:
 

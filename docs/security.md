@@ -13,7 +13,7 @@ attachments, and run a test command on this machine.
 | Ticket database and reports | Context, proof, review findings, local paths |
 | Attachments folder | PRDs, screenshots, private files |
 | `~/brain` vault and brain CLI | Private notes and links |
-| Test execution | Arbitrary shell command chosen by the ticket/agent |
+| Test and deploy execution | Arbitrary shell commands chosen by the ticket/agent or configured project owner |
 | Telegram bot token and allowlist | Remote command channel |
 
 ## Trust boundaries
@@ -79,6 +79,15 @@ attachments, and run a test command on this machine.
    - **read the watcher's environment**, so any secret exported into that unit is visible to it.
    Treat `test_cmd` exactly like `ssh` access as this user. Only use trusted projects and agents, keep
    the board token private, and use approval gates for sensitive work.
+
+   **Opt-in deploy commands have the same shell reach.** When `deploy.enabled=true`, `deployCmd`,
+   `verifyCmd` and `rollbackCmd` from the owner's config run through a shell in the project directory
+   as the watcher user, with the same files/process/network access as the watcher. Deploy defaults off,
+   high-risk/protected paths never deploy, and the commands must be owner-trusted scripts. Their
+   bounded/sanitized output is stored in the report and evidence manifest (and reports are readable on
+   the tailnet), so deploy commands must never print secrets; secrets belong in the service environment
+   or an owner-managed secret mechanism, not in config or logs. The open `/api/tickets` API hides
+   `deploy_command`/`deploy_output`, but that does not make report files public-safe.
 
    **Optional resource limits — documented, not implemented.** The watcher applies no resource limit and
    nothing in this repository wraps `test_cmd`; the command runs as written. If you want a ceiling, put

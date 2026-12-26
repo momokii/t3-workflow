@@ -7,25 +7,51 @@ operator flow with diagrams is [docs/e2e-flow.md](e2e-flow.md).
 
 ```mermaid
 flowchart LR
-    TG[Telegram] <--> BR[bridge/t3_bridge.py]
-    WEB[Browser on the tailnet] <--> BD[board/server.py]
-    BR --> ST[(tickets.sqlite)]
+    subgraph EXT["External parts (owned separately)"]
+        TG[Telegram bot]
+        GH[GitHub + gh CLI<br/>PR / checks / auto-merge]
+        BRAIN[brain CLI]
+        VAULT[(~/brain vault<br/>read only)]
+        PROJ[Target project git repos<br/>test_cmd + deploy commands]
+        T3DB[(T3 statev2.sqlite<br/>read only)]
+        SERVER[T3 Code server]
+    end
+    subgraph HOST["t3-workflow on one host"]
+        WEB[Browser on the tailnet] <--> BD[board/server.py + UI]
+        TG <--> BR[bridge/t3_bridge.py]
+        WT[watcher.py]
+        ST[(tickets.sqlite)]
+        REP[reports/ + evidence/ + backups/]
+        EV[evals/ + tickets/eval_gate.py]
+    end
+    T3[t3 CLI] --> SERVER
+    SERVER --> T3DB
+    BR --> ST
     BD --> ST
-    WT[watcher.py] --> ST
-    WT --> T3[t3 CLI]
+    WT --> ST
+    WT --> T3
     BR --> T3
-    BD --> T3DB[(T3 statev2.sqlite<br/>read only)]
-    BD --> BRAIN[brain CLI]
-    BRAIN --> VAULT[(~/brain<br/>read only)]
-    ST --> REP[reports/]
-    T3 --> SERVER[T3 Code server]
+    BD --> T3DB
+    BD --> BRAIN
+    BRAIN --> VAULT
+    ST --> REP
+    WT -.-> GH
+    WT -.-> PROJ
+    EV --> ST
 ```
+
+The sibling repositories/services and their setup links are summarized in
+[the README related-parts table](../README.md#related-parts-and-setup): T3 Code (required), target
+project repos, GitHub/`gh`, Telegram, the separate [`t3-brain`](https://github.com/momokii/t3-brain)
+vault/CLI, project deploy commands and the eval harness all remain outside this repository's
+ownership.
 
 | Component | Owns | Never does |
 |---|---|---|
 | `tickets/store.py` | the state machine, atomic claim, approvals, proofs, reports, `next_steps` side table and evidence artifacts | call T3 or the network |
 | `tickets/next_step.py` | compute real Next step candidates from branches/reports and build reapply/integration prompts/artifacts | mutate live tickets or run T3 from candidate reads |
 | `tickets/verify_gate.py` | host verification command eligibility, bounded execution, sanitized tail and PASS/FAIL/BLOCKED classification | fabricate PASS, run auto-discovered commands, or touch network/T3 |
+| `tickets/eval_gate.py` + `evals/` | stdlib eval gate over broken/working/missing fixtures, frozen holdout, independent judge and budget | treat 10/10 as certification or run without the holdout key |
 | `tickets/github_merge.py` + `tickets/github.py` | normalize `gh pr view` check roll-ups, classify merge/closed/conflict/checks_failed/pending, build dev feedback | treat an auto-merge request as merged |
 | `tickets/prod_release.py` | opt-in post-merge deploy gate, bounded deploy → verify → rollback execution, sanitized output | run when disabled/high risk, fabricate verification, or retry an interrupted deploy automatically |
 | `watcher.py` | dev, test, review/release stages, merge polling and deploy processing; drains queued Next step runs (reapply follow-up or temporary-worktree integration) | invent a model profile; push the base branch automatically |

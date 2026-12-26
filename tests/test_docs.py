@@ -491,6 +491,29 @@ class DocsTests(unittest.TestCase):
             self.assertEqual(int(attrs.group(1)), int(vb_w), name)
             self.assertEqual(int(attrs.group(2)), int(vb_h), name)
 
+    def test_docs_index_lists_every_tracked_doc_and_spec(self) -> None:
+        """The public documentation map must not silently drop a tracked guide or contract."""
+        if not git_available():
+            self.skipTest("git is unavailable, so tracked docs cannot be enumerated")
+        index = ROOT / "docs" / "README.md"
+        self.assertTrue(index.is_file(), "docs/README.md must exist as the full documentation map")
+        linked = set()
+        for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", index.read_text(encoding="utf-8")):
+            if target.startswith(("http", "mailto:")):
+                continue
+            resolved = (index.parent / target).resolve()
+            try:
+                linked.add(resolved.relative_to(ROOT.resolve()).as_posix())
+            except ValueError:
+                continue
+        tracked = [
+            path for path in git("ls-files", "docs", "spec").stdout.splitlines()
+            if path.endswith(".md") and path != "docs/README.md"
+        ]
+        self.assertTrue(tracked, "git ls-files returned no tracked docs/spec files")
+        missing = [path for path in tracked if path not in linked]
+        self.assertEqual(missing, [], "docs/README.md is missing tracked docs/spec entries")
+
     def test_config_example_is_valid_and_safe(self) -> None:
         data = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
         self.assertEqual(data["models"], {})
